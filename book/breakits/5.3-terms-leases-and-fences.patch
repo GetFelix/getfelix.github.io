@@ -1,0 +1,11 @@
+--- a/crates/server/felix-replication/src/raft/lease.rs	2026-11-30 11:06:51
++++ b/crates/server/felix-replication/src/raft/lease.rs	2026-11-30 11:06:51
+@@ -134,7 +134,7 @@
+         let mono = Instant::now().saturating_duration_since(self.origin);
+         let boot = self.boottime();
+         let slept = self.wake.lock().look(mono, boot, self.length);
+-        let slept = slept.ok_or(WOKE)?;
++        let slept = slept.unwrap_or_default();
+         if view.leads != Some(term) {
+             return Err(NOT_LEADING);
+         }

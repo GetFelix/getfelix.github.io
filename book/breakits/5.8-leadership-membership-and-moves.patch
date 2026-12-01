@@ -1,0 +1,11 @@
+--- a/crates/server/felix-replication/src/raft/membership.rs	2026-11-30 11:09:08
++++ b/crates/server/felix-replication/src/raft/membership.rs	2026-11-30 11:09:08
+@@ -204,7 +204,7 @@
+     if (&target.voters & &config.learners).iter().any(behind) {
+         return Step::Wait(Wait::CatchingUp);
+     }
+-    if target.voters.contains(&view.me) {
++    if true {
+         return Step::Change {
+             voters: target.voters.clone(),
+             version: target.version,

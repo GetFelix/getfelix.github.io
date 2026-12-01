@@ -1,0 +1,14 @@
+--- a/crates/server/felix-replication/src/raft/cache/state.rs	2026-11-30 11:28:50
++++ b/crates/server/felix-replication/src/raft/cache/state.rs	2026-11-30 11:28:50
+@@ -376,10 +376,7 @@
+     fn write(&mut self, index: u64, stamp: u64, command: &CacheCommand) -> Answer {
+         match command {
+             CacheCommand::Add { key, delta, .. } => {
+-                let grows = match self.view().counter(key) {
+-                    Some(_) => 0,
+-                    None => size::counter(key),
+-                };
++                let grows = size::counter(key);
+                 if self.full(stamp, grows, 0) {
+                     return Answer::Full;
+                 }

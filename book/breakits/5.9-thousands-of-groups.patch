@@ -1,0 +1,11 @@
+--- a/crates/server/felix-replication/src/raft/ticker.rs	2026-11-30 11:06:56
++++ b/crates/server/felix-replication/src/raft/ticker.rs	2026-11-30 11:06:56
+@@ -604,7 +604,7 @@
+ 
+     /// Let members in from the front of the queues while places are free.
+     fn admit(&mut self, now: u64) {
+-        while self.held.len() < self.limit {
++        loop {
+             // Rounds that gave up leave their saves queued, so places alone
+             // do not bound the disk's queue. Each member let in is about to
+             // add one.

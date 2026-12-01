@@ -1,0 +1,11 @@
+--- a/crates/sdk/felix-client/src/cluster/follow.rs	2026-11-30 10:51:50
++++ b/crates/sdk/felix-client/src/cluster/follow.rs	2026-11-30 10:51:50
+@@ -503,7 +503,7 @@
+ ) -> StartPosition {
+     let after_last = last_offset.map(|last| last.saturating_add(1));
+     match (after_last, resume_from) {
+-        (Some(next), Some(from)) => StartPosition::Offset(next.max(from)),
++        (Some(_), Some(from)) => StartPosition::Offset(from),
+         (None, Some(from)) => StartPosition::Offset(from),
+         (Some(next), None) => StartPosition::Offset(next),
+         (None, None) => started.map_or(StartPosition::Latest, StartPosition::Offset),

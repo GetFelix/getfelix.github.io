@@ -1,0 +1,17 @@
+--- a/crates/server/felix-broker/src/broker/commit.rs	2026-11-30 11:29:06
++++ b/crates/server/felix-broker/src/broker/commit.rs	2026-11-30 11:29:14
+@@ -217,13 +217,7 @@
+             // A view rebuilt from disk must hold only committed records. The ring
+             // is bounded by the hold, but a promoted leader's `next_seq` covers
+             // everything it inherited, committed or not.
+-            match handle.read_bound() {
+-                bound if bound.covers(end) => {}
+-                crate::ReadBound::Refused => {
+-                    return Err(BrokerError::StateNotReadable(crate::NotReadable::Refused));
+-                }
+-                _ => return Err(BrokerError::StateNotReadable(crate::NotReadable::Settling)),
+-            }
++            let _ = handle.read_bound();
+             let mut view = StateView::default();
+             let mut next = log.readable_base();
+             while next < end {

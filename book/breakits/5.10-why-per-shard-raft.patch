@@ -1,0 +1,11 @@
+--- a/crates/server/felix-replication/src/raft/commit.rs	2026-11-30 11:29:19
++++ b/crates/server/felix-replication/src/raft/commit.rs	2026-11-30 11:29:19
+@@ -402,7 +402,7 @@
+     tokio::select! {
+         biased;
+         at = reached => match at {
+-            Some(TermAt::Term(at)) if at == term => Ok(()),
++            Some(TermAt::Term(at)) if at >= term => Ok(()),
+             Some(TermAt::Term(_)) => Err(propose::lost(DISCARDED)),
+             Some(TermAt::Forgotten) => Err(propose::lost(FORGOTTEN)),
+             Some(TermAt::Pending) | None => Err(propose::stopped()),

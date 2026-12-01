@@ -1,0 +1,10 @@
+--- a/crates/server/felix-replication/src/raft/cache/recent.rs	2026-11-30 11:28:58
++++ b/crates/server/felix-replication/src/raft/cache/recent.rs	2026-11-30 11:28:58
+@@ -117,7 +117,6 @@
+     fn drop_oldest(&mut self) {
+         if let Some(oldest) = self.changes.pop_front() {
+             self.bytes -= oldest.cost();
+-            self.floor = oldest.offset + 1;
+         }
+     }
+ 

@@ -1,0 +1,24 @@
+diff --git a/crates/server/felix-storage/src/disk_log/sync.rs b/crates/server/felix-storage/src/disk_log/sync.rs
+index 3ea95f3..0ec6d4b 100644
+--- a/crates/server/felix-storage/src/disk_log/sync.rs
++++ b/crates/server/felix-storage/src/disk_log/sync.rs
+@@ -186,18 +186,7 @@ impl Durability {
+             // else's flush covers this target. Waiting only on the lock would
+             // wake the covered waiters one at a time, each through the lock in
+             // turn; the watch wakes them all at once.
+-            let guard = tokio::select! {
+-                biased;
+-                covered = async {
+-                    receiver.wait_for(|durable| *durable >= target).await.is_ok()
+-                } => {
+-                    if covered {
+-                        return Ok(());
+-                    }
+-                    self.flush_lock.lock().await
+-                }
+-                guard = self.flush_lock.lock() => guard,
+-            };
++            let guard = self.flush_lock.lock().await;
+             if *receiver.borrow_and_update() >= target {
+                 // Someone else's flush already covered us — the group-commit
+                 // fast path, and by far the common case under load.

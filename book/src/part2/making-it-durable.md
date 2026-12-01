@@ -1,0 +1,284 @@
+# Making it durable
+
+> When is a record safe, and how does one fsync serve many publishers?
+
+*Terms used here:* [Raft](../appendices/glossary.md#raft), [committed](../appendices/glossary.md#committed), [quorum consistency](../appendices/glossary.md#quorum-consistency), [leader consistency](../appendices/glossary.md#leader-consistency), [lease](../appendices/glossary.md#lease), [fleet feature](../appendices/glossary.md#fleet-feature), [finalize](../appendices/glossary.md#finalize), [relaxed broker](../appendices/glossary.md#relaxed-broker), [storage identity](../appendices/glossary.md#storage-identity), [poisoned log](../appendices/glossary.md#poisoned-log).
+
+## The short answer
+
+A record is safe once it is on the storage device of enough brokers to outlive the failures you plan for.
+Under Felix's production default, a publish is answered once its shard's Raft group commits it.
+On brokers that fsync on commit, that means a majority of the shard's copies have it on their devices.
+An fsync is slow, so Felix shares it.
+One flush covers every append written before it, and every publisher waiting on it is answered together: **group commit**.
+
+*Following one record:* on a `Quorum` stream with brokers on `on_commit`, offset 41 is answered once two of shard 2's three copies have fsynced it. Its fsync on broker C is shared with every other append waiting at that moment.
+
+## How it works
+
+### Three places a record can be
+
+A record written to a file is not yet on the disk.
+It passes through three places, and each survives less than the next.
+
+```mermaid
+flowchart LR
+    M["the broker's memory"] -->|"write"| P["the kernel's page cache"]
+    P -->|"fsync"| D["the device"]
+```
+
+<p class="figure-caption">A write moves a record into the page cache. Only an fsync moves it to the device.</p>
+
+| Where the record is | Survives a broker process crash | Survives a machine crash or power cut |
+| --- | --- | --- |
+| The broker's memory | No | No |
+| The page cache | Yes, because the cache belongs to the kernel | No |
+| The device | Yes | Yes |
+
+The fsync mode, `FELIX_DURABLE_FSYNC_MODE`, sets when a broker's logs move records from the page cache to the device:
+
+| Mode | When the log flushes | What a crash of the machine can take |
+| --- | --- | --- |
+| `none` | When a segment is sealed, and at shutdown | Anything not yet flushed, with no bound |
+| `periodic` (the default) | On a timer, every 250 ms by default | Up to one interval of records |
+| `on_commit` | As part of every append | Nothing that was acknowledged |
+
+A shard's Raft log follows these modes only once the fleet feature `raft_written_commit` is finalized.
+A new cluster finalizes it at once. An upgraded cluster waits for an operator to do so.
+Without it, a Raft log fsyncs on every commit, whatever the mode.
+Under `none`, a Raft log flushes once a second instead of only at a seal, because nothing else would move its flushed position.
+
+A `periodic` log with nothing new to flush skips its tick.
+A broker with hundreds of idle shards therefore issues no fsyncs for them.
+
+### When the publisher is answered
+
+<div class="in-production">
+
+**In production:** run durable streams as `Quorum`, with a replication factor of 3 across 3 zones, on brokers started with `FELIX_DURABLE_FSYNC_MODE=on_commit`. See [Choosing durability](https://docs.getfelix.dev/deployment/production/#choosing-durability).
+
+**Why:** A `Quorum` acknowledgement then means fsynced on at least two brokers, so it survives losing a broker, its machine or its disk. `on_commit` makes every acknowledged record reach the device before the answer, so a power cut loses nothing acknowledged.
+
+</div>
+
+Two settings decide when a publisher hears back: the stream's consistency and the broker's fsync mode.
+
+| Stream | Broker | The publisher is answered when |
+| --- | --- | --- |
+| `Quorum` | `on_commit` | Raft commits the batch: a majority of copies, the leader's included, have fsynced it |
+| `Quorum` | `periodic` | A majority of copies have written it, or it is committed, whichever comes first |
+| `Leader` | `on_commit` | The leader has fsynced it, while the leader's lease holds |
+| `Leader` | `periodic` | The leader has written it, while the leader's lease holds |
+
+The last three rows answer before the commit is known, and two limits apply to them.
+A `Leader` answer needs the lease.
+Without one, the publisher is answered where a `Quorum` publisher on the same broker would be.
+And a stream answers early only while it is keeping up: once 256 of its batches are waiting for their commits, or the oldest has waited a quarter of the quorum timeout (`FELIX_PUBLISH_QUORUM_TIMEOUT_MS`, 5 s by default), a new publish is answered at its commit.
+That slows the publishers to the pace at which the group commits.
+
+In every row, subscribers still get the batch only once it is committed.
+The answer can come early. Delivery never does.
+
+### What Raft counts
+
+Raft commits an entry once a majority of the group's members have it.
+What "have it" means is up to each member's log, through the callback it gives openraft after an append.
+
+On a broker that fsyncs on commit, the callback waits for the fsync.
+So a commit means a majority of copies have the entry on their devices, and so does every follower's answer to the leader.
+
+A broker on `periodic` or `none` is a **relaxed** broker.
+In a new cluster, the fleet feature `raft_written_commit` is finalized at the start.
+A relaxed broker's Raft logs then report an entry as soon as it is written, before the fsync.
+That makes commits faster, and it would be unsafe on its own: a power cut could take an entry the group counted.
+What makes it safe is that a relaxed broker that comes back from a machine crash takes a new storage identity.
+Each of its copies comes back under a new copy id that has never voted, and rejoins its group as a learner.
+The old copy id never votes again, so a copy that may have lost counted entries cannot vote with them.
+With the feature finalized, an acknowledged record is lost only if a majority of a shard's copies lose power before their next flush.
+
+### Group commit
+
+<div class="in-production">
+
+**In production:** check that group commit is working with the dashboard's group-commit panel. Under concurrent publishers, `felix_storage_sync_batch_appends` should be well above 1. See [Fsync mode](https://docs.getfelix.dev/deployment/production/#fsync-mode).
+
+**Why:** `on_commit` costs one device flush per commit, about 4 ms on typical NVMe. Shared by many publishers, that cost is paid once per flush, not once per publish. A value near 1 means appends are waiting on the device one at a time.
+
+</div>
+
+An fsync flushes a whole file, not one caller's bytes.
+So if many appends are waiting, one flush can make all of them durable.
+
+Felix shares flushes at two levels.
+
+**In the Raft log.**
+openraft hands the log a run of entries at a time, one per record.
+Appends that must wait for a flush go to one task per log.
+That task waits for the flush that covers the newest append it holds, then answers every append before it, in order.
+A flush covers a prefix of the file, so the newest one being durable means all the others are too.
+
+**Under the Raft log.**
+Below that, every caller that needs the log durable up to some offset goes through the same rule.
+The log keeps a **durable bound**: every offset below it is on the device.
+A caller whose offset is already below the bound returns at once.
+Otherwise it competes for the flush lock while also watching the bound.
+The winner flushes, publishes the new bound, and lets the lock go.
+Everyone the flush covered sees the bound move and returns together, without taking the lock at all.
+
+```mermaid
+sequenceDiagram
+    participant A as append A
+    participant B as append B
+    participant C as append C
+    participant L as flush lock
+    participant D as device
+    A->>L: take the lock
+    B->>L: wait for the lock, and watch the bound
+    C->>L: wait for the lock, and watch the bound
+    A->>D: fsync
+    D-->>A: durable through C
+    A->>A: publish the new bound
+    Note over B,C: both covered: they return together, without the lock
+```
+
+<p class="figure-caption">Group commit. One fsync covers three appends, and the two that did not flush are woken by the bound, not by the lock.</p>
+
+Watching the bound matters as much as sharing the flush.
+If covered callers waited only for the lock, they would pass it down the queue one at a time, each checking and releasing in turn.
+The last one would wait for every other one, although its bytes were on the device all along.
+
+The winner does not run the fsync itself.
+It hands the flush to a thread owned by that log, and awaits the answer, so no thread that serves network traffic blocks on the device.
+The thread runs only that log's flushes, so a flush never waits behind another shard's reads or flushes.
+
+Felix's storage docs measured the effect on one machine.
+At one publisher, 253 durable appends a second.
+At 64 concurrent publishers, 14,387 a second, on the same code path.
+
+## The code
+
+### Waiting for a flush
+
+This is the heart of `Durability::flush_until`, in `crates/server/felix-storage/src/disk_log/sync.rs`:
+
+<!-- expect-end: return Ok(()); -->
+<!-- expect: let guard = tokio::select! { -->
+```rust
+{{#include ../../../felix-src/crates/server/felix-storage/src/disk_log/sync.rs:225:242}}
+```
+
+Listing: Competing for the flush, while watching for someone else's to cover this caller.
+
+What to notice:
+
+- `receiver` watches the durable bound, and `target` is the offset this caller needs it to reach.
+- `select!` runs two waits at once: for the bound to reach `target`, and for the flush lock. Whichever finishes first decides.
+- `biased` makes the bound win a tie. A caller that is already covered never takes the lock.
+- Once the lock is held, the bound is read again. A flush that finished just before the lock was granted may already cover this caller.
+- Only past both checks does the caller flush, in the lines that follow. That is the uncommon case under load.
+
+### When an append waits at all
+
+This is `DiskLog::commit`, in `crates/server/felix-storage/src/disk_log.rs`:
+
+<!-- expect-end: self.inner.check_not_poisoned() -->
+<!-- expect: pub async fn commit(&self, pending: &PendingAppend) -> Result<()> { -->
+```rust
+{{#include ../../../felix-src/crates/server/felix-storage/src/disk_log.rs:763:774}}
+```
+
+Listing: Only an `on_commit` log waits for the device before an append returns.
+
+`acknowledges_before_sync` is true for every mode but `on_commit`.
+A batch holding a head trim is the exception: it always waits, because the trim's new floor applies only once its record is durable.
+After `ensure_durable` the log checks that it has not been poisoned, which is what a failed flush or rollover does to a log.
+A caller that was already covered skipped the flush, and with it the flush's own check, so a failure since then must still be reported.
+A log that was only closed in the meantime is not a failure here: the record is on the device, and a reopen will serve it.
+[When a flush fails](../part3/when-a-flush-fails.md) covers poisoning.
+
+### Choosing when to answer
+
+This is where a broker picks the answer point for a publish to a Raft shard.
+It is in `services/felix-broker-service/src/shards/engine.rs`:
+
+<!-- expect-end: }; -->
+<!-- expect: let answer = match (handle.consistency(), ack) { -->
+```rust
+{{#include ../../../felix-src/services/felix-broker-service/src/shards/engine.rs:533:537}}
+```
+
+Listing: The stream's consistency and the broker's fsync mode give the answer point.
+
+`ack` is an `AckAt`, worked out just above these lines from the broker's fsync mode: `Flushed` under `on_commit`, `Written` otherwise.
+A broker with no durable storage has no mode, and is treated as `Flushed`.
+The three `AnswerAt` values are the rows of the table above.
+`Lease` answers on the leader's own log while the lease holds, as far as `AckAt` asks: written, or fsynced.
+`Majority` answers once a majority has written the batch.
+`Commit` waits for Raft.
+
+## What goes wrong if you get this wrong
+
+**Acknowledging before the device has the record.**
+On an `on_commit` broker, the acknowledgement is a promise that a power cut cannot take the record.
+If the publisher were answered after the write but before the fsync, a power cut in between would lose an acknowledged record.
+The client would believe the record was stored, and nothing would tell it otherwise.
+
+**One flush per publisher.**
+Without group commit, each publish would wait for its own fsync.
+Felix's measurement above is the gap: 253 appends a second instead of 14,387.
+`on_commit` would cost too much to recommend.
+
+**Votes that count only flushed entries.**
+It seems safer for a member to compare only fsynced entries when it votes.
+Felix's Raft design shows why that is wrong.
+A follower that had written an acknowledged entry, but not yet fsynced it, would vote for a candidate without it.
+That candidate's first append would then cut the entry from the follower.
+An acknowledged record would be lost with no crash at all.
+So a vote compares everything a member has written, fsynced or not.
+
+## Proving it
+
+`crates/server/felix-storage/src/disk_log/sync/tests.rs` tests the group-commit rule directly, with a fake flush that counts its calls:
+
+```sh
+cargo test -p felix-storage --lib disk_log::sync::
+```
+
+`concurrent_appends_share_one_flush` checks that 32 concurrent appends cost fewer than 32 flushes.
+`a_covered_waiter_returns_without_the_flush_lock` holds the flush lock, moves the durable bound past a waiter, and checks the waiter returns while the lock is still held.
+
+**Try breaking it.**
+In `Durability::flush_until`, replace the whole `let guard = tokio::select! { ... };` statement with a plain wait for the lock:
+
+```rust,broken
+let guard = self.flush_lock.lock().await;
+```
+
+Before you run it, predict whether the change makes Felix flush more often.
+Run the tests again.
+`a_covered_waiter_returns_without_the_flush_lock` fails with `a covered waiter waited for the flush lock`.
+Every other test passes, and no extra flush happens: the check after the lock still catches a covered caller, which is why the test's flush count stays at zero.
+What is lost is only the wake-up.
+Covered callers now leave one at a time, through the lock, which is a latency bug no correctness test would see.
+Revert the change when you are done.
+
+**What an operator would see.** Nothing in the error rates. Publish latency would rise under concurrent load, while `felix_storage_sync_batch_appends` still showed flushes being shared.
+
+The Raft log's flush task has a test of its own, `one_flush_answers_every_waiting_append`.
+It holds the flushes, makes five appends, and checks that one flush answers all five:
+
+```sh
+cargo test -p felix-storage --features raft --lib raft_log::tests::flush_queue
+```
+
+## Further reading
+
+- [Durable storage](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/durable-storage.md), "Durability policies" and "Group commit": the guarantee, the modes and the lock protocol.
+- [Choosing durability](https://docs.getfelix.dev/deployment/production/#choosing-durability): what each combination of settings survives.
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Writing through openraft" and "Proposal: commit on a written majority on relaxed brokers": how Raft's flush and the publisher's answer relate.
+- [Storage performance](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/storage-performance.md): the measurements behind group commit and the flush thread.
+
+## What comes next
+
+Once it is committed and its turn has come, a batch is released from the commit hold to its subscribers.
+[Fanout](fanout.md) shows how one batch reaches all of them while being encoded once.

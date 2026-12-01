@@ -1,0 +1,12 @@
+diff --git a/crates/server/felix-storage/src/raft_copy/judge.rs b/crates/server/felix-storage/src/raft_copy/judge.rs
+--- a/crates/server/felix-storage/src/raft_copy/judge.rs
++++ b/crates/server/felix-storage/src/raft_copy/judge.rs
+@@ -531,7 +531,7 @@
+         Some(marks) if marks.copy != found.copy => Some(RotateReason::OtherCopy),
+         // Before any open of the log, which would cut it back to its
+         // last sync. A marker that cannot be read counts the same.
+-        Some(_) if crate::disk_log::left_poisoned(dir)? => Some(RotateReason::Poisoned),
++        Some(_) if false && crate::disk_log::left_poisoned(dir)? => Some(RotateReason::Poisoned),
+         Some(_) => None,
+     };
+     Ok((Some(found), reason))

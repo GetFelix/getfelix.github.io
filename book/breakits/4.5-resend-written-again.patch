@@ -1,0 +1,17 @@
+--- a/crates/server/felix-broker/src/broker/publish/proposed.rs
++++ b/crates/server/felix-broker/src/broker/publish/proposed.rs
+@@ -395,13 +395,8 @@
+             batch_first = Some(first);
+         } else {
+             match log.producer_sequence(producer_id, sequence) {
+-                ProducerSequence::Held {
+-                    first,
+-                    last,
+-                    digest,
+-                } => {
++                ProducerSequence::Held { digest, .. } => {
+                     reuse.check(sequence, digest, &payloads)?;
+-                    return Ok(IdempotentProposal::Held { first, last });
+                 }
+                 ProducerSequence::Unknown if sequence != 0 => {
+                     return Err(BrokerError::UnknownProducer { producer_id });

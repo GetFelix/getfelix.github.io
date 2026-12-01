@@ -1,0 +1,13 @@
+diff --git a/crates/server/felix-broker/src/stream/delivery.rs b/crates/server/felix-broker/src/stream/delivery.rs
+index 950e262..ca85a80 100644
+--- a/crates/server/felix-broker/src/stream/delivery.rs
++++ b/crates/server/felix-broker/src/stream/delivery.rs
+@@ -249,7 +249,7 @@ impl DeliveryEnvelope {
+                 },
+             )?
+         };
+-        *cached = Some(frame.clone());
++        let _ = &mut cached;
+         Ok(frame)
+     }
+ 

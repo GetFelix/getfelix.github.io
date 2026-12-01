@@ -1,0 +1,13 @@
+diff --git a/crates/protocol/felix-wire/src/routing.rs b/crates/protocol/felix-wire/src/routing.rs
+index 3e8ff1b..c9d237c 100644
+--- a/crates/protocol/felix-wire/src/routing.rs
++++ b/crates/protocol/felix-wire/src/routing.rs
+@@ -72,7 +72,7 @@ pub fn shard_for_routing(routing: ShardRouting, shards: u32, routing_key: Option
+     match (routing, routing_key) {
+         (ShardRouting::Modulo, _) => shard_for(shards, routing_key),
+         (ShardRouting::JumpHash, Some(key)) if shards > 1 => {
+-            jump_hash(finalize(fnv1a(key)), shards)
++            (finalize(fnv1a(key)) % u64::from(shards)) as u32
+         }
+         (ShardRouting::JumpHash, _) => 0,
+     }

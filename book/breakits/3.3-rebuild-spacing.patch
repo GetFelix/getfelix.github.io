@@ -1,0 +1,13 @@
+diff --git a/crates/server/felix-storage/src/segment/scan.rs b/crates/server/felix-storage/src/segment/scan.rs
+index a4d8b85..feed38d 100644
+--- a/crates/server/felix-storage/src/segment/scan.rs
++++ b/crates/server/felix-storage/src/segment/scan.rs
+@@ -179,7 +179,7 @@ impl ScanState {
+         if !self.rebuild_index {
+             return;
+         }
+-        if self.index.is_empty() || self.bytes_since_entry >= self.spacing {
++        if self.index.is_empty() || self.bytes_since_entry >= self.spacing * 2 {
+             self.index.push(IndexEntry { offset, position });
+             self.bytes_since_entry = 0;
+         }

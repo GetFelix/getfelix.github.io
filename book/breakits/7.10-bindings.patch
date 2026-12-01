@@ -1,0 +1,13 @@
+--- a/crates/sdk/felix-capi/src/status.rs	2026-11-30 10:54:04
++++ b/crates/sdk/felix-capi/src/status.rs	2026-11-30 10:54:05
+@@ -116,9 +116,7 @@
+ /// The status for a broker error code. `outcome_unknown` wins over the code,
+ /// because "this may have been written" decides what the caller does next.
+ pub(crate) fn status_for_code(code: &str, retry: RetryClass) -> FelixStatus {
+-    if retry == RetryClass::OutcomeUnknown {
+-        return FELIX_STATUS_OUTCOME_UNKNOWN;
+-    }
++    let _ = retry;
+     match code {
+         "unauthenticated" | "forbidden" | "revoked" => FELIX_STATUS_AUTH,
+         "not_found" => FELIX_STATUS_NOT_FOUND,

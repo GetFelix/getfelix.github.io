@@ -1,7 +1,8 @@
 """Fail if a link between the site's pages, or an ARIA reference, points at a
 file or id that doesn't exist, or if a page's header or footer differs from the
 others'. It reads the built site, so it covers the plain pages in static/ and
-the Zola-built blog together. Only aria-current may differ between headers.
+the Zola-built blog and the mdBook-built book together. Only aria-current may
+differ between headers; the book has no site header or footer.
 
 Usage: check_links.py [built-site-dir]   (default: public)
 """
@@ -67,8 +68,16 @@ def url_path(name):
     return "/" + (name[: -len("index.html")] if name.endswith("index.html") else name)
 
 
+# The book (book/, built by mdBook) has its own sidebar and menu instead of the
+# site's header and footer; its links and ids are still checked above.
+def in_book(name):
+    return name.startswith("book/")
+
+
 shared = {}
 for name, html in pages.items():
+    if in_book(name):
+        continue
     for part in ("header", "footer"):
         m = re.search(r'<%s class="site-%s">.*?</%s>' % (part, part, part), html, re.S)
         if not m:
@@ -88,7 +97,7 @@ for name, html in pages.items():
 footer = shared.get("footer", ("", ""))[1]
 sitemap = (ROOT / "sitemap.xml").read_text(encoding="utf-8")
 for name in pages:
-    if name.startswith(("blog/page/", "topics/")):
+    if name.startswith(("blog/page/", "topics/")) or name == "book/404.html":
         continue
     if name in unlisted:
         if "<loc>https://getfelix.dev%s</loc>" % url_path(name) in sitemap:

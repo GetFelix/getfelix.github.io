@@ -1,0 +1,362 @@
+# A publish arrives
+
+> What happens between a QUIC frame landing and the broker accepting the write?
+
+*Terms used here:* [Raft](../appendices/glossary.md#raft), [tenant](../appendices/glossary.md#tenant), [shard](../appendices/glossary.md#shard), [routing key](../appendices/glossary.md#routing-key), [leader](../appendices/glossary.md#leader), [quorum consistency](../appendices/glossary.md#quorum-consistency).
+
+## The short answer
+
+A publish is checked, routed and queued before anything is written.
+The broker's **read loop**, the task that reads one client stream's frames in order, checks the frame, decodes it, and authorizes it.
+It then works out the shard from the routing key, and decides whether this broker leads that shard.
+If it does, the publish joins the shard's **lane**, a queue that runs its publishes in arrival order.
+From the lane, it is proposed to the shard's Raft group, and that is the moment the broker accepts it.
+
+*Following one record:* a client publishes a record with the routing key `device-42` to the stream `acme/default/orders`, which has 4 shards. The key picks shard 2, and broker C leads it. If the client sent it to broker A, broker A forwards it to C.
+
+## How it works
+
+The path has six steps.
+Each one can refuse the publish, and each refusal happens before anything is written.
+
+```mermaid
+flowchart TD
+    F["frame arrives on the control stream"] --> X{"flags known?"}
+    X -->|"no"| E1["error, and the stream reads on"]
+    X -->|"yes"| D["decode: binary fast path, or JSON"]
+    D --> A{"authenticated, and allowed<br/>to publish to this stream?"}
+    A -->|"no"| E2["refused: unauthenticated or forbidden"]
+    A -->|"yes"| S["routing key picks the shard"]
+    S --> R{"does this broker lead<br/>the shard's current term?"}
+    R -->|"another broker does"| FW["forwarded to the leader"]
+    R -->|"nobody yet"| E3["refused: not ready, retry"]
+    R -->|"yes"| Q{"room in the queue<br/>for this tenant?"}
+    Q -->|"no"| E4["dropped, or refused as overloaded"]
+    Q -->|"yes"| L["joins the shard's lane"]
+    L --> P["proposed to the shard's Raft group"]
+```
+
+<p class="figure-caption">The six steps a publish passes before the broker accepts it. Every exit to the side happens before anything is written.</p>
+
+### 1. The frame
+
+A client sends its publishes on a bidirectional QUIC stream called the **control stream**.
+Every message on it is a **frame**: a 12-byte header, then a body.
+The header's 16 **flags** say how the body is laid out, so a reader that ignored one would read the body at the wrong positions.
+The read loop therefore checks the flags first, and refuses a frame with a flag it does not understand.
+A refused frame is answered on the stream, and the loop goes on to the next frame.
+[Frames and flags](../part4/frames-and-flags.md) covers the header, each flag, and why an unknown one is refused.
+
+### 2. Decoding
+
+<div class="in-production">
+
+**In production:** send publishes as binary frames. A Felix client's ordinary publish calls do this by themselves, so avoid its JSON publish methods, which the Rust client marks deprecated. `felix_broker_json_publishes_total` counts the JSON publishes a broker receives, so you can see whether anything still sends them.
+
+**Why:** The binary batch is the data path. It carries many records in one compact frame, and it skips JSON decoding. On the same workload, Felix measured 917 MB/s for binary frames against 645.8 MB/s for JSON. JSON publishes behave the same and are still accepted from any client; they only cost throughput.
+
+</div>
+
+A frame's body is in one of two encodings, and the flags say which.
+
+A **binary batch** carries many records in a compact layout.
+It is the data path: every current Felix client sends its publishes this way.
+
+A **JSON message** is a frame with no flags set, decoded into felix-wire's `Message` enum.
+Most of the control stream's other traffic is JSON: authenticating, subscribing, and cache requests.
+The broker also accepts JSON publishes, from any client that sends them.
+The protocol is open, so a client of any age, or one written outside Felix, may choose JSON.
+Felix's own clients choose it in one case: a publish that names its shard directly, which the binary layout has no room for.
+They have no JSON fallback, because every 0.8 broker reads the binary frames.
+The Rust client also still has explicit JSON publish methods, marked deprecated.
+The cost is the throughput figure in the box above, from Felix's protocol specification.
+Brokers count every JSON publish they receive, in `felix_broker_json_publishes_total`.
+
+A broker also accepts publishes on one-way QUIC streams, which are never acknowledged.
+Everything below applies to them too, except the acknowledgement.
+Felix's own client does not use them: it sends a publish that wants no acknowledgement on the same streams as one that does, as [Publishing from a client](../part7/publishing-from-a-client.md) shows.
+
+### 3. Authorization
+
+Each stream authenticates once, with the client's token, and holds the result.
+Every publish is then checked against it.
+The tenant in the publish must be the token's tenant, and the token must allow publishing to that stream.
+A grant can name one stream or use a wildcard to cover many, so the check is made per publish.
+
+### 4. Picking the shard
+
+The routing key is hashed to a shard number, as described in [Keys and shards](../part1/keys-and-shards.md).
+The shard is worked out **once**, and the same number is carried with the publish from here on.
+If the routing step and the write each computed it separately, a record could be routed for one shard and written into another.
+
+### 5. Routing
+
+Now the broker decides where the publish goes.
+This step is a single chokepoint: every publish path, binary, JSON or one-way, passes through it.
+
+```mermaid
+flowchart LR
+    Q["publish for shard 2"] --> M{"this broker's member<br/>of the shard's group"}
+    M -->|"leads an opened term"| LOC["served here,<br/>at that term"]
+    M -->|"follows a known leader"| FWD["forwarded to the leader"]
+    M -->|"knows no leader"| NR["not ready: the client retries"]
+    Q -.->|"no member here"| PL["forwarded to the leader<br/>placement names"]
+```
+
+<p class="figure-caption">The routing decision for a Raft shard. Only a broker that leads an opened term serves the publish itself.</p>
+
+"Opened" matters.
+A member that has just won an election does not serve until the blank entry of its term commits.
+Only then does it know it holds every committed record.
+The term the broker routed at is carried with the publish, and the proposal later uses it.
+If leadership moves in between, the proposal is refused and nothing is written.
+If the group moves on after the proposal, the batch is given up rather than committed in another term.
+
+A forwarded publish travels to the leader over the brokers' own connections, and the leader's answer is relayed back.
+The client does not need to know which broker leads which shard.
+[Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) follows a forward across that hop.
+
+One kind of publish is not forwarded.
+An idempotent publish, which a client may safely send again, is refused with `not_leader` and the leader's address, and the client sends it there itself.
+[Idempotent producers](../part4/idempotent-producers.md) explains why.
+
+### 6. Queueing on a lane
+
+<div class="in-production">
+
+**In production:** set tenant quotas (`FELIX_TENANT_PUBLISH_BYTES_PER_SEC`, `FELIX_TENANT_PUBLISH_MSGS_PER_SEC` or `FELIX_TENANT_PUBLISH_QUOTAS`) and connection limits from your client count. See the [hardening checklist](https://docs.getfelix.dev/deployment/production/#hardening-checklist).
+
+**Why:** The queue's reserved share keeps a flooding tenant from shutting others out, but it does not limit how fast a tenant may publish. Quotas do, and they apply per broker, so a tenant publishing through three brokers gets three times the figure.
+
+</div>
+
+A publish served here is queued in the broker's **publish scheduler**.
+The scheduler does two jobs.
+
+It keeps order.
+Every shard this broker writes has its own lane, and a lane runs one publish at a time, in the order they arrived.
+That is what puts a shard's records in the log in arrival order.
+If more publishes are already queued behind the one at the front, it takes them along, up to 64 publishes or 1 MiB, and they are proposed as one batch, still in arrival order.
+Different shards' lanes run side by side, so one shard's order costs no other shard anything.
+
+It keeps tenants fair.
+Lanes are fed tenant by tenant, by deficit round robin.
+Each tenant with work waiting earns a quantum of bytes per round, and spends a job's size to run it.
+A tenant sending huge batches gets the same share of the broker, measured in bytes, as one sending small ones.
+
+```mermaid
+flowchart LR
+    TA["tenant A:<br/>many large batches"] --> FQ["fair queue:<br/>tenants take turns by bytes"]
+    TB["tenant B:<br/>a few small ones"] --> FQ
+    FQ --> L1["lane: shard 1<br/>one at a time"]
+    FQ --> L2["lane: shard 2<br/>one at a time"]
+    FQ --> L3["lane: shard 7<br/>one at a time"]
+    L1 --> RG["proposed to each<br/>shard's Raft group"]
+    L2 --> RG
+    L3 --> RG
+```
+
+<p class="figure-caption">Tenants take turns into the queue, and each shard's lane runs its publishes one at a time, in order.</p>
+
+The queue is bounded, and part of it is held back.
+While the queue has room, every tenant can queue up to its **share** of jobs.
+Past its share a tenant may borrow idle space, but never the last share's worth of slots.
+So a tenant flooding the broker is turned away while a quiet tenant still gets in.
+
+What happens to a publish that finds no room depends on what it asked for:
+
+| The publish asked for | When there is no room |
+| --- | --- |
+| No acknowledgement | It is dropped, unless `FELIX_PUB_INGRESS_WAIT` is on, in which case it waits |
+| An acknowledgement once queued, on an in-memory stream only | It is refused at once with a retryable `overloaded` |
+| An acknowledgement once committed, as every durable stream gets | It waits for room, for a bounded time, then gets `overloaded` |
+
+A publish that waits does not block the connection.
+It is parked in the scheduler, which fixes its place in line, and the read loop moves on to the next frame.
+
+### The moment of acceptance
+
+When a publish reaches the front of its lane, the lane proposes it to the shard's Raft group, at the term it was routed at.
+The lane is held only for the proposal.
+Waiting for the group to commit happens on a task of its own, so the next publish on the lane can be proposed straight away.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Read loop
+    participant L as Shard's lane
+    participant G as Raft group
+    participant T as Answer task
+    C->>R: publish frame
+    R->>R: check, decode, authorize, route
+    R->>L: queue the publish
+    R->>R: next frame
+    L->>G: propose, at the routed term
+    L->>T: hand over the wait
+    Note over L: free for the next publish
+    G-->>T: committed
+    T-->>C: acknowledged
+```
+
+<p class="figure-caption">The read loop and the lane each let go as soon as their part is done. Only the answer task waits for the commit.</p>
+
+When the client is answered depends on the stream.
+A `Quorum` stream answers once a majority holds the record.
+A `Leader` stream answers once the record is on the leader's own log, while its lease holds.
+The next three chapters follow the record from here: its place in the log, its durability, and its delivery.
+
+## The code
+
+### Authorizing a binary batch
+
+From the acked binary batch handler in `services/felix-broker-service/src/serving/quic/handlers/publish/control/binary.rs`:
+
+<!-- expect-end: reply_error(ClientError::forbidden("forbidden")).await?; -->
+<!-- expect: let Some(auth_ctx) = auth_ctx else { -->
+```rust
+{{#include ../../../felix-src/services/felix-broker-service/src/serving/quic/handlers/publish/control/binary.rs:278:291}}
+```
+
+Listing: Authorizing an acked binary batch.
+
+What to notice:
+
+- There are two separate checks. The tenant check stops a stream writing into another tenant at all. The permission check is per stream.
+- `allows_stream` asks whether the token's grants, which may use wildcards, cover publishing to this exact namespace and stream. It remembers the streams it has allowed, so a connection's later publishes to the same stream skip the matcher.
+- A refusal answers this one publish and returns `Ok(())`. The connection stays open for the next one.
+
+### Choosing the queue policy
+
+From `services/felix-broker-service/src/serving/quic/handlers/publish/control/batch.rs`, as the publish is queued:
+
+<!-- expect-end: EnqueuePolicy::Fail -->
+<!-- expect: if ack_mode == felix_wire::AckMode::None { -->
+```rust
+{{#include ../../../felix-src/services/felix-broker-service/src/serving/quic/handlers/publish/control/batch.rs:398:404}}
+```
+
+Listing: Choosing the queue policy from the ack mode.
+
+This is the table above in code.
+A publish nobody waits on follows the operator's overflow policy: dropped by default, or held back with `FELIX_PUB_INGRESS_WAIT`.
+A publish waiting for its commit (`commit_ack`) is allowed to wait for room.
+A publish acknowledged on enqueue fails fast, because its acknowledgement would otherwise be late for no benefit.
+
+### Keeping room for quiet tenants
+
+The whole fairness rule for the queue's space is one function, in `services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/fair_queue.rs`:
+
+<!-- expect-end: held < self.share || self.queued + self.share < self.capacity -->
+<!-- expect: fn admits(&self, held: usize) -> bool { -->
+```rust
+{{#include ../../../felix-src/services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/fair_queue.rs:218:223}}
+```
+
+Listing: `admits`: the queue's whole fairness rule.
+
+What to notice:
+
+- `held` is how many jobs this tenant already has queued, and `share` is the room each tenant is guaranteed.
+- Under its share, a tenant gets in whenever the queue has any room.
+- Over its share, it gets in only while at least `share` slots would still be free afterwards. Those last slots are kept for a tenant that has fewer than its share.
+
+### Proposing from the lane
+
+On a Raft shard, the lane's worker hands the publish to the shard's group.
+This is the first decision `LaneWork::run` makes, in `services/felix-broker-service/src/serving/quic/handlers/publish/worker.rs`:
+
+<!-- expect-end: return self.publish_on_raft(job, lane, raft); -->
+<!-- expect: if let PublishTarget::Resolved { -->
+```rust
+{{#include ../../../felix-src/services/felix-broker-service/src/serving/quic/handlers/publish/worker.rs:256:265}}
+```
+
+Listing: The first decision in `LaneWork::run`: a Raft shard's publish goes to its group.
+
+The condition has two parts.
+The publish must carry a resolved shard, whether it is a plain publish (`Resolved`) or an idempotent producer's (`Idempotent`).
+And `raft_shard` must find a Raft group for that shard on this broker.
+Such a publish goes to `publish_on_raft`, with the group that was found.
+Its doc comment says the rest: the publish is proposed on the lane, so the group's order is the lane's, and answered off the lane.
+
+## What goes wrong if you get this wrong
+
+**A queue with no reserve.**
+If any tenant could fill the whole queue, one busy or misbehaving tenant would turn every other tenant away.
+In a shared cluster that is an outage for everyone caused by one client.
+Holding back a share of the queue costs nothing when the broker is quiet, and keeps the others serving when it is not.
+
+**Waiting in the read loop.**
+If the read loop waited for room, or for a commit, every later frame on the connection would wait with it.
+That includes publishes to shards with plenty of room, and the client's other requests.
+Parking the publish, and handing the commit wait to its own task, keeps one slow shard from stalling a connection.
+
+**Computing the shard twice.**
+Suppose the routing decision and the write each hashed the key.
+Any difference between them, such as a stale shard count, would route a record for one shard and write it to another.
+Carrying one resolved shard number makes that impossible.
+
+## Proving it
+
+The queue's rules are tested without a network, in `services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/`.
+The one for this chapter is `a_flooding_tenant_is_refused_and_counted_while_a_quiet_one_gets_in`.
+It builds a queue with room for 8 jobs and a share of 2, with no executors so nothing leaves it.
+A tenant called `flood` sends 20 acknowledged publishes, and the test expects 14 of them to be refused.
+Then a tenant called `quiet` sends 2, and both must get in.
+
+```sh
+cargo test -p felix-broker-service --lib flooding_tenant
+```
+
+**Try breaking it.**
+In `FairQueue::admits`, drop the reserve, so that any tenant may fill the queue:
+
+```rust,broken
+held < self.share || self.queued < self.capacity
+```
+
+Before you run it, predict how many of `flood`'s 20 publishes will be refused now.
+Run the test again.
+It fails at `assert_eq!(flooded, 14)`, reporting `left: 12, right: 14`.
+`flood` was refused only 12 times, because it took all 8 slots, including the 2 kept back.
+A second test of the same rule, `a_flooding_tenant_does_not_starve_a_quiet_one`, fails with it.
+Revert the change when you are done.
+
+**What an operator would see.** `felix_tenant_publish_queue_full_total`, labelled by tenant, would show the quiet tenant refused alongside the flooding one. With the reserve in place, only the flooding tenant's count rises.
+
+## Operating notes
+
+Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
+
+### Least-privilege tokens
+
+<div class="in-production">
+
+**In production:** give each identity the least it needs.
+Grant `stream.publish` on the streams it writes, `stream.subscribe` on the ones it reads, and `tenant.manage` to very few. See [RBAC](https://docs.getfelix.dev/security/authentication/#rbac-model-casbin).
+
+**Why:** A broker checks every publish against the token's grants and nothing else. A token with broad grants turns one leaked credential into write access to every stream it covers.
+
+</div>
+
+### Seed brokers
+
+<div class="in-production">
+
+**In production:** connect with the cluster client and give it more than one seed broker, by name rather than by IP address. See [Resilient clients](https://docs.getfelix.dev/clients/resilient-clients/).
+
+**Why:** Any broker can take any publish, but a client needs one reachable broker to start and to rebuild its connections after a failure. With several seeds, one broker being down does not stop it, and names survive brokers changing address.
+
+</div>
+
+## Further reading
+
+- [Pub/Sub](https://docs.getfelix.dev/features/pubsub/): publishing, acknowledgement modes and batching.
+- [Configuration](https://docs.getfelix.dev/reference/configuration/): the queue sizes, overflow policies and byte budgets.
+- [Authentication](https://docs.getfelix.dev/security/authentication/): tokens and permissions.
+- [Wire protocol](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/protocol.md): frames, flags, the binary batch format, and the JSON messages.
+
+## What comes next
+
+The publish now waits on its shard's lane, about to be handed to the Raft group.
+[Claiming a place in line](claiming-a-place-in-line.md) shows what that hand-over decides: the record's offset, and its place in the order subscribers see.

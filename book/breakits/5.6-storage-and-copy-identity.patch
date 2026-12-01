@@ -1,0 +1,11 @@
+--- a/crates/server/felix-storage/src/run_state.rs	2026-11-30 11:06:30
++++ b/crates/server/felix-storage/src/run_state.rs	2026-11-30 11:06:30
+@@ -316,7 +316,7 @@
+             LastRun::Crashed {
+                 relaxed: true,
+                 boot: crashed_in,
+-            } => crashed_in.is_none() || crashed_in != boot || !synced_after_crash(root),
++            } => crashed_in.is_none() || !synced_after_crash(root),
+             LastRun::Unrecorded => repair_pending(),
+         };
+     let rotate = restored || crashed;

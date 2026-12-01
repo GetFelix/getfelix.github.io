@@ -1,0 +1,16 @@
+diff --git a/crates/server/felix-storage/src/segment/scan.rs b/crates/server/felix-storage/src/segment/scan.rs
+index a4d8b85..bc4fd8e 100644
+--- a/crates/server/felix-storage/src/segment/scan.rs
++++ b/crates/server/felix-storage/src/segment/scan.rs
+@@ -485,10 +485,7 @@ fn is_repairable_tail(
+         // The header verified but the payload did not. The record is complete
+         // on disk, so this is rot rather than a torn write, and under
+         // `OnCommit` it may already have been acknowledged.
+-        CorruptionKind::RecordChecksum { .. } | CorruptionKind::OffsetOutOfOrder { .. } => {
+-            repair_checksum_tail
+-                && claimed_len.is_some_and(|len| position.saturating_add(len) >= file_len)
+-        }
++        CorruptionKind::RecordChecksum { .. } | CorruptionKind::OffsetOutOfOrder { .. } => true,
+         // A verified header carrying an impossible length. The writer rejects
+         // oversized records, so this is damage the checksum did not catch;
+         // treat it as ambiguous rather than assume a torn write.

@@ -1,0 +1,12 @@
+diff --git a/crates/sdk/felix-client/Cargo.toml b/crates/sdk/felix-client/Cargo.toml
+index 34a30fc..0c18125 100644
+--- a/crates/sdk/felix-client/Cargo.toml
++++ b/crates/sdk/felix-client/Cargo.toml
+@@ -12,6 +12,7 @@ keywords = ["felix", "client", "pubsub", "messaging", "quic"]
+ categories = ["network-programming", "api-bindings"]
+ 
+ [dependencies]
++felix-broker = { path = "../../server/felix-broker" }
+ thiserror = { workspace = true }
+ anyhow = { workspace = true }
+ bytes = { workspace = true }

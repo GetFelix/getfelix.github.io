@@ -1,0 +1,11 @@
+--- a/crates/sdk/felix-client/src/cluster/retry.rs	2026-11-30 10:52:02
++++ b/crates/sdk/felix-client/src/cluster/retry.rs	2026-11-30 10:52:02
+@@ -320,7 +320,7 @@
+     match broker.retry {
+         RetryClass::Fatal => Next::Fail,
+         RetryClass::OutcomeUnknown if attempt.resend_ambiguous => backoff,
+-        RetryClass::OutcomeUnknown => Next::Fail,
++        RetryClass::OutcomeUnknown => backoff,
+         // A stale claim comes from the shard's leader, and a stale width is
+         // about the stream, so the route is fine either way.
+         RetryClass::Retry | RetryClass::Redirect

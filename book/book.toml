@@ -1,0 +1,41 @@
+[book]
+title = "Felix: Design and Internals"
+description = "How a sharded, replicated log works, and why it is built that way."
+language = "en"
+src = "src"
+
+[build]
+# Written into the site's build output; build.sh runs this after zola build,
+# because Zola empties public/ when it builds.
+build-dir = "../public/book"
+
+[rust]
+edition = "2024"
+
+# Replaces {{felix_ref}} with the tag in FELIX_REF and numbers code listings;
+# see felix_book.py.
+# It runs before the include step, so included felix code is left as is.
+[preprocessor.felix-book]
+command = "python3 felix_book.py"
+before = ["links"]
+
+[preprocessor.mermaid]
+command = "mdbook-mermaid"
+
+[output.html]
+site-url = "/book/"
+default-theme = "light"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/GetFelix/getfelix.github.io"
+edit-url-template = "https://github.com/GetFelix/getfelix.github.io/edit/main/book/{path}"
+additional-css = ["theme/felix.css"]
+additional-js = ["mermaid.min.js", "mermaid-init.js"]
+
+[output.html.search]
+enable = true
+
+# Excerpts are pieces of felix, not programs. Without this mdBook wraps each
+# Rust block in a hidden `fn main` and offers a Run button that sends it to
+# the Rust playground, where it cannot compile.
+[output.html.playground]
+runnable = false

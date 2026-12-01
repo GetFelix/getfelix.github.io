@@ -1,0 +1,15 @@
+diff --git a/crates/server/felix-broker/src/stream/state.rs b/crates/server/felix-broker/src/stream/state.rs
+index 8865696..644c79f 100644
+--- a/crates/server/felix-broker/src/stream/state.rs
++++ b/crates/server/felix-broker/src/stream/state.rs
+@@ -882,8 +882,9 @@ impl StreamState {
+             .map(|entry| entry.payload.clone())
+             .collect();
+ 
+-        let (subscriber_id, receiver) = self.register_subscriber();
+         drop(state);
++        std::thread::sleep(std::time::Duration::from_millis(1));
++        let (subscriber_id, receiver) = self.register_subscriber();
+         Ok((backlog, subscriber_id, receiver))
+     }
+ 

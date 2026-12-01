@@ -1,0 +1,15 @@
+--- a/crates/server/felix-mqtt/src/filter.rs	2026-11-30 11:30:40
++++ b/crates/server/felix-mqtt/src/filter.rs	2026-11-30 11:30:40
+@@ -131,12 +131,6 @@
+     let wild_ok = !(at == 0 && dollar);
+     if at == levels.len() {
+         take(node);
+-        // `a/#` matches `a`.
+-        if let Some(hash) = node.children.get("#")
+-            && wild_ok
+-        {
+-            take(hash);
+-        }
+         return;
+     }
+     if wild_ok {

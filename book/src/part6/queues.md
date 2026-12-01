@@ -1,0 +1,365 @@
+# Queues: claims and the cursor
+
+> How does a consumer group hand out work from a stream's log without copying it?
+
+*Terms used here:* [consumer group](../appendices/glossary.md#consumer-group), [claim](../appendices/glossary.md#claim), [visibility timeout](../appendices/glossary.md#visibility-timeout), [offset](../appendices/glossary.md#offset), [Raft group](../appendices/glossary.md#raft-group), [leader](../appendices/glossary.md#leader), [read index](../appendices/glossary.md#read-index), [snapshot](../appendices/glossary.md#snapshot), [dead letter](../appendices/glossary.md#dead-letter).
+
+## The short answer
+
+A consumer group holds no records.
+It holds a small table about a stream shard's log: where the group has finished, which records are out with a worker, and which were finished out of order.
+Every change to that table is an entry in the same log, beside the records it describes.
+Each member of the shard's Raft group folds those entries into the same table, so a new leader already has it.
+
+Only the shard's leader hands out work.
+It keeps a second, private structure for what cannot be the same on every member: the clock time at which each claim lapses.
+A poll is answered only once the claims it makes are in the log, and an acknowledgement only once its entry has applied.
+
+## How it works
+
+[One kind of log, many semantics](../part1/one-log.md) gave the idea: a queue is a cursor over a stream's log.
+[Working a queue](../part7/working-a-queue.md) followed a worker through a poll, an acknowledgement and a failure.
+This chapter is the broker's side: what is written, what is kept in memory, and what a new leader finds.
+
+### A table about the log
+
+A group belongs to one stream shard, and it has a name.
+For each group, the shard keeps this:
+
+| Part | What it says |
+| --- | --- |
+| **Cursor** | Every record below it is finished. It only moves forward, unless an operator moves it. |
+| **Acknowledged ahead** | Offsets above the cursor that are finished, while a record below them is not. |
+| **Claims** | Offsets out with a worker: the attempt this hand-out is, who holds it, and how long it was granted for. |
+| **Dead letters, and those redriven** | Offsets the group gave up on, and the ones an operator put back. |
+| **Creation token** | Which incarnation of the group this is. A seek or a delete starts a new one. |
+
+None of it is a record's payload.
+The records stay where the publisher put them, and a subscriber and three groups can read the same ones.
+Each group's table is independent, so one group being slow or stuck costs the others nothing.
+
+### Every change is an entry
+
+A group has no storage of its own.
+Each change to its table is a **group entry**: one entry in the stream shard's own Raft log, stored as a record of the group kind that [Segments and the byte format](../part3/segments-and-the-byte-format.md#the-record) listed among Felix's own.
+
+```mermaid
+flowchart LR
+    subgraph LOG["stream shard's log"]
+        direction LR
+        R0["0: order 17"] --> R1["1: order 18"] --> G2["2: claim, group billing: 0 and 1"] --> R3["3: order 19"] --> G4["4: advance, group billing: to 2"]
+    end
+    LOG -->|"every member applies<br/>the group entries in order"| T["group table:<br/>billing: cursor 2"]
+    T -->|"on the leader only"| K["tracker:<br/>when each claim lapses"]
+```
+
+<p class="figure-caption">Group entries sit in the stream's log between its records. Every member folds them into the same table. The leader alone keeps the tracker.</p>
+
+Two things follow from putting them there.
+
+**Every member holds the table.**
+[A Raft group on the segment store](../part5/a-raft-group-on-the-segment-store.md) showed that applying a committed entry is the same act on every member.
+A group entry is folded when it is applied, so two members that applied the same entries hold equal tables.
+Only committed entries are applied, so a log tail that a later leader cuts never reached the table.
+
+**Group entries take offsets.**
+In the figure, offsets 2 and 4 hold no record a reader receives.
+A subscriber is told so by the `skipped_before` count from [Subscribing](../part2/subscribing.md), and a group's own poll passes over them the same way.
+
+A member reads no clock when it folds an entry, and an entry names no time.
+A claim entry says how long the claim was granted for, never when it ends.
+
+### What is written, and what is not
+
+Not everything a group does is an entry.
+The rule is that an answer a worker was given must survive a change of leader, and everything else may be the leader's memory.
+
+| What happens | What is written |
+| --- | --- |
+| A new group's first hand-out | An advance to where the group starts, which creates it |
+| A poll hands records out | One claim entry for all of them |
+| A worker extends a claim | A claim entry that replaces the old claim |
+| An acknowledgement closes a run of finished records | An advance to the new cursor |
+| An acknowledgement above an unfinished record | An ack entry for that offset |
+| A worker hands a record back, at once or after a delay | Nothing |
+| A claim lapses | Nothing |
+| A poll passes over a group entry, a blank entry or a trimmed record | Nothing. The next advance covers it |
+
+Felix's upgrade notes for `raft_consumer_groups` still say claims are held by the leader only.
+At the release this edition describes they are entries, as the table says.
+
+A hand-back is not written because nothing was promised.
+If the leader changes first, the new leader still holds that record as claimed, and hands it out when the claim lapses.
+The worker asked for the record to go out sooner, and it goes out later.
+
+The entries that give up on a record or move a group, the dead letter, redrive, discard, seek and delete, belong to [Dead letters and redrive](dead-letters.md).
+
+### The leader's tracker
+
+Only the shard's leader serves its groups.
+For each group it serves, it builds a **tracker** from the table: the table's contents, plus what only a leader can know.
+
+That is mostly time.
+The tracker holds each claim's deadline on the leader's own monotonic clock, and an index of claims by deadline, so finding the lapsed ones costs what lapsed.
+It also holds the records owed again after a hand-back or a lapse, and the next offset never yet handed to anyone.
+
+A tracker is bound to the term it was built in.
+A member that stops leading drops every tracker for the shard.
+
+### A poll, from the leader's side
+
+```mermaid
+sequenceDiagram
+    participant W as Worker
+    participant L as Leader
+    participant G as Shard's Raft group
+    W->>L: poll, up to 10 records
+    L->>G: read index
+    G-->>L: confirmed, and applied
+    Note over L: lapsed claims become owed.<br/>Choose owed records, then new ones
+    L->>L: read the chosen offsets from the log
+    L->>G: propose: claim on 0 and 1
+    G-->>L: applied
+    L-->>W: records 0 and 1, attempt 1
+```
+
+<p class="figure-caption">A poll. The worker hears nothing until the claim on its records has applied.</p>
+
+A poll runs in this order.
+
+1. **Confirm the term.** The leader takes a read index, as [Reading safely](../part5/reading-safely.md) described, and waits until it has applied that far. A leader that was replaced without knowing it fails here, before it hands anything out.
+2. **Find the end.** Nothing at or past the commit is handed out. A record a later leader could still cut must not become somebody's work.
+3. **Expire.** Each claim whose deadline has passed becomes owed again.
+4. **Choose.** Owed records go first, lowest offset first, then new records from where the group last stopped. A group that preferred new records would starve its redeliveries behind a fast publisher. An owed record that has used up its attempts is not chosen, and becomes a dead letter.
+5. **Read.** The chosen offsets are read from the log. A data record is added to the answer with its attempt number. Anything else at a chosen offset is marked finished in the tracker and skipped.
+6. **Write the claim.** One claim entry names every record in the answer, with its attempt and the visibility. The poll is answered once that entry has applied.
+
+Three bounds keep one poll and one group from taking too much.
+A poll hands out at most 1,000 records, and stops reading after about 4 MiB of payload.
+A group has at most `FELIX_GROUP_MAX_IN_FLIGHT` records out at once on a shard, 10,000 by default, and a poll past that answers empty.
+
+### Acknowledge, extend, hand back
+
+An **acknowledgement** marks one offset finished in the tracker.
+If that closes a run from the cursor, the leader proposes an advance.
+If a lower record is still out, it proposes an ack entry for the one offset, so a later leader does not hand a finished record out again.
+The worker is answered once the entry has applied.
+
+The leader proposes while it holds the group's lock, and waits for the commit after releasing it.
+So many acknowledgements on one group are in flight together and commit together.
+
+An acknowledgement for a record that was never handed out is refused.
+One that arrives after its claim lapsed is accepted: the work was done, and whoever else now holds the record will find it finished.
+
+An **extension** names the attempt it belongs to, and a **hand-back** may.
+If the tracker's claim on that offset is another attempt, or has lapsed, the request is refused with `stale_claim`.
+The record is somebody else's now.
+
+### The cursor moves over a closed run
+
+The cursor moves only over a run of finished records with no gap.
+[One kind of log, many semantics](../part1/one-log.md#a-queue-cursor-moves-only-over-a-contiguous-run) showed the loop that enforces it.
+
+That rule is why delivery is at least once and never less.
+Nothing below the cursor is unfinished, so a record can be delivered a second time and cannot be skipped.
+
+### When the leader changes
+
+The new leader takes a read index, applies up to it, and builds its trackers from the table.
+What it finds, and what it cannot find:
+
+| The old leader had | The new leader |
+| --- | --- |
+| The cursor, and acknowledgements ahead of it | Has them. An answered acknowledgement is never undone |
+| A claim a worker was told about | Has it, with its attempt and its holder |
+| How much of a claim's time was left | Does not know. It grants the whole visibility again, from now |
+| A hand-back, or a delayed one | Does not know. The record waits out a full claim |
+| A claim that had lapsed and not yet been handed out again | Holds it as claimed, for a full visibility |
+
+Every difference is in one direction.
+A claim lapses later than the old leader would have let it, never sooner, so no record goes to two workers because of the change.
+The holder can still extend, acknowledge or hand back its record on the new leader.
+
+Claims rebuilt this way do not count against the in-flight limit.
+Many of them belong to workers that went away with the old leader, and counting them would leave the group answering every poll empty until they lapsed.
+
+### Retention does not wait for a group
+
+A group does not hold its stream's retention back.
+[Retention and trimming](../part3/retention-and-trimming.md) hides records below a floor, whatever any group has finished.
+
+When the floor passes a group's cursor, the next poll finishes everything below the floor without delivering it.
+A claim on a trimmed record is void, and a late acknowledgement of it is taken as a duplicate.
+The first record handed out above the floor says how many offsets below it were skipped.
+A group that must not miss records needs retention longer than its worst backlog.
+
+### In the snapshot
+
+The purge of [Snapshots and catching up](../part5/snapshots-and-catching-up.md) drops the log below a snapshot, and group entries go with it.
+So a stream shard's snapshot carries the group table as of its last entry.
+A member that installs the snapshot replaces its table with that one, forgets its trackers, and folds the entries above it.
+
+### Where groups are not served
+
+A cluster serves groups on a Raft shard once the fleet feature `raft_consumer_groups` is finalized, as it is in a new cluster.
+A broker built before group entries refuses an append that carries one, and its copy would stop there.
+
+An in-memory stream has no log, so a poll on one has nothing to hand out.
+A broker with no durable storage does not offer consumer groups at all.
+
+## The code
+
+### One entry, one change
+
+Every write a group can make is a variant of `GroupOp`, in `crates/server/felix-broker/src/queue/entry.rs`:
+
+<!-- expect-end: Ack { cre: CreationToken, offset: u64 }, -->
+<!-- expect: pub enum GroupOp { -->
+```rust
+{{#include ../../../felix-src/crates/server/felix-broker/src/queue/entry.rs:63:89}}
+```
+
+Listing: Every change to a group is one of these, and each is one entry in the stream shard's log.
+
+What to notice:
+
+- There is no variant for a hand-back or a lapsed claim. Both are the leader's memory.
+- `Claim` carries `visibility_ms` and its doc comment says "from when a leader learns of it". The entry holds a length of time, so folding it reads no clock.
+- `Ack` exists only for an offset above a gap. A run that closes is one `Advance`, however many records it covers.
+- Every variant but `Seek` and `Delete` carries `cre`, the creation token. A write decided for a group that has since been moved or deleted is dropped when it is folded.
+
+### The claim is written before the answer
+
+This is the end of `RaftGroups::poll_once`, in `crates/server/felix-broker/src/queue/raft.rs`.
+By this point `claimed` holds the records the poll will return:
+
+<!-- expect-end: Ok(claimed) -->
+<!-- expect: if !claimed.is_empty() { -->
+```rust
+{{#include ../../../felix-src/crates/server/felix-broker/src/queue/raft.rs:363:388}}
+```
+
+Listing: A poll proposes one claim entry for everything it hands out, and returns only once it has applied.
+
+What to notice:
+
+- One entry covers the whole answer, with each record's offset and attempt. A poll of 500 records costs one entry.
+- `write_held` proposes the entry and waits for it to apply. `Ok(claimed)` is reached only after that.
+- On an error every record is unclaimed in the tracker. The worker got nothing, so nothing is owed to it.
+
+### A new leader starts every clock again
+
+This is where a tracker is rebuilt from the table, in `RaftGroups::current_with`, in the same file:
+
+<!-- expect-end: } -->
+<!-- expect: if let Some(state) = table.group(&key.group) { -->
+```rust
+{{#include ../../../felix-src/crates/server/felix-broker/src/queue/raft.rs:1061:1071}}
+```
+
+Listing: Each claim in the table becomes a claim in the new leader's tracker, for its whole visibility from now.
+
+What to notice:
+
+- `state.claims` is the folded table, the same on every member. `tracker` is this leader's own.
+- `lapses` is `now` plus the granted length. The table cannot say when the old leader's clock would have ended the claim.
+- The attempt count comes from the entry, so a record on its third delivery is still on its third.
+
+## What goes wrong if you get this wrong
+
+**Claims in the leader's memory alone.**
+A worker is handed record 7 and starts a long job.
+The leader changes, and the new leader knows nothing of the claim.
+It hands record 7 to a second worker at once, and both run the job.
+At-least-once permits that, but it should take a failure of the worker, not of a broker the worker never chose.
+
+**Answering before the entry applies.**
+An acknowledgement answered from the tracker alone is lost with the leader.
+The new leader hands the record out again, after its worker was told it was finished.
+A handler that deleted its input on that answer has nothing to run the record against.
+
+**A deadline in the entry.**
+If a claim entry said "until 12:00:30" by the leader's wall clock, each member would judge it by its own.
+A new leader whose clock ran ahead would end claims early and hand records to a second worker.
+A length, counted again from when the new leader learns of it, can only be late.
+
+**Preferring new records.**
+A group that handed out new offsets before owed ones would never return to a record a worker failed, while publishers kept up.
+The cursor would stay behind that record for as long as the stream was busy.
+
+## Proving it
+
+The tests for groups on a Raft shard are in `crates/server/felix-broker/src/queue/raft/tests.rs`.
+They run a group against a stand-in for the Raft group, which commits entries when the test says so and can start a new term:
+
+```sh
+cargo test -p felix-broker --lib queue::raft::
+```
+
+`a_claim_survives_a_change_of_leader` hands two records to a named worker, starts a new term, and polls again.
+It checks that only the third record goes out, that the holder can still extend and acknowledge, and that the records go out at attempt 2 once they lapse.
+`an_ack_above_a_gap_survives_a_change_of_leader` covers the ack entry, and `out_of_order_acks_commit_together` the acknowledgements that share a commit.
+
+The fold has tests of its own, and the Raft engine checks it across real members:
+
+```sh
+cargo test -p felix-broker --lib queue::table::
+cargo test -p felix-replication --features raft --lib raft::tests::groups::
+```
+
+`the_same_entries_fold_to_the_same_table` applies one list of entries to two tables and compares them.
+`every_member_folds_the_same_group_table_and_keeps_it_across_a_restart` does it with three members and a restart.
+
+The rules the fold follows have a TLA+ model, `docs/formal/FelixRaftGroups.tla`.
+It has no claims, visibility or attempts in it, so the claim rules rest on the tests above.
+*TLA+ models*, in Part 9, explains what such a model checks.
+
+**Try breaking it.**
+In `RaftGroups::current_with`, make the new leader forget the claims in the table:
+
+```rust,broken
+for (&offset, claim) in state.claims.iter().take(0) {
+```
+
+Before you run it, predict which records the first poll after a leader change hands out.
+
+Run the first command again.
+`a_claim_survives_a_change_of_leader` fails at its second poll:
+
+```text
+assertion `left == right` failed: a standing claim went to someone else
+  left: [0, 1, 2]
+ right: [2]
+```
+
+The new leader handed out records 0 and 1 while their first worker still held them.
+Ten tests fail in all.
+`an_extension_survives_a_change_of_leader` and `a_reclaim_on_the_new_leader_takes_the_claims_back` are two of them, for the same reason.
+Revert the change when you are done.
+
+**What an operator would see.** Nothing on the broker, and no error on any worker. After each leader change, records in flight would be processed twice, by two workers at once.
+
+## Operating notes
+
+Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
+
+### Watch the in-flight limit
+
+<div class="in-production">
+
+**In production:** leave `FELIX_GROUP_MAX_IN_FLIGHT` at its default of 10,000, and watch `felix_group_polls_capped_total`. See [Limits](https://docs.getfelix.dev/features/queues/#limits).
+
+**Why:** A poll past the limit answers empty until acknowledgements, hand-backs or lapsed claims free room. A count that keeps rising means workers are polling and not settling, and the group is waiting on visibility timeouts.
+
+</div>
+
+## Further reading
+
+- [Queues](https://docs.getfelix.dev/features/queues/): what the broker guarantees a group, the limits, and the settings.
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Consumer groups": the group table, the creation token, and the test behind each rule.
+- [Felix durable segment format](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/storage-format.md), "Group records": how a group entry is stored.
+
+## What comes next
+
+Every record so far was finished or handed out again.
+[Dead letters and redrive](dead-letters.md) covers the record that keeps failing, and the entries that move or remove a whole group.

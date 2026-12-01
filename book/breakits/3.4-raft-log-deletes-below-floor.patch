@@ -1,0 +1,13 @@
+diff --git a/crates/server/felix-storage/src/disk_log/retention.rs b/crates/server/felix-storage/src/disk_log/retention.rs
+index a968ce67..db71cd4e 100644
+--- a/crates/server/felix-storage/src/disk_log/retention.rs
++++ b/crates/server/felix-storage/src/disk_log/retention.rs
+@@ -245,7 +245,7 @@ impl LogInner {
+     pub(super) fn delete_below_floor(&self) -> Result<Vec<crate::log::SegmentDescriptor>> {
+         // A Raft log's floor stays logical: its entries leave only through
+         // openraft's purge, which knows the log starts there.
+-        if self.config.raft_log || self.head_floor() == 0 || self.holds_seal() {
++        if self.head_floor() == 0 || self.holds_seal() {
+             return Ok(Vec::new());
+         }
+         // Before the floor is read: a truncation, which can lower it, takes

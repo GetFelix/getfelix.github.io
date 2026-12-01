@@ -1,0 +1,11 @@
+--- a/crates/sdk/felix-client/src/auth.rs	2026-11-30 10:54:59
++++ b/crates/sdk/felix-client/src/auth.rs	2026-11-30 10:54:59
+@@ -391,7 +391,7 @@
+ 
+ /// Two thirds of the way to `exp`, leaving the last third for retries.
+ fn refresh_at(now: i64, exp: i64) -> i64 {
+-    now + exp.saturating_sub(now).max(0) * 2 / 3
++    now + exp.saturating_sub(now).max(0)
+ }
+ 
+ /// A JWT's `exp` claim, unverified. It only decides when to refresh; the

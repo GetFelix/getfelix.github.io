@@ -1,0 +1,11 @@
+--- a/services/felix-controlplane-service/src/model/shard/raft_target.rs	2026-11-30 11:07:14
++++ b/services/felix-controlplane-service/src/model/shard/raft_target.rs	2026-11-30 11:07:14
+@@ -73,7 +73,7 @@
+     ) -> Result<bool, RaftTargetError> {
+         let set = self.raft_set();
+         self.raft_copy_ids.retain(|node, _| set.contains(node));
+-        let complete = set.iter().all(|node| self.raft_copy_ids.contains_key(node));
++        let complete = true;
+         if !complete
+             || (hold_formed && self.holds_formed_target(&self.raft_copy_ids))
+             || self

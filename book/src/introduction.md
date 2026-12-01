@@ -1,0 +1,108 @@
+# Introduction
+
+<p class="book-cover"><img src="images/felix-cover.png" alt="The Felix logo, a black cat reaching for a ball of teal yarn, beside the words: One system for your events, state and work. Streams, caches, queues and counters, all on one replicated log. The yarn trails off into a dashed line, like records in a log." width="1280" height="640"></p>
+
+*Felix: Design and Internals* explains how [Felix](https://github.com/GetFelix/felix) works and why it is built the way it is.
+It follows the broker from one record's life to a cluster of brokers, and it quotes the real code.
+It also explains the way that I think about distributed systems.
+That includes how I approach the problems, with insights into safety, reliability, and performance.
+
+## Who it is for
+
+It is written for engineers evaluating Felix, for new contributors, and for anyone who wants to read the broker's source with a guide.
+It assumes you know Rust.
+It assumes nothing about Felix, and Part 1 introduces the ideas from distributed systems that the rest of the book uses.
+
+## How it relates to the docs
+
+[docs.getfelix.dev](https://docs.getfelix.dev) says how to use Felix and states its exact guarantees.
+This book says how those guarantees are met, and why.
+Where a chapter depends on a guarantee, it links to the docs instead of restating it.
+
+## How to use this book
+
+The book has ten parts, and each part opens with a short page saying what it covers.
+It is written to be read in order.
+Part 1 sets up the vocabulary the rest uses, and Part 2 follows one record through a broker, a stage per chapter.
+From Part 3 on, the parts stand more on their own, so you can go straight to the one you need.
+
+There is no wrong way to read it, though.
+If you came for one question, the table on each part's opening page says which chapter answers it.
+Each chapter's short answer is written so that you can stop there.
+
+## How each chapter works
+
+Every chapter opens with one question and answers it in the same order:
+
+- **The short answer**, in a few sentences.
+- **How it works**: the mechanism, with a diagram where its shape matters.
+- **The code**: short excerpts from the source, each followed by what to notice.
+- **What goes wrong if you get this wrong**: the failure the design prevents.
+- **Proving it**: the test that guards the behaviour, and a change you can make to watch that test fail.
+- **Operating notes**, in some chapters: production advice on the chapter's topics that did not belong inside the explanation.
+- **Further reading** in the reference docs.
+- **What comes next**: where the next chapter picks up.
+
+## Conventions
+
+<div class="in-production">
+
+**In production:** a box like this one opens a section whose mechanism is a setting you choose. It says what Felix recommends you run. A chapter has at most two; its other advice is under "Operating notes", and [Appendix H](appendices/production-checklist.md) collects every box.
+
+**Why:** The second half gives Felix's reason. Both come from Felix's own deployment docs, never from the book's judgment.
+
+</div>
+
+Code from Felix is shown as a numbered listing.
+The caption under each one links to the exact lines it quotes, at the release this edition describes:
+
+```rust
+pub fn shard_for(shards: u32, routing_key: Option<&[u8]>) -> u32
+```
+
+<p class="listing-caption"><a class="listing-number">Listing 1.3.1</a>: A listing's number is its chapter, then its place in the chapter. <a class="listing-source">crates/…/routing.rs, lines 54 to 65</a></p>
+
+The "Try breaking it" exercises ask you to change Felix on purpose and watch a test fail.
+Code written for one of them is marked, so that you do not mistake it for the real thing:
+
+```rust,broken
+self.committed = self.committed.max(offset + 1);
+```
+
+Diagrams have their captions underneath, as listings do.
+
+## Running the code
+
+Every excerpt is real Felix code, and every exercise runs against a checkout of Felix.
+To follow along, clone Felix at the release this edition describes:
+
+```sh
+git clone --depth 1 --branch {{felix_ref}} https://github.com/GetFelix/felix
+cd felix
+cargo test -p felix-broker --lib
+```
+
+You need the Rust toolchain that Felix's `rust-toolchain.toml` names.
+The exercises run one crate's tests, or one of Felix's own check scripts, so they need no cluster and no network.
+
+## This edition
+
+This edition describes Felix [{{felix_ref}}](https://github.com/GetFelix/felix/tree/{{felix_ref}}).
+Every code excerpt and source link points at that release.
+
+## About the author
+
+I'm Gabriel Loewen, and I designed and built Felix and maintain it.
+I hold a Ph.D. in computer science, with research focused on cloud and distributed systems.
+I have spent more than 25 years building software and systems that scale.
+Felix started from a premise I wanted to test: that one append-only log can replace a separate system for each kind of data.
+More about me, and how to get in touch, is on the [About page](https://getfelix.dev/about.html).
+
+If something in this book is wrong, every page has an "edit this page" link, and corrections are welcome.
+
+## Licence
+
+Copyright © 2026 Gabriel Loewen.
+
+The text of this book is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Code excerpts are taken from Felix and stay under Felix's own licences: see [LICENSING.md](https://github.com/GetFelix/felix/blob/{{felix_ref}}/LICENSING.md).

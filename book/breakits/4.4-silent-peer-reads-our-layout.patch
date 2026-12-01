@@ -1,0 +1,11 @@
+--- a/crates/server/felix-replication/src/raft/wire.rs	2026-11-30 10:46:33
++++ b/crates/server/felix-replication/src/raft/wire.rs	2026-11-30 10:46:33
+@@ -56,7 +56,7 @@
+ /// share none, and nothing may be sent. `theirs` is `None` for a peer that
+ /// stated none.
+ pub(crate) fn choose_layout(ours: RaftLayouts, theirs: Option<RaftLayouts>) -> Option<u8> {
+-    ours.common(theirs.unwrap_or(UNSTATED_LAYOUTS))
++    ours.common(theirs.unwrap_or(ours))
+ }
+ 
+ /// The second byte of a request: which message it is.

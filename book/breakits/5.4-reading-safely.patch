@@ -1,0 +1,11 @@
+--- a/crates/server/felix-replication/src/raft/group.rs	2026-11-30 11:07:08
++++ b/crates/server/felix-replication/src/raft/group.rs	2026-11-30 11:07:08
+@@ -2440,7 +2440,7 @@
+     /// followers'.
+     async fn confirmed_index(&self, term: u64) -> Result<u64, CommitError> {
+         let bound = self.read_index(term).await?;
+-        Ok(bound.max(self.answered_end(term)))
++        Ok(bound)
+     }
+ 
+     /// One past the last write of `term` a publisher was told was taken,

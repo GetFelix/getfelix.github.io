@@ -1,0 +1,15 @@
+--- a/crates/server/felix-storage/src/raft_log.rs	2026-11-30 11:08:57
++++ b/crates/server/felix-storage/src/raft_log.rs	2026-11-30 11:08:57
+@@ -752,11 +752,7 @@
+         None => Err(invalid(format!(
+             "the record at offset {offset} is in a segment that keeps no generation, so it has no term"
+         ))),
+-        Some(generation) => term_of_generation(generation).ok_or_else(|| {
+-            invalid(format!(
+-                "the writer of the record at offset {offset} is unknown, so it has no term"
+-            ))
+-        }),
++        Some(generation) => Ok(generation.saturating_sub(1)),
+     }
+ }
+ 

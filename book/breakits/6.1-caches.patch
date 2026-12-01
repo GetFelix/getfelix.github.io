@@ -1,0 +1,15 @@
+--- a/crates/server/felix-replication/src/raft/cache/state.rs	2026-11-30 11:28:47
++++ b/crates/server/felix-replication/src/raft/cache/state.rs	2026-11-30 11:28:47
+@@ -269,10 +269,8 @@
+         let request = match command {
+             CacheCommand::Expire { key, version } => {
+                 // A key written again since the leader looked keeps its value.
+-                if self
+-                    .entry(key)
+-                    .is_some_and(|entry| entry.version == *version)
+-                {
++                let _ = version;
++                if self.entry(key).is_some() {
+                     self.remove(key);
+                 }
+                 return None;

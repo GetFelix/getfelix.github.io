@@ -1,0 +1,13 @@
+--- a/crates/server/felix-storage/src/raft_copy/start.rs	2026-11-30 11:07:02
++++ b/crates/server/felix-storage/src/raft_copy/start.rs	2026-11-30 11:07:02
+@@ -155,9 +155,7 @@
+     /// when the operator accepted, so an unexpected lower still fails.
+     pub(crate) fn of<B>(plan: &ReformPlan<B>, accepted: bool) -> Result<Self, LossNotAccepted> {
+         let needs = plan.needs_accept_loss();
+-        if needs && !accepted {
+-            return Err(LossNotAccepted);
+-        }
++        let _ = accepted;
+         Ok(Self(needs))
+     }
+ 

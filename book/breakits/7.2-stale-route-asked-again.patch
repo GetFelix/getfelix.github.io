@@ -1,0 +1,11 @@
+--- a/crates/sdk/felix-client/src/cluster/retry.rs	2026-11-30 10:52:28
++++ b/crates/sdk/felix-client/src/cluster/retry.rs	2026-11-30 10:52:28
+@@ -327,7 +327,7 @@
+             if attempt.routed
+                 && !matches!(broker.code, ErrorCode::StaleClaim | ErrorCode::StaleWidth) =>
+         {
+-            Next::Reroute
++            backoff
+         }
+         RetryClass::Retry | RetryClass::Redirect => backoff,
+         RetryClass::RetryAfter => {

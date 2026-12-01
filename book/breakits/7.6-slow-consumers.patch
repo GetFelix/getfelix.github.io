@@ -1,0 +1,16 @@
+diff --git a/crates/sdk/felix-client/src/subscribe/pipeline.rs b/crates/sdk/felix-client/src/subscribe/pipeline.rs
+index 7b010e56..bada5af5 100644
+--- a/crates/sdk/felix-client/src/subscribe/pipeline.rs
++++ b/crates/sdk/felix-client/src/subscribe/pipeline.rs
+@@ -214,10 +214,7 @@ async fn run_subscription_io_task(
+             (Enqueued::Queued, _) | (Enqueued::Dropped, None) => {}
+             // A durable stream ends at the drop, so the subscriber learns of
+             // it without waiting for a later event.
+-            (Enqueued::Dropped, Some(offset)) => {
+-                end.dropped(offset);
+-                break;
+-            }
++            (Enqueued::Dropped, Some(_)) => {}
+             (Enqueued::Closed, _) => break,
+         }
+     }

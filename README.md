@@ -13,7 +13,9 @@
 </p>
 
 The site for [Felix](https://github.com/GetFelix/felix). The blog is built with
-[Zola](https://www.getzola.org/); every other page is a plain HTML file.
+[Zola](https://www.getzola.org/), the book at `/book/` with
+[mdBook](https://rust-lang.github.io/mdBook/); every other page is a plain HTML
+file.
 
 ## Layout
 
@@ -21,6 +23,7 @@ The site for [Felix](https://github.com/GetFelix/felix). The blog is built with
 | --- | --- |
 | `static/` | Copied to the site root as is: the pages (`index.html`, `features.html`, ...), `assets/`, icons, `CNAME`. `.github/scripts/release_versions.py` keeps the release markers in `static/index.html` and `static/projects.html` current. |
 | `content/blog/` | One Markdown file per post, plus `_index.md` for the blog index. |
+| `book/` | *Felix: Design and Internals*, the book: `book.toml`, the chapters in `src/` (`SUMMARY.md` is the table of contents), the theme overrides in `theme/`, and `FELIX_REF`, the felix tag the edition describes. See [The book](#the-book). |
 | `cards/` | The illustration shown on each post's card in the list. |
 | `templates/` | The blog's page shell, header, footer, cards, feed and sitemap. |
 | `static/assets/img/felix-yarn.svg` | The full logo: the cat batting a ball of yarn, with the wordmark. The home page hero carries an animated inline copy of it (styles in `static/assets/home.css`; it plays once, then the arm and yarn ball swing every 7 to 11 s while the logo is on screen); the PNG and WebP files beside it are exports for places that can't use SVG. The nav and favicon keep the head mark. |
@@ -36,8 +39,10 @@ zola serve
 ```
 
 and open http://127.0.0.1:1111/blog/. To build the output that gets deployed,
-including the `blog/<slug>.html` flattening, run `.github/scripts/build.sh` and then
-`python3 .github/scripts/check_links.py`. The output is in `public/`.
+including the `blog/<slug>.html` flattening and the book, run
+`.github/scripts/build.sh` and then `python3 .github/scripts/check_links.py`.
+The output is in `public/`. The build needs `mdbook` and `mdbook-mermaid` too;
+see [The book](#the-book).
 
 ## Writing a post
 
@@ -94,6 +99,87 @@ the list, feed or sitemap) shows each of these.
 The `<head>`, header, footer, topic chips, the feed and the sitemap come from the
 templates, and asset URLs get their `?v=` cache key from the file's content.
 Nothing else needs editing when a post is added.
+
+## The book
+
+*Felix: Design and Internals* explains how Felix works and why, chapter by chapter, quoting the
+felix source. It is an mdBook project in `book/`, built into `public/book/` after
+Zola and served at https://getfelix.dev/book/. The plan (outline, chapter shape,
+style, review) is in the book's plan doc.
+
+Install the versions CI pins in `.github/workflows/pages.yml` (mdBook 0.5.4 and
+mdbook-mermaid 0.17.1, from their GitHub release tarballs), check out felix at
+the edition's tag, and serve the book:
+
+```sh
+git clone --depth 1 --branch "$(cat book/FELIX_REF)" https://github.com/GetFelix/felix felix-src
+python3 book/check_excerpts.py
+mdbook serve book
+```
+
+`book/serve.sh [port]` does all three: it clones `felix-src/` if it is missing,
+stops if it is at another tag, runs the excerpt check and serves the book at
+http://127.0.0.1:3939/.
+
+`felix-src/` is gitignored. Under `mdbook serve` the book uses system fonts; on
+the site it loads Inter and JetBrains Mono from `/assets/fonts/`.
+
+- **Parts and chapters.** Each part has a short landing page,
+  `book/src/part<N>/index.md`, with its chapters nested under it in
+  `SUMMARY.md`, so chapters are numbered 2.1, 2.2 and so on. Every chapter has a
+  skeleton at `book/src/part<N>/<slug>.md`, with its question and where to start
+  reading in felix; the shape is in `book/chapter-template.md`, ending with a
+  "What comes next" bridge. A page stays a draft entry in `SUMMARY.md`,
+  `- [Title]()`, until it is signed off: it shows greyed out and is not built.
+  Publishing it means giving the entry its file path, and linking it from its
+  part's table and the previous chapter's bridge.
+- **Production recommendations.** A section whose mechanism is a setting
+  opens with an "In production" box: what felix recommends, and why that is
+  the recommended or default setting, both taken from felix's docs. At most
+  two per chapter; other advice goes in an "Operating notes" section before
+  "Further reading". The markup is in `book/chapter-template.md`.
+- **Excerpts.** Quote felix with a line range from `felix-src/`, under an
+  `expect` comment holding text from the first line, under an `expect-end`
+  comment holding text from the last:
+
+  ````markdown
+  <!-- expect-end: .expect("a plain append always claims")) -->
+  <!-- expect: pub async fn claim_publish( -->
+  ```rust
+  {{#include ../../../felix-src/crates/server/felix-broker/src/broker/publish.rs:133:144}}
+  ```
+
+  Listing: `claim_publish` takes the batch's offsets.
+  ````
+
+  The `Listing:` line becomes a numbered caption with a link to the quoted
+  lines (`book/felix_book.py`). Line ranges keep book markers out of felix's source. `book/check_excerpts.py`
+  fails when a range has moved at either end, a felix path in backticks does not exist at
+  `FELIX_REF`, a felix source link names a tag or branch instead of
+  `{{felix_ref}}`, or an excerpt has no caption. Code written wrong on purpose
+  for an exercise goes in a ` ```rust,broken ` fence, which labels it.
+- **Figures, appendices and glossary.** `book/felix_book.py` also numbers
+  each `<p class="figure-caption">` as "Figure 2.3.1". It fills the appendix
+  pages that hold a `{{felix_index NAME}}` line with tables built from the
+  chapters at build time: tests, source files, settings, metrics, error codes,
+  the production checklist, listings and figures, and `felixctl` commands. Only the glossary
+  (`book/src/appendices/glossary.md`) and the file layout are written by hand.
+  Each chapter opens with a "Terms used here" line linking glossary entries.
+- **Break-it exercises.** Each "Try breaking it" change is kept as a patch in
+  `book/breakits/`. After bumping `FELIX_REF`, run `python3 book/run_breakits.py`
+  to apply each one, run its tests, and compare the failures with the chapter.
+- **Source links.** Write `https://github.com/GetFelix/felix/blob/{{felix_ref}}/<path>#L133-L144`;
+  the `book/felix_book.py` preprocessor fills in the tag at build time.
+- **New felix release.** Bump `book/FELIX_REF` in a PR of its own. The excerpt
+  check lists each excerpt that moved; reread the chapters around them, don't
+  just fix the ranges.
+- **Diagrams.** Mermaid, in ` ```mermaid ` fences. `book/mermaid.min.js` and
+  `book/mermaid-init.js` are written by `mdbook-mermaid install book`; rerun it
+  when bumping mdbook-mermaid.
+- **Licence.** The book's text is CC BY 4.0 (stated on its introduction page);
+  quoted felix code keeps felix's licences. The rest of this repo is MIT.
+
+Pull requests upload the rendered book as the `book` artifact of the Pages run.
 
 ## Search
 

@@ -1,0 +1,11 @@
+--- a/crates/sdk/felix-client/src/cluster/follow/cache_watch.rs	2026-11-30 10:56:03
++++ b/crates/sdk/felix-client/src/cluster/follow/cache_watch.rs	2026-11-30 10:56:03
+@@ -376,7 +376,7 @@
+             }
+             return false;
+         }
+-        if offset >= self.live_from || self.in_log_order {
++        if offset >= self.live_from || self.in_log_order || true {
+             self.resume_from = self.resume_from.max(offset.saturating_add(1));
+         }
+         false

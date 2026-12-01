@@ -1,0 +1,416 @@
+# Terms, leases and fences
+
+> How does Felix make sure two brokers never both accept writes for a shard?
+
+*Terms used here:* [Raft](../appendices/glossary.md#raft), [term](../appendices/glossary.md#term), [leader](../appendices/glossary.md#leader), [follower](../appendices/glossary.md#follower), [committed](../appendices/glossary.md#committed), [generation-start record](../appendices/glossary.md#generation-start-record), [lease](../appendices/glossary.md#lease), [leader consistency](../appendices/glossary.md#leader-consistency), [quorum consistency](../appendices/glossary.md#quorum-consistency), [gap](../appendices/glossary.md#gap), [unknown outcome](../appendices/glossary.md#unknown-outcome).
+
+## The short answer
+
+Felix cannot stop two brokers from believing they lead a shard at the same moment.
+It makes sure only one of them can get a write committed, and that the other finds out before it promises anything.
+
+Three things do that.
+A **term** has one leader, and a write is appended only in the term it was accepted for.
+A **write fence** in the broker opens when a term's first entry commits, and closes the moment the broker's Raft member stops leading that term.
+A **lease** covers the one case where a leader answers before a majority has confirmed anything: a `Leader`-consistency acknowledgement.
+It is shorter than the time a follower waits before it will vote for anyone else.
+
+## How it works
+
+[The kind of system Felix is](../part1/distributed-systems-primer.md#raft-agreeing-on-the-order) gave each of these a paragraph.
+This chapter is the full version, for writes.
+[Reading safely](reading-safely.md), the next chapter, does the same for reads.
+
+### An election
+
+Each copy of a shard is a member of the shard's Raft group, and a member is a follower until it stops hearing a leader.
+A follower stands for election only after two waits have both run out.
+The first is the 2 seconds it promised its leader after that leader's last message.
+The second is its own election timeout, a random time between 1 and 2 seconds.
+So in a busy group a dead leader is noticed in 3 to 4 seconds.
+The random part spreads the followers out, so that one of them usually stands alone and wins.
+A group with nothing to write slows its heartbeats down and waits longer, which [Thousands of groups per broker](thousands-of-groups.md) covers.
+
+A member that stands does not raise its term straight away.
+It first asks the others whether they would vote for it, in a round called a **pre-vote**, and raises its term only if a majority says yes.
+A member that is cut off, and can reach nobody, therefore keeps its term.
+When it is heard again it follows the leader that is there.
+Without the pre-vote it would come back with a higher term and depose a healthy leader for nothing.
+
+A member that still counts on its leader refuses a pre-vote.
+A member that would grant one applies Raft's election rule: the candidate's log must be at least as complete as its own.
+It compares everything its log has written, fsynced or not, as [Making it durable](../part2/making-it-durable.md) explained.
+
+```mermaid
+sequenceDiagram
+    participant A as Broker A, leader of term 7
+    participant B as Broker B
+    participant C as Broker C
+    Note over A: stops answering
+    Note over B: hears nothing for 2 s, then its own 1 to 2 s
+    B->>C: pre-vote: would you vote for me in term 8?
+    C-->>B: yes: your log is as complete as mine
+    B->>C: vote for me, term 8
+    C-->>B: granted
+    B->>C: blank entry, term 8
+    C-->>B: written
+    Note over B: the blank entry is committed. Term 8 is open
+```
+
+<p class="figure-caption">An election in a group of three. Broker B leads term 8 from its vote, and serves it only from the last line.</p>
+
+### Opening a term
+
+Winning the vote makes a member the leader of its term.
+It does not make it safe to serve.
+
+The new leader holds every committed record, because of the election rule.
+It does not yet know which of its records are committed.
+Its log may end in entries the old leader wrote and never got to a majority.
+So its first act is to append a blank entry in its own term, which Felix stores as a generation-start record.
+Raft commits an older term's entries only together with an entry of the current term.
+When the blank entry commits, everything below it is committed too, and the leader's commit index is current.
+
+Felix calls that moment **opening** the term.
+Each member has one small task, the **role watcher**, that watches the member's role and its vote.
+It tells the broker "opened, term 8" when the member leads term 8 and the last entry it applied has term 8.
+The blank entry is the first entry of a term, so by then it is committed.
+
+The broker does one more thing before it serves the term.
+It brings the stream to the committed tail of the log, so that its next offset and its replay ring start where the log ends.
+A record committed below that point and delivered after it would reach a resuming reader twice.
+Only then is the term marked open in the broker.
+
+"The term this broker opened" is the phrase [A publish arrives](../part2/a-publish-arrives.md#5-routing) relied on.
+A broker serves a publish itself only when it has an open term for the shard.
+Any other member forwards the publish, or says it is not ready.
+
+### The write fence
+
+The **write fence** is the broker's record of which shards it may write, and at which term.
+In the code it is a map from shard to the term this broker leads, with a flag for whether that term is open.
+The Raft engine opens and closes it through two calls, `opened` and `deposed`.
+A shard with no open term in the map takes no write here.
+
+The role watcher closes the fence, once, for a term it opened, when any of these happens:
+
+| What happened | How the watcher sees it |
+| --- | --- |
+| Another member won a higher term | The member's vote names a higher term, or its role is no longer leader |
+| A leadership transfer is starting | The engine closes the term before it asks for the transfer |
+| The group stopped, as it does on a storage error | The member's core is no longer running |
+
+A lapsed lease is not in the table.
+A leader whose lease has run out is still the leader until Raft says otherwise, and its shard stays open.
+The lease decides when a `Leader` write is answered, and nothing else.
+
+When the fence closes, the broker also ends that term's subscribers on this broker with a "shard moved" message.
+A batch the old term was still holding may settle as a gap, which a live subscriber would see as a drop.
+Ended instead, the client follows the shard to its next leader and resumes from the log.
+
+### A write lands only in its own term
+
+The fence is checked when a publish is routed.
+The proposal happens a moment later, from the shard's lane.
+In between, the broker can be deposed and even elected again.
+
+So the term travels with the batch, and it is checked twice more.
+
+```mermaid
+flowchart TD
+    R["publish routed at term 7"] --> F{"fence: is term 7<br/>still open here?"}
+    F -->|"no"| X1["refused: not leading.<br/>Nothing written, retry"]
+    F -->|"yes"| P["proposed, naming term 7"]
+    P --> O{"openraft: does this member<br/>lead term 7 right now?"}
+    O -->|"no"| X2["refused whole.<br/>Nothing appended"]
+    O -->|"yes"| W["appended at the next offsets"]
+    W --> C{"what commits at<br/>those offsets?"}
+    C -->|"the entries of term 7"| A["committed: acknowledged<br/>and delivered"]
+    C -->|"another term's entries,<br/>or the term is lost first"| G["unknown outcome,<br/>and a gap on this broker"]
+```
+
+<p class="figure-caption">The three places a term is checked. The first two refuse before anything is written. The third decides a write that was.</p>
+
+The second check is openraft's own.
+The broker hands the batch to openraft with the term it expects, and openraft compares that with the term it leads in the same step that appends the entries.
+No election can fall between the check and the append.
+A batch whose term is not the one led is refused whole, with nothing appended.
+
+The third check is at the commit.
+A batch that was appended can still lose.
+If its leader is replaced before a majority holds it, the next leader's first append cuts it from every log, and puts its own entries at those offsets.
+So a publisher's wait for its commit does not end when "something" commits at its offset.
+It ends as committed only if the entry there has the term the batch was written in.
+Any other term there, or the role watcher saying the term is lost, ends the wait as an unknown outcome.
+
+This is the group's side of the gap in [Claiming a place in line](../part2/claiming-a-place-in-line.md#what-happens-to-a-publish-that-gives-up).
+The broker cannot deliver such a batch from memory, because a later leader may have replaced it.
+It cannot skip it silently, because it may yet commit.
+Delivery waits for the commit in every case, so a deposed leader's uncommitted entries reach no subscriber.
+
+### The lease
+
+A `Quorum` write is answered from the commit, or from a majority's own reports.
+Either way other members have spoken, in this leader's term, about this write.
+It needs no clock.
+
+A `Leader` write is different.
+The leader answers it from its own log, before any follower has confirmed the entry.
+For that to be safe, the leader must know that no other member can have been elected yet.
+The **lease** is how it knows.
+
+A follower that takes a message from its leader promises not to vote for anyone else for 2 seconds.
+The lease is the leader's side of that promise.
+It counts from the moment the leader handed off the newest message that a majority has since answered.
+For `FELIX_SHARD_RAFT_LEASE_MS` after that moment, 1500 by default, a majority is still inside its promise, and no election can succeed.
+
+The lease has to end before the promise does, on two different machines' clocks.
+A broker refuses to start unless `lease * (1 + p) / (1 - p)` is at most the 2 seconds, where `p` is the most two clocks may differ in rate, 10%.
+With those figures the longest lease a broker accepts is 1636 ms.
+Both sides measure a length of time on a monotonic clock.
+Neither compares a time of day with the other's, so clocks that disagree about the hour do no harm.
+
+The check runs after the batch is on the leader's log, not before.
+Anything that ended the lease during the write then counts.
+It passes only when all of these hold:
+
+1. The broker was not suspended less than one lease ago.
+2. This member leads the term the batch was written in, and is a voter in its own group.
+3. A majority answered a message handed off less than one lease ago.
+4. The member has not given that term up.
+
+A group with one voter passes the third without an answer, because nobody else can be elected.
+Setting the lease to `0` turns the local answer off for every group, that one included.
+
+When the check fails, nothing is refused.
+The publisher is answered where a `Quorum` publisher on the same stream would be, and the next commit renews the lease.
+A `Leader` write therefore never waits longer than a `Quorum` one.
+
+Nothing else rests on the lease.
+`Quorum` writes never use it, and neither do reads, which ask a majority each time.
+
+**Giving a term up.**
+The leader's role reaches the check through a channel, a moment after it changes.
+In that moment a leader that has just stepped down would still pass.
+So each member keeps one number in memory, the highest term it has given up, and the check refuses every term at or below it.
+The number is raised where the messages pass, before openraft sees them: when an append or a snapshot names a higher term, when an answer names a higher vote, when this member grants a vote, and when a transfer away from it starts.
+A pre-vote raises nothing, so a candidate nobody follows does not cost a healthy leader its lease.
+
+A restart loses that number, and a follower's promise with it.
+So a restarted member grants no vote for one election timeout when it may have promised a leader before it stopped.
+
+**A suspended machine.**
+A monotonic clock stops while a machine is suspended.
+After it wakes, the last majority answer looks as fresh as it did before, while the followers, which kept running, may have elected someone else.
+So the check also reads Linux's boot-time clock, which keeps counting through a suspend.
+If the two clocks have moved apart by more than 10 ms, the broker was suspended, and the check refuses for one whole lease.
+Only Linux has such a clock, so on other systems a suspend is not seen.
+
+That catches a suspend of the machine the broker's kernel runs on.
+It does not catch a hypervisor pausing the virtual machine under that kernel.
+Both of the guest's clocks stop together, and to the broker no time has passed.
+The room for error is what the inequality leaves between the end of the lease and the end of the promise: 0.15 to 0.5 seconds.
+A leader paused for longer than that can acknowledge `Leader` writes that a new leader's log will replace.
+This is an assumption Felix states, not a rule its code keeps, and it is why the advice in chapter 1.2 is a lease of `0` on hosts that can be paused.
+
+### A leader cut off from its majority
+
+Raft does not make a leader step down because nobody answers it.
+A leader cut off from its followers stays leader of its term until it hears of a higher one.
+What it can do shrinks, in a fixed order.
+
+| Time since a majority last answered | What stops |
+| --- | --- |
+| 1.5 s, the lease | `Leader` writes are no longer answered from the leader's log. They wait for a commit that cannot come |
+| About 2 s | openraft takes no new write. The shard's lane asks for a heartbeat first and waits for a majority to answer it. When none does, the batch is refused whole, with nothing appended, and the client may retry |
+| The publish timeout, 5 s by default | A publisher still waiting on an entry it did append is told the outcome is unknown |
+| 6 s | The member ends its subscribers and refuses new ones as not ready |
+
+Meanwhile the other members have elected a leader in a higher term, 3 to 4 seconds in.
+The fence on the old leader does not close until the old leader hears of it.
+That is safe, because every row of the table needs a majority's answer that the old leader no longer gets.
+Nothing it appends in that time can commit.
+
+When the network heals, the first message from the new leader names the higher term.
+The old leader gives up its lease before openraft even sees the message, becomes a follower, and the role watcher closes the fence.
+The new leader's append then cuts the old leader's uncommitted entries from its log.
+
+## The code
+
+### Opening and closing
+
+This is the start of `Leadership::observe`, in `crates/server/felix-replication/src/raft/lead.rs`.
+The role watcher calls it with the term openraft says this member leads, and the term of the last entry applied:
+
+<!-- expect-end: } -->
+<!-- expect: let was = self.lead(); -->
+```rust
+{{#include ../../../felix-src/crates/server/felix-replication/src/raft/lead.rs:104:112}}
+```
+
+Listing: The role watcher closes a term it opened, the moment this member stops leading it.
+
+What to notice:
+
+- `was.void` is a term a transfer started in. Filtering it out of `term` is what keeps that term closed for the rest of its life.
+- `deposed` is called only when a term that was open is no longer the one led. A term that never opened closes nothing.
+- The opening rule comes just after these lines: `committed == Some(term)`. An applied entry of this term means the blank entry is committed, and only then is `host.opened` called.
+- Nothing here reads the lease. A lapsed lease cannot close a shard.
+
+### The fence at the door
+
+This is the first check in `StreamEngine::publish_to_raft`, in `services/felix-broker-service/src/shards/engine.rs`:
+
+<!-- expect-end: } -->
+<!-- expect: // A term is served only once its stream is at the committed -->
+```rust
+{{#include ../../../felix-src/services/felix-broker-service/src/shards/engine.rs:514:520}}
+```
+
+Listing: A publish is taken only at the term it was routed at, and only while that term is open here.
+
+`raft_term` reads the fence: the term this broker has open for the shard, if any.
+A refusal here comes before anything is handed to the Raft group, so the client may retry.
+The comment says why the check is not enough alone, and the next listing is the answer.
+
+### The term goes to openraft
+
+This is the body of `write`, in `crates/server/felix-replication/src/raft/propose.rs`.
+It hands one call's entries to openraft:
+
+<!-- expect-end: raft.write_many(writes).with_option(option).await -->
+<!-- expect: let option = match term { -->
+```rust
+{{#include ../../../felix-src/crates/server/felix-replication/src/raft/propose.rs:787:792}}
+```
+
+Listing: A batch is appended only if this member still leads the term the batch names.
+
+What to notice:
+
+- `expect_leader(term)` makes openraft compare the term inside its own loop, in the step that appends. The broker cannot do this check itself without a gap after it.
+- `write_many` takes every entry of the call as one write. It is appended whole, at consecutive offsets, or not at all.
+- A stream's batch always names the term it was routed at. A cache write gets its term when the leader stamps it, just before this call.
+
+### The lease check
+
+This is the body of `Lease::admit`, in `crates/server/felix-replication/src/raft/lease.rs`:
+
+<!-- expect-end: Ok(()) -->
+<!-- expect: let view = view(); -->
+```rust
+{{#include ../../../felix-src/crates/server/felix-replication/src/raft/lease.rs:133:155}}
+```
+
+Listing: Whether a write of `term` may be acknowledged on this log alone.
+
+What to notice:
+
+- `view()` asks openraft first, and both clocks are read after it. A suspend that lands while openraft answers is then seen, and not passed with an answer from before it.
+- `slept` is `None` while a suspend was seen less than one lease ago, and the check refuses with `WOKE`. A smaller jump is added to the answer's age.
+- `view.sole` skips the majority's answer for a group of one voter, unless the lease is zero.
+- The void is read last. A term given up at any point before that line is refused.
+- Every refusal is a reason, not an error. The caller falls back to waiting for the commit.
+
+## What goes wrong if you get this wrong
+
+**Serving a term before its blank entry commits.**
+A new leader's log can end in entries the old leader never committed.
+A leader that served at once would tell readers those entries are the tail, and take a conditional publish against an offset that may be cut.
+
+**Checking the term only at the door.**
+A broker deposed and elected again between the check and the proposal would write a batch admitted at term 7 into term 9.
+Its stream is not yet at term 9's committed tail, so the batch could not be delivered or acknowledged.
+It would still commit, and a publisher that retried its failed publish would write the records twice.
+
+**Counting any commit at the offset.**
+If a publisher's wait ended when the commit index passed its offset, a batch cut by a new leader would be acknowledged.
+The record at that offset would be someone else's.
+
+**A lease as long as the promise.**
+With no margin for clock rates, a leader on a slow clock believes its lease still runs when a follower on a fast clock is already free to vote.
+Two brokers then acknowledge `Leader` writes for one shard, and one of them is going to lose its entries.
+
+**Trusting the role alone.**
+The role arrives a moment late.
+A leader that has just granted another candidate its vote would pass a check that asked only "am I leader?", for as long as the news took to arrive.
+
+## Proving it
+
+The opening and closing rules are tested in `crates/server/felix-replication/src/raft/tests/commit.rs`, on small groups inside one process:
+
+```sh
+cargo test -p felix-replication --features raft --lib raft::tests::commit::
+```
+
+`a_leader_opens_only_once_its_blank_entry_commits` checks the opening rule.
+`a_write_whose_index_commits_under_another_term_is_refused` checks the third term check.
+`a_lapsed_lease_and_an_unconfirmed_read_do_not_close_the_shard` checks that the lease is not a fence.
+In `tests/propose.rs`, `a_batch_admitted_at_an_earlier_term_is_not_written` checks the second.
+
+The lease has a test for each of its rules, in `tests/lease.rs`:
+
+```sh
+cargo test -p felix-replication --features raft --lib raft::tests::lease::
+```
+
+`a_write_is_acknowledged_locally_inside_the_lease_and_on_commit_outside_it` cuts a leader off, and checks that it answers a write inside the lease and waits outside it, while it stays leader throughout.
+`a_granted_vote_voids_the_lease_and_a_granted_pre_vote_does_not` checks what gives a term up.
+`a_lease_that_can_outlast_a_followers_promise_is_refused` pins the inequality: 1636 ms is accepted and 1637 ms is not.
+
+The rules are also modelled, in `docs/formal/FelixRaftLease.tla`.
+The model has a configuration for each rule taken away, and each one fails.
+`FelixRaftLeaseSuspendUnchecked.cfg` is the paused virtual machine.
+*TLA+ models*, in Part 9, explains what such a model checks.
+
+**Try breaking it.**
+In `Lease::admit`, stop refusing after a suspend, and treat a refusal as no time slept:
+
+```rust,broken
+let slept = slept.unwrap_or_default();
+```
+
+Before you run it, predict what a leader that slept for five seconds says about its lease when it wakes.
+
+Run the lease tests again.
+Two fail.
+`a_suspend_while_openraft_answers_refuses` suspends the broker for five seconds while openraft is answering, and expects a refusal:
+
+```text
+  left: Ok(())
+ right: Err("this broker was suspended less than one lease ago")
+```
+
+`the_first_check_after_a_suspend_refuses` fails the same way on a running group of three, with `not an unknown outcome: Ok(())`.
+The leader slept through more than three leases, and its first check afterwards passed.
+Its followers were awake for all of that time, and had every right to elect another leader.
+Revert the change when you are done.
+
+**What an operator would see.** Nothing, until a broker's host was suspended and resumed while it led a `Leader` stream. Publishers would then hold acknowledgements for records that no subscriber ever received and that the log does not have.
+
+## Operating notes
+
+Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
+
+### When writes to one shard are refused
+
+<div class="in-production">
+
+**In production:** when publishes to one shard fail with `shard_unavailable`, read the error's `detail.reason`, then run `felixctl inspect shard` for that shard. See [A shard is not serving, or refuses writes](https://docs.getfelix.dev/deployment/diagnosing/#a-shard-is-not-serving-or-refuses-writes).
+
+**Why:** `shard_unavailable` is retryable, because nothing was applied, and a client that retries rides out an election. It is worth looking further only when it does not clear. A `Quorum` publish that fails with `quorum_timeout` or `leadership_lost` is different: its outcome is unknown.
+
+</div>
+
+## Further reading
+
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Write fence, leases and read bound under Raft": when a leader opens and closes, acknowledging a write, giving the lease up, and the suspend check.
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Writing through openraft": the term a batch names, and what a publisher's wait ends on.
+- [Formal models](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/formal/README.md): `FelixRaftLease` and its configurations.
+- [In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf): the Raft paper. Section 5.4 has the election rule, and why a leader commits only entries of its own term directly.
+
+## What comes next
+
+Everything here was about who may write.
+A reader has the same problem from the other side: a broker that no longer leads can still hold a log, and can still answer.
+[Reading safely](reading-safely.md) covers how far a broker may read, and how a follower serves a reader without serving a stale one.

@@ -1,0 +1,12 @@
+--- a/crates/protocol/felix-wire/src/client/baseline.rs	2026-11-30 10:43:13
++++ b/crates/protocol/felix-wire/src/client/baseline.rs	2026-11-30 10:43:13
+@@ -30,7 +30,8 @@
+     | FLAG_BINARY_PUBLISH_ACK_CODE
+     | FLAG_BINARY_PUBLISH_ACK_DETAIL
+     | FLAG_EVENT_BATCH_SKIPPED
+-    | FLAG_BINARY_PUBLISH_ACK_OFFSET;
++    | FLAG_BINARY_PUBLISH_ACK_OFFSET
++    | FLAG_EVENT_BATCH_PUBLISHER;
+ 
+ /// Every first-word feature bit defined at 0.8 apart from the three a client
+ /// asks for only when its application wants them (`FEATURE_ACK_ON_COMMIT`,

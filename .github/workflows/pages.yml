@@ -1,8 +1,10 @@
 name: Pages
 
-# Builds the site with Zola. Pull requests build it and check the links in the
-# result; main and manual runs also deploy it. The Pages source in the repo
-# settings must be "GitHub Actions" for the deploy to take effect.
+# Builds the site with Zola and the book (book/) with mdBook. Pull requests
+# build both, check the book's excerpts against felix and the links in the
+# result, and upload the rendered book for review; main and manual runs also
+# deploy it. The Pages source in the repo settings must be "GitHub Actions" for
+# the deploy to take effect.
 
 on:
   pull_request:
@@ -20,6 +22,10 @@ concurrency:
 env:
   ZOLA_VERSION: "0.23.6"
   ZOLA_SHA256: "8f5132b3522412d04e395e0b25f6d68613ad272a873e54a2b3ebf664873024a4"
+  MDBOOK_VERSION: "0.5.4"
+  MDBOOK_SHA256: "3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7"
+  MDBOOK_MERMAID_VERSION: "0.17.1"
+  MDBOOK_MERMAID_SHA256: "9afcfa5b8463afe606d48595a7ae338564302903e626ea5b6edb8007d29393a5"
 
 jobs:
   build:
@@ -36,8 +42,33 @@ jobs:
           tar -xzf "$RUNNER_TEMP/zola.tar.gz" -C "$HOME/.local/bin" zola
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # book/mermaid.min.js and book/mermaid-init.js were written by
+      # `mdbook-mermaid install` at this version; rerun it when bumping.
+      - name: Install mdBook and mdbook-mermaid
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/mdbook.tar.gz" \
+            "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${MDBOOK_SHA256}  $RUNNER_TEMP/mdbook.tar.gz" | sha256sum -c -
+          curl -sSL -o "$RUNNER_TEMP/mdbook-mermaid.tar.gz" \
+            "https://github.com/badboy/mdbook-mermaid/releases/download/v${MDBOOK_MERMAID_VERSION}/mdbook-mermaid-v${MDBOOK_MERMAID_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${MDBOOK_MERMAID_SHA256}  $RUNNER_TEMP/mdbook-mermaid.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/mdbook.tar.gz" -C "$HOME/.local/bin" mdbook
+          tar -xzf "$RUNNER_TEMP/mdbook-mermaid.tar.gz" -C "$HOME/.local/bin" mdbook-mermaid
+
+      # The book quotes felix at the tag in book/FELIX_REF.
+      - name: Check out felix at the book's tag
+        run: git clone --depth 1 --branch "$(cat book/FELIX_REF)" https://github.com/GetFelix/felix felix-src
+
+      - run: python3 book/check_excerpts.py
       - run: .github/scripts/build.sh
       - run: python3 .github/scripts/check_links.py public
+
+      - name: Upload the rendered book for review
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: book
+          path: public/book
 
       - uses: actions/upload-pages-artifact@v3
         with:

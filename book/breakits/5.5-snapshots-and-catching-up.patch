@@ -1,0 +1,11 @@
+--- a/crates/server/felix-replication/src/raft/group.rs	2026-11-30 11:08:34
++++ b/crates/server/felix-replication/src/raft/group.rs	2026-11-30 11:08:34
+@@ -3662,7 +3662,7 @@
+     let Some(purge) = snapshot.purge else {
+         return Err("taking it would purge records this member was not sent".into());
+     };
+-    if last.index >= purge.floor {
++    if last.index > purge.floor {
+         return Err(format!(
+             "it ends at {} but carries floor {}, so it skips records still served",
+             last.index, purge.floor

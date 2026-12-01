@@ -1,0 +1,15 @@
+diff --git a/crates/server/felix-broker/src/queue/tracker.rs b/crates/server/felix-broker/src/queue/tracker.rs
+index 96618e0..00e89c4 100644
+--- a/crates/server/felix-broker/src/queue/tracker.rs
++++ b/crates/server/felix-broker/src/queue/tracker.rs
+@@ -294,9 +294,7 @@ impl GroupTracker {
+         self.acked_ahead.insert(offset);
+ 
+         let before = self.committed;
+-        while self.acked_ahead.remove(&self.committed) {
+-            self.committed += 1;
+-        }
++        self.committed = self.committed.max(offset + 1);
+         let committed = self.committed;
+         self.skipped.retain(|&end, _| end >= committed);
+         // `high_water` can lag when a group is created above its acks.

@@ -1,0 +1,378 @@
+# The cluster client
+
+> How does a client find the right broker for every shard?
+
+*Terms used here:* [cluster client](../appendices/glossary.md#cluster-client), [routing key](../appendices/glossary.md#routing-key), [shard count](../appendices/glossary.md#shard-count), [leader](../appendices/glossary.md#leader), [entry broker](../appendices/glossary.md#entry-broker), [publish ack](../appendices/glossary.md#publish-ack), [retry class](../appendices/glossary.md#retry-class), [idempotent producer](../appendices/glossary.md#idempotent-producer).
+
+## The short answer
+
+The cluster client starts from a few broker addresses it was given, its **seeds**, and asks the first one that answers which other brokers exist.
+For each stream it publishes to, it asks how many shards the stream has and which broker leads each.
+It then works out a record's shard itself, with the same function the brokers use, and sends the record straight to that shard's leader.
+
+Everything it learns this way is a cache over a path that already works.
+Any broker forwards a publish it does not lead, so a wrong or missing answer costs a hop, never a record.
+When a broker it was sent to says "not me", the client drops what it believed and asks again.
+
+## How it works
+
+Felix's Rust client has two types.
+A `Connection` talks to one broker.
+A `Client`, the **cluster client**, holds a `Connection` for each broker it reaches, and is what an application should use, on one broker or many.
+The Python, TypeScript and C clients wrap the Rust client, and the C# client wraps the C one, so they behave the same way.
+
+A client has three things to find out, and it asks a broker for each.
+
+| The question | The request | What comes back |
+| --- | --- | --- |
+| Which brokers can I connect to? | `topology` | Each broker's node id and the `host:port` it serves clients on |
+| How is this stream split? | `stream_shards` | The shard count, and the mapping from keys to shards |
+| Who leads each shard? | `shard_owners` | Per shard: the leader's node id, its address, and a generation |
+
+Felix's client code calls a shard's leader its **owner**, and this chapter uses both words for the same broker.
+
+### Seeds, and finding the rest
+
+<div class="in-production">
+
+**In production:** give the client more than one seed, as `host:port` names and not IP addresses. See [Connecting to a cluster](https://docs.getfelix.dev/clients/resilient-clients/#connecting-to-a-cluster).
+
+**Why:** One reachable seed is enough to start, and listing several lets the first connection survive one being down. When no broker the client knows answers, it resolves the names again. That is how it gets back in after a rollout has given every broker a new address.
+
+</div>
+
+A client connects to whichever seed answers first.
+That broker becomes its **entry broker**: the one it sends anything it has no better place for.
+
+It then sends `topology`.
+The broker answers with the brokers a client may connect to, as the control plane last described them.
+A broker is listed only if it has been told where clients reach it, with `FELIX_CLIENT_ADVERTISE_ADDR`.
+One that has not is left out, because handing over an address that would refuse the connection is worse than handing over none.
+
+The client keeps a list of every address worth trying, its **endpoints**.
+Each topology answer rebuilds that list, so a broker that has left the cluster stops being tried.
+The seeds are always put back.
+Whatever the cluster says about itself, the client never has fewer ways in than it was configured with, and that is what makes the answer safe to take.
+
+A broker may advertise a name instead of an address.
+The client resolves it when it is handed one, and checks that broker's certificate against the name.
+
+### One connection per broker
+
+The client keeps one `Connection` for each broker, whatever the broker is to it.
+The entry broker, a shard's leader and the target of a redirect are often the same broker, and they share it.
+Every stream to that broker is multiplexed on one QUIC connection: publishes, subscriptions, cache requests and the three questions above.
+A second connection opens only when the first is carrying all the streams it can, up to `cluster_conn_pool`, 8 by default.
+
+### Working out the shard
+
+[Keys and shards](../part1/keys-and-shards.md) showed that the hash from a routing key to a shard is defined once, in felix-wire.
+The client is why.
+It links the same crate, so it computes the same shard as the broker for the same key.
+
+It needs two facts first: the stream's shard count, and whether the stream maps keys by modulo or by jump hashing.
+The client's code calls the pair the stream's **width**.
+It asks for the width with `stream_shards` on the first keyed publish to a stream, and keeps the answer.
+A publish with no key needs no width, because it always goes to shard 0.
+
+A width can go stale.
+A stream deleted and created again with another shard count would leave the client routing by the old one.
+So with each keyed batch the client states the width it routed by, and the broker refuses a batch whose width is not the stream's, with the error code `stale_width`.
+The client then forgets the width and asks again.
+It also asks again every 5 seconds while it publishes to the stream.
+
+### Finding the leader
+
+The shard number says which log a record belongs to.
+The client still has to find the broker that leads it, and it has two ways to learn.
+
+**It asks.**
+The first publish to a stream sends `shard_owners`, and waits up to a second for the answer.
+The answer names each shard's leader, and the client keeps it as a snapshot for that stream.
+It opens no connection yet: a leader is connected to the first time one of its shards is published to.
+A snapshot is trusted for 5 seconds, then refreshed by a task of its own while publishes carry on.
+
+**It is told.**
+A publish that reached a broker that does not lead the shard is forwarded, as [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) showed.
+The ack of a forwarded publish carries the leader's node id and address, the owner hint from [Event and ack frames](../part4/event-and-ack-frames.md#the-publish-ack).
+The client remembers it for that shard, and sends the next batch there.
+
+Both answers carry a **generation**, a number that only grows as a shard's leadership changes.
+On a durable shard it is the leader's Raft term.
+Answers about one shard can arrive out of order, so the client keeps an answer only if its generation is higher than the one it holds.
+
+```mermaid
+flowchart TD
+    P["publish with a routing key"] --> W["shard = the stream's mapping<br/>applied to the key"]
+    W --> O{"a leader known<br/>for this shard?"}
+    O -->|"yes"| D["send to the leader"]
+    O -->|"no"| E["send to the entry broker,<br/>which forwards"]
+    D --> A{"the answer"}
+    E --> A
+    A -->|"ack"| K["done. A forwarded ack names<br/>the leader, and it is remembered"]
+    A -->|"refused, nothing applied"| F["forget the leader,<br/>go through the entry broker"]
+    A -->|"may have been applied"| U["returned to the caller"]
+```
+
+<p class="figure-caption">Where a publish goes. A known leader saves a hop, and the entry broker is always there when none is known.</p>
+
+### Forwarding, and redirects
+
+A broker has two ways to deal with a request for a shard it does not lead.
+
+It can **forward**: send the request to the leader itself and relay the answer.
+A plain publish and a cache request are forwarded.
+The client needs to do nothing, and pays for it in throughput: the record is decrypted at the entry broker, encrypted again for the leader, and decrypted there.
+
+Or it can **redirect**: refuse with `not_leader`, name the leader and its address, and let the client go there.
+Its retry class is `redirect`, which says nothing was applied.
+A subscribe, a consumer-group request and an idempotent publish are redirected.
+A subscription has to be served by a broker that holds the shard.
+An idempotent publish must reach the leader by one path only, as [Idempotent producers](../part4/idempotent-producers.md) explained.
+
+The cluster client follows a redirect by itself.
+It connects to the broker named, sends the request again, and remembers that broker for the shard.
+For a subscribe or a group request it follows at most three in a row, and never returns to a broker it has already tried.
+Two brokers that disagree in the middle of a move could otherwise bounce a client between them for ever.
+
+### When what it knows is wrong
+
+Leadership moves: a broker fails, a shard is rebalanced, or a broker is drained before an upgrade.
+The client finds out when it sends to the broker it remembered.
+
+```mermaid
+sequenceDiagram
+    participant C as Cluster client
+    participant A as Broker A, entry
+    participant B as Broker B, old leader
+    participant D as Broker C, new leader
+    C->>B: publish, shard 2
+    B-->>C: refused: not_leader, nothing applied
+    Note over C: forgets B for shard 2
+    C->>A: the same publish
+    A->>D: forwarded
+    D-->>A: committed
+    A-->>C: ack, naming broker C
+    Note over C: remembers C for shard 2
+    C->>D: the next publish, shard 2
+```
+
+<p class="figure-caption">A shard's leadership moved from B to C. The client's remembered leader refuses, and the entry broker's forward teaches it the new one.</p>
+
+What it does next depends on who refused.
+
+A **remembered leader** that says nothing was applied is forgotten at once, and the same publish goes through the entry broker with no wait.
+That broker was deposed or is draining, and will not start leading the shard again, so waiting and asking it a second time only delays the record.
+
+The **entry broker** refusing means the cluster itself has not settled, for example while a shard is between leaders.
+The client backs off and tries again, under its **reconnect policy**:
+
+| Setting | Default | What it bounds |
+| --- | --- | --- |
+| `attempts` | 5 | How many times one call tries |
+| `backoff` | 200 ms | The first wait's ceiling. It doubles each attempt |
+| `max_backoff` | 2 s | The longest any one wait can be |
+| `deadline` | none | The whole call, across every attempt and wait |
+
+Each wait is a random time between zero and its ceiling.
+Every client of a cluster notices a failover at the same moment.
+Without the randomness they would all arrive together at the broker that was just elected.
+
+A broker that does not answer at all is a different case.
+The client replaces its entry broker with another endpoint, trying the one that just failed last, and asks `topology` again.
+The failed publish is returned to the caller, because it may have been written.
+[Unknown outcomes and retries](unknown-outcomes.md) covers what a caller does with it.
+
+If no endpoint answers, the client resolves every name it holds again: its seeds, and the names brokers last advertised.
+A rollout that restarts every broker at a new address leaves a client holding only dead addresses, and the names are the only way back in.
+
+### What a single connection lacks
+
+A `Connection` is one broker's connections, and it is the building block the cluster client is made of.
+Used alone, it has three gaps:
+
+- Its broker failing ends it for good, while every other broker could have served.
+- Every publish to a shard its broker does not lead is forwarded, for as long as it runs.
+- A `not_leader` reaches the caller as an error to act on, where the cluster client would have followed it.
+
+Felix's tools use it to talk to one named broker.
+An application should use the cluster client even against a single broker, where discovery simply finds nothing to add.
+
+## The code
+
+### The seeds stay
+
+This is the end of `Client::refresh_topology`, in `crates/sdk/felix-client/src/cluster.rs`.
+`discovered` holds the addresses the broker's answer resolved to:
+
+<!-- expect-end: *endpoints = next; -->
+<!-- expect: let mut next = discovered.clone(); -->
+```rust
+{{#include ../../../felix-src/crates/sdk/felix-client/src/cluster.rs:365:371}}
+```
+
+Listing: A topology answer replaces the list of endpoints, and the configured seeds are put back.
+
+What to notice:
+
+- `next` starts from the answer, not from the old list. A broker the cluster no longer names is dropped.
+- The seeds are added to whatever the answer held. An empty or wrong answer leaves the client with exactly what it was configured with.
+
+### The broker's own function
+
+This is the body of `StreamWidths::shard_of`, in `crates/sdk/felix-client/src/publish/widths.rs`:
+
+<!-- expect-end: (shard, width) -->
+<!-- expect: let stream_key = StreamKeyRef::new(tenant_id, namespace, stream); -->
+```rust
+{{#include ../../../felix-src/crates/sdk/felix-client/src/publish/widths.rs:190:208}}
+```
+
+Listing: The client asks for a stream's width once, then routes each key with felix-wire's function.
+
+What to notice:
+
+- `get_or_init` means concurrent first publishes share one question. Whichever answer lands is the one every later publish uses, so two callers cannot route one key by two widths.
+- `shard_for_routing` is the function from [Keys and shards](../part1/keys-and-shards.md), called with the stream's own mapping. Nothing about the hash is written again in the client.
+- The width is returned with the shard. It travels with the batch, so the broker can check the width that chose the shard.
+
+### An older answer does not win
+
+This is `replaces`, in `crates/sdk/felix-client/src/cluster/routing.rs`.
+It decides whether a leader learned now takes the place of the one remembered:
+
+<!-- expect-end: } -->
+<!-- expect: fn replaces( -->
+```rust
+{{#include ../../../felix-src/crates/sdk/felix-client/src/cluster/routing.rs:164:173}}
+```
+
+Listing: Generations order two answers about one shard.
+
+What to notice:
+
+- With the same width on both sides, only a higher generation replaces. Two brokers in the middle of a move would otherwise take turns overwriting each other in the client's memory.
+- Under two different widths, the shard number names two different shards, and their generations say nothing about each other. The newer report wins, so an entry from a stale width cannot keep the right leader out.
+
+### Forget a stale route at once
+
+This is the middle of `next_step`, in `crates/sdk/felix-client/src/cluster/retry.rs`.
+It decides what follows a broker's refusal, by its retry class:
+
+<!-- expect-end: RetryClass::Retry | RetryClass::Redirect => backoff, -->
+<!-- expect: RetryClass::Fatal => Next::Fail, -->
+```rust
+{{#include ../../../felix-src/crates/sdk/felix-client/src/cluster/retry.rs:321:332}}
+```
+
+Listing: A refusal from a remembered leader re-routes, and the same refusal from the entry broker backs off.
+
+What to notice:
+
+- `attempt.routed` is true when the request went to a remembered leader, not to the entry broker. That one fact separates `Reroute` from `backoff`.
+- The decision reads the class, not the code. [Event and ack frames](../part4/event-and-ack-frames.md#codes-and-retry-classes) showed why: a code this client has never seen still carries a class it knows.
+- `stale_width` and `stale_claim` are excluded from the re-route. Both come from a broker that does lead the shard, so the route is not what is wrong.
+- `OutcomeUnknown` fails unless the caller said a resend is acceptable. [Unknown outcomes and retries](unknown-outcomes.md) depends on that line.
+
+## What goes wrong if you get this wrong
+
+**Letting discovery replace the seeds.**
+A broker can describe the cluster wrongly: its view is stale, or the brokers advertise addresses the client cannot reach.
+A client that kept only that answer could be left with no address that works, and no way to ask again.
+Keeping the seeds means the worst a bad answer can do is add addresses that fail.
+
+**A hash of the client's own.**
+If the client hashed keys its own way, it would send a record to the leader of one shard while the broker filed it under another.
+The record would still land in the right shard, since the broker decides.
+But every keyed publish would be forwarded, and two batches with one key could travel by two connections and arrive out of order.
+
+**Asking a deposed leader again.**
+A client that backed off and asked the same broker would spend its retry budget on a broker that will not lead that shard again.
+The publish would be late, or fail, although the cluster was healthy and another broker was ready to take it.
+The exercise below removes the immediate re-route.
+
+**Following redirects without a bound.**
+During a move, the old leader can name the new one before the new one has taken over, and the new one can name the old.
+An unbounded client would loop between them.
+Three hops and a list of brokers already tried turn that into an error the caller sees.
+
+## Proving it
+
+The retry decisions are plain functions, tested with no broker at all, in `crates/sdk/felix-client/src/cluster/tests/decisions.rs`:
+
+```sh
+cargo test -p felix-client --lib cluster::tests::decisions::
+```
+
+`every_code_from_the_entry_broker` holds the whole table: each of the twenty error codes, and what the client does with it.
+It fails if a code is added to felix-wire and nobody decided.
+`a_routed_retry_or_redirect_reroutes` checks that `shard_unavailable`, `draining` and `not_leader` from a remembered leader each give `Reroute`.
+
+The rest of the client's tests run it against stub brokers on the loopback interface, in the same directory:
+
+```sh
+cargo test -p felix-client --lib cluster::tests::
+```
+
+`a_name_is_resolved_again_when_every_broker_has_moved` gives a client one seed name, moves every broker, and checks that the next publish lands.
+`generations_decide_unless_the_widths_differ` pins the rule in the third listing.
+`discovered_owners_take_publishes_that_get_no_ack` checks that a publish asking for no acknowledgement still goes to its shard's leader, which only the `shard_owners` answer can teach.
+
+**Try breaking it.**
+In `next_step`, make a refusal from a remembered leader back off like any other, by changing the result of the first `Retry | Redirect` arm:
+
+```rust,broken
+backoff
+```
+
+Before you run it, predict what a publish does when the broker it remembered has just handed the shard to another.
+Run the decision tests again.
+Two fail.
+`a_routed_retry_or_redirect_reroutes` fails at its first assertion, for the first code it tries:
+
+```text
+  left: Backoff { at_least: 0ns }
+ right: Reroute
+shard_unavailable
+```
+
+`an_unknown_code_follows_its_class` fails with it: it checks the same re-route for a code the client does not know.
+Revert the change when you are done.
+
+**What an operator would see.** Nothing on the brokers. After a rebalance or a drain, each long-running client's next publish to a moved shard would wait out a backoff before it went through the entry broker, and a subscription sent on to a broker that no longer held the shard would not go back and ask again.
+
+## Operating notes
+
+Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
+
+### Tell each broker where clients reach it
+
+<div class="in-production">
+
+**In production:** set `FELIX_CLIENT_ADVERTISE_ADDR` on every broker, to a DNS name where you can. See the [environment variable reference](https://docs.getfelix.dev/reference/environment-variables/).
+
+**Why:** A broker with no advertised client address is left out of `topology`, and a redirect or an owner hint that names it carries no address. Clients then reach it only through a seed, and its shards only by forwarding. A name survives the broker moving to a new IP, and the client checks the broker's certificate against it.
+
+</div>
+
+### Set a deadline from your own latency budget
+
+<div class="in-production">
+
+**In production:** leave the reconnect policy's attempts and backoff at their defaults, and set its deadline only from your application's own latency budget, above the client's publish timeout. See [Reconnection](https://docs.getfelix.dev/clients/resilient-clients/#reconnection).
+
+**Why:** The deadline is off by default. One shorter than a single attempt's own timeout prevents any retry: the first attempt spends the budget, and a client that would have ridden out a failover fails instead.
+
+</div>
+
+## Further reading
+
+- [Running a client against a cluster](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/multi-node-client.md): discovery, connections, redirects and the retry table, in full.
+- [Resilient clients](https://docs.getfelix.dev/clients/resilient-clients/): the same behaviour from each language's client, with examples.
+- [Wire protocol](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/protocol.md): the `topology`, `stream_shards`, `shard_owners` and `not_leader` messages.
+- [Sharding](https://docs.getfelix.dev/features/sharding/): routing keys and the two mappings.
+
+## What comes next
+
+The client now knows which broker leads each shard, and holds a connection to it.
+[Publishing from a client](publishing-from-a-client.md) follows a publish call from the application to the frame on the wire.

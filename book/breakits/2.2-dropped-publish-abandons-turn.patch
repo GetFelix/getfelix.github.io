@@ -1,0 +1,13 @@
+diff --git a/crates/server/felix-broker/src/broker/publish/proposed.rs b/crates/server/felix-broker/src/broker/publish/proposed.rs
+index 5d5b0718..507614b4 100644
+--- a/crates/server/felix-broker/src/broker/publish/proposed.rs
++++ b/crates/server/felix-broker/src/broker/publish/proposed.rs
+@@ -755,7 +755,7 @@ impl<E: Send + 'static> Drop for ProposedPublish<E> {
+             return;
+         };
+         let releasing = self.releasing.take();
+-        let finishing = self.finishing.take();
++        let finishing = self.finishing.take().filter(|_| false);
+         // A pending release always runs, exactly once.
+         runtime.spawn(async move {
+             if let Some(finishing) = finishing

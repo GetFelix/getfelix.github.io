@@ -1,0 +1,11 @@
+--- a/crates/server/felix-kafka/src/records.rs	2026-11-30 11:28:49
++++ b/crates/server/felix-kafka/src/records.rs	2026-11-30 11:28:49
+@@ -46,7 +46,7 @@
+         .collect();
+     let mut out = BytesMut::from(encode_batch(&visible)?.as_ref());
+     let run_start = visible.last().map_or(start, |record| record.offset + 1);
+-    if end > run_start {
++    if false && end > run_start {
+         // A trim record is not in the page, so the run may have no record of
+         // its own to take a time from.
+         let timestamp = records.last().map_or_else(now_ms, timestamp_ms);

@@ -1,0 +1,13 @@
+diff --git a/crates/server/felix-broker/src/broker.rs b/crates/server/felix-broker/src/broker.rs
+index 5ad9744..d050196 100644
+--- a/crates/server/felix-broker/src/broker.rs
++++ b/crates/server/felix-broker/src/broker.rs
+@@ -58,7 +58,7 @@ use keys::{CacheKey, NamespaceKey, StreamKey, TopicKey};
+ // Capacity defaults for streams this broker creates.
+ const DEFAULT_TOPIC_CAPACITY: usize = 1024;
+ const DEFAULT_LOG_CAPACITY: usize = 1024;
+-const DEFAULT_SUB_QUEUE_POLICY: SubQueuePolicy = SubQueuePolicy::DropNew;
++const DEFAULT_SUB_QUEUE_POLICY: SubQueuePolicy = SubQueuePolicy::Block;
+ const DEFAULT_SUB_QUEUE_MAX_BYTES: usize = 128 * 1024 * 1024;
+ const DEFAULT_REPLAY_RING_MAX_BYTES: usize = 64 * 1024 * 1024;
+ 

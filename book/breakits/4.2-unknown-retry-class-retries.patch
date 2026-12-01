@@ -1,0 +1,11 @@
+--- a/crates/protocol/felix-wire/src/client/error_code.rs	2026-11-30 10:43:49
++++ b/crates/protocol/felix-wire/src/client/error_code.rs	2026-11-30 10:43:49
+@@ -273,7 +273,7 @@
+         RetryClass::ALL
+             .into_iter()
+             .find(|class| class.as_str() == name)
+-            .unwrap_or(RetryClass::Fatal)
++            .unwrap_or(RetryClass::Retry)
+     }
+ 
+     /// The byte the binary publish ack carries.

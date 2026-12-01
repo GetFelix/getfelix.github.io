@@ -1,0 +1,377 @@
+# Subscribing across brokers
+
+> Where does a subscription go, and how does it survive a leader change?
+
+*Terms used here:* [cluster client](../appendices/glossary.md#cluster-client), [shard](../appendices/glossary.md#shard), [offset](../appendices/glossary.md#offset), [leader](../appendices/glossary.md#leader), [Raft group](../appendices/glossary.md#raft-group), [event stream](../appendices/glossary.md#event-stream), [lag report](../appendices/glossary.md#lag-report), [durable stream](../appendices/glossary.md#durable-stream), [fleet feature](../appendices/glossary.md#fleet-feature).
+
+## The short answer
+
+A subscription reads one shard, from one broker that holds a copy of it.
+A broker that holds no copy does not relay the records.
+It answers with a redirect that names the shard's leader, and the client connects there.
+
+A subscription is tied to the connection it was opened on, so it cannot move.
+When its broker stops serving the shard, the broker ends the subscription and says why.
+The cluster client then opens a new one, on whichever broker serves the shard now, starting after the last record it delivered.
+On a durable stream that resume is exact, so the application sees a pause and no gap.
+
+## How it works
+
+[Subscribing](../part2/subscribing.md) covered a subscription inside one broker: how it registers, where its records come from, and how it learns of a drop.
+This chapter covers what is around that: which broker a subscription lands on, and what happens when that broker is no longer the right one.
+
+### Redirect, not relay
+
+A publish that reaches the wrong broker is forwarded, as [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) showed.
+A subscribe is not.
+
+Forwarding a publish costs one hop for one request.
+Relaying a subscription would cost a hop for every record, for as long as the subscription lives.
+Every record would cross two brokers, and a subscriber would depend on both staying up.
+So a broker that does not hold the shard answers the subscribe with `not_leader`.
+The message names the leader's node id and the address clients reach it on, and the client opens its subscription there.
+After that, records travel straight from a broker that holds them to the client.
+
+The cost falls on the client.
+It has to follow redirects, hold a connection to each broker it reads from, and reconnect when a shard moves.
+The rest of this chapter is that work.
+
+### Which broker serves a subscription
+
+<div class="in-production">
+
+**In production:** set `FELIX_CLIENT_ADVERTISE_ADDR` on every broker to a `host:port` that clients can reach, and make sure clients can reach every broker, not only one address in front of them. See the [environment variable reference](https://docs.getfelix.dev/reference/environment-variables/).
+
+**Why:** A redirect names the leader's client-facing address, which is a different listener from the one brokers use among themselves. A client that cannot reach that address cannot follow the redirect, and nothing falls back to relaying. A DNS name survives a broker moving to a new IP address.
+
+</div>
+
+Each shard is kept by a Raft group, and a broker's **member** of that group is its copy of the shard.
+What a broker does with a subscribe depends on what its member knows.
+
+```mermaid
+flowchart TD
+    S["subscribe to shard 2"] --> M{"does this broker hold<br/>a member of the shard's group?"}
+    M -->|"no"| P{"is the placed leader<br/>reported live?"}
+    P -->|"yes"| R["not_leader: the leader's<br/>node id and client address"]
+    P -->|"no"| U["shard_unavailable, retryable"]
+    M -->|"yes"| K{"what does<br/>the member know?"}
+    K -->|"it leads an opened term"| L["served here, live"]
+    K -->|"it follows a leader it hears"| F["served here, from its own log,<br/>up to what it has committed"]
+    K -->|"it knows no leader"| N["shard_unavailable: not_ready,<br/>retryable"]
+```
+
+<p class="figure-caption">What a broker does with a subscribe. Only a broker with no copy of the shard redirects.</p>
+
+**A leader** serves the subscription live, as Part 2 described.
+
+**A follower that hears its leader** serves it too, from its own copy of the log.
+It delivers a record only once its member knows the record is committed, so its subscribers can trail the leader's by a moment and never see a record the group later takes back.
+Before it reads from an offset, a follower asks the leader how far it must have caught up, and waits until it has.
+That question is a message an older build does not know, so it waits for the fleet feature `raft_follower_read`.
+Until that is finalized, a follower redirects such a subscribe to its leader.
+
+**A follower that is behind the client** redirects as well.
+A resume offset past the end of the follower's log came from a broker that was ahead of it.
+The honest answer is "ask the leader", not "that offset is in the future".
+
+**A member that knows no leader** serves no reader.
+It may be cut off from its group, reading a log the group has moved past.
+It refuses with `shard_unavailable` and the reason `not_ready`, which is retryable.
+It does not redirect either: the last leader it heard of may be the one that is gone.
+
+**A broker with no member** redirects to the leader that placement names.
+If the cluster reports that broker down, it refuses with a retryable error, because sending a client to a dead broker helps nobody.
+
+### Following a redirect
+
+The cluster client asks its entry broker first, the one it is already connected to.
+On `not_leader` it connects to the address named, authenticates, and subscribes again.
+Three rules keep that from going wrong:
+
+- **At most three redirects per attempt.** A cluster that keeps pointing elsewhere has not settled, and the attempt fails saying so.
+- **No broker is asked twice in one attempt.** During a rebalance two brokers can each name the other. The client keeps a list of the brokers it has asked, and a redirect back to one of them ends the attempt.
+- **A redirect target that refuses sends the client back once.** A broker reached by redirect that answers `shard_unavailable` has lost the shard since it was named. The entry broker routes by the current placement, so the client asks it one more time.
+
+A `not_ready` is a moment, not an answer about the stream.
+A leader that has just won its election refuses until its term opens.
+So the client retries under its reconnect policy, with backoff, and each further `not_ready` moves the next attempt to the next broker it knows.
+A broker that stays not ready therefore cannot hold a client for ever.
+
+The redirect is about one shard.
+The client keeps its entry broker for everything else, because one shard living elsewhere says nothing about where the next request should go.
+
+### Every shard of a stream
+
+A stream with four shards is four logs, possibly led by four brokers.
+So there is no subscription to "the stream".
+The cluster client's `subscribe_sharded` asks a broker how many shards the stream has, then opens one subscription per shard, each following its own redirect.
+
+It opens them all before it returns, and it fails if any one cannot be opened.
+A subscription that covered three shards of four would look complete to everything downstream.
+
+Each shard then gets a task of its own that forwards its records into one bounded channel.
+The application reads that channel, and each item says which shard it came from.
+
+```mermaid
+flowchart LR
+    B1["broker A<br/>leads shards 0 and 3"] --> T0["shard 0's task"]
+    B1 --> T3["shard 3's task"]
+    B2["broker B<br/>leads shard 1"] --> T1["shard 1's task"]
+    B3["broker C<br/>leads shard 2"] --> T2["shard 2's task"]
+    T0 --> CH["one bounded channel"]
+    T1 --> CH
+    T2 --> CH
+    T3 --> CH
+    CH --> APP["application:<br/>records, each with its shard"]
+```
+
+<p class="figure-caption">A sharded subscription. Each shard is read from its own broker and re-established on its own.</p>
+
+**Order holds within a shard and nowhere else.**
+Two records from one shard arrive in the order they were written.
+Two records from different shards arrive in whatever order the tasks delivered them.
+Merging cannot restore an order that never existed: Felix orders records per shard, and a routing key always lands on one shard.
+
+The channel is bounded at 64 items per shard.
+An application that stops reading slows the forwarding tasks down, and they in turn stop reading from their brokers.
+From there the broker's own queue for each subscription fills, and the overflow rules of [Fanout](../part2/fanout.md) apply.
+
+A shard that fails does not take the others with it.
+Its task reports the loss as an item, `ShardLost`, and keeps trying to re-establish that one shard.
+When it succeeds it reports `ShardRecovered`, and the records written meanwhile are read then.
+A loss is an item and not an error on purpose: a consumer that ignored it would read part of a stream while believing it read all of it.
+
+### The checkpoint is one offset per shard
+
+Offsets have meaning only within a shard.
+So a consumer's position in a sharded stream is not a number.
+It is a map from shard to the last offset handled, which this chapter calls the consumer's **checkpoint**.
+
+The sharded subscription keeps that map as it hands records out, not as they arrive.
+A position is therefore never ahead of what the application has seen.
+To resume, the application passes the map back.
+Each listed shard starts at its offset plus one.
+A shard that is not listed has delivered nothing, so it has no position, and it starts wherever the call says: the live tail by default.
+
+### How a subscription ends
+
+[Event and ack frames](../part4/event-and-ack-frames.md) listed the ways an event stream can close.
+Each means something different, and the cluster client treats each differently.
+
+| What the client sees | What it means | What the cluster client does |
+| --- | --- | --- |
+| `shard_moved`, naming a broker and a `resume_from` | A drain or a rebalance moved the shard, and this broker delivered what it had first | Subscribes on the broker named, resuming as below |
+| `shard_moved`, naming nobody | This broker stopped leading, or its member lost sight of a leader | Subscribes again through any broker, after the last record it delivered |
+| `subscription_lagged` | The broker's queue for this subscription dropped a record | Subscribes again after the last record it delivered, and the log replays the gap |
+| The connection is lost | The broker or the network went away | Reconnects, and subscribes again after the last record it delivered |
+| `stream_deleted` | The stream is gone | Ends the subscription. There is nowhere to resume |
+| `subscription_ended` | A subscription that asked for an end offset reached it | Ends the subscription. This is success |
+| An `error` with the code `revoked` | The credential was revoked or has expired | Returns the error to the application |
+
+A lost connection is reported as an error, never as a clean end.
+A consumer loop that stops when its subscription ends must not mistake a dead broker for a finished stream.
+
+A subscription to a range, with an end offset, is not followed.
+Resubscribing without the bound would run past the end the caller asked for.
+If its shard moves, the caller opens a new range from the offset after its last record.
+
+### Resuming without a gap or a duplicate
+
+Every resume answers one question: what is the first offset this consumer has not been given?
+The client has up to three facts to answer it with.
+
+- **The last offset it delivered.** The next record is that plus one.
+- **The broker's `resume_from`.** This is the first offset the old broker did not offer this subscriber.
+- **Where the subscription started.** The broker says this when it accepts a subscribe.
+
+After a move that names a `resume_from`, the client resumes at the larger of the first two.
+Both directions matter.
+A record fanned out just before the move can still be on its way to the client, which puts the last delivered offset past `resume_from`.
+Resuming at `resume_from` would then deliver that record twice.
+In the other direction, records the subscriber's own queue dropped lie between the two, and they stay dropped, exactly as without a move.
+
+A deposed leader sends no `resume_from`.
+Its log past what it offered may be cut by the next leader, so no offset of its own means anything.
+The client resumes after the last record it delivered.
+If it had delivered nothing, it resumes where the subscription started.
+Starting at the live tail instead would skip whatever the new leader committed in between, with no jump in offsets to show it.
+
+After a lag report the client ignores `resume_from` and resumes after its last record, for the reason [Subscribing](../part2/subscribing.md#how-a-subscriber-knows-it-missed-something) gave.
+
+An in-memory stream has no offsets to resume from.
+After a move its subscription resumes at the new broker's tail.
+After a lost connection the cluster client returns the error instead, because resuming would skip records without saying so.
+
+### What a leader change looks like
+
+To the application, a leader change is a pause.
+
+The old leader ends the subscriptions of its term with `shard_moved`.
+A follower that loses sight of any leader during the election ends its own the same way.
+A follower that keeps hearing a leader keeps its subscribers, and they notice nothing.
+
+The cluster client resubscribes, and for a moment the brokers it asks may answer `not_ready`.
+It retries until one serves the shard, for up to 30 seconds unless its policy says otherwise.
+The new subscription starts after the last record delivered, and the log supplies what was committed in the meantime.
+A single-shard subscription counts its moves and reconnects, and a sharded one reports each as an item.
+
+## The code
+
+### A follower serves readers
+
+This is the first check in `redirect_for`, in `services/felix-broker-service/src/serving/quic/handlers/redirect.rs`.
+The function returns the message to refuse a subscribe with, or `None` to serve it here:
+
+<!-- expect-end: } -->
+<!-- expect: // A member that follows its group's leader serves readers from its log. -->
+```rust
+{{#include ../../../felix-src/services/felix-broker-service/src/serving/quic/handlers/redirect.rs:57:60}}
+```
+
+Listing: A broker whose member follows a leader it hears serves the subscribe itself.
+
+Everything after this check in the function is about a broker that does not serve readers that way.
+It is either the leader, a member with no leader, or a broker with no member.
+The last of those is the only one that produces a `not_leader`.
+
+### Never ask the same broker twice
+
+This is from the client's redirect loop, `subscribe_shard_from`, in `crates/sdk/felix-client/src/cluster/subscribe.rs`:
+
+<!-- expect-end: } -->
+<!-- expect: if visited.iter().any(|seen| seen == &redirect.node_id) { -->
+```rust
+{{#include ../../../felix-src/crates/sdk/felix-client/src/cluster/subscribe.rs:339:344}}
+```
+
+Listing: A redirect back to a broker already asked ends the attempt.
+
+`visited` holds the node id of every broker this attempt has been redirected to.
+Without it, two brokers that disagree about a shard would pass a client back and forth until its deadline.
+The error names the broker, so the disagreement shows up in the client's log.
+
+### Where to resume
+
+This is `resume_position`, in `crates/sdk/felix-client/src/cluster/follow.rs`:
+
+<!-- expect-end: } -->
+<!-- expect: pub(crate) fn resume_position( -->
+```rust
+{{#include ../../../felix-src/crates/sdk/felix-client/src/cluster/follow.rs:499:511}}
+```
+
+Listing: The resume point, from the last delivered offset, the broker's `resume_from`, and where the subscription started.
+
+What to notice:
+
+- `after_last` is the last delivered offset plus one: the first record this consumer has not had.
+- With both facts, the resume point is the larger. That one `max` is what prevents a duplicate after a move.
+- With neither, the subscription resumes where it started. `Latest` is the answer only when even that is unknown, which is an in-memory stream.
+
+### One start per shard
+
+This is `shard_start`, in `crates/sdk/felix-client/src/cluster/sharded/subscription.rs`:
+
+<!-- expect-end: } -->
+<!-- expect: fn shard_start( -->
+```rust
+{{#include ../../../felix-src/crates/sdk/felix-client/src/cluster/sharded/subscription.rs:244:253}}
+```
+
+Listing: A resumed shard starts after its own last offset. A shard with no position starts where the caller said.
+
+`resume` is the checkpoint, a map from shard to offset.
+A shard missing from it falls through to `start`, never to offset 0.
+Replaying a shard from its beginning would hand the application a history it did not ask for.
+
+## What goes wrong if you get this wrong
+
+**Relaying a subscription.**
+A broker that relayed would put itself in the path of every record.
+A subscriber would stop when either broker did, and the relay's queue would hide a slow subscriber from the broker that holds the records.
+Felix's design note on this is blunt: an unroutable shard is an error, and nothing falls back to relaying.
+
+**Serving readers from a member with no leader.**
+A member cut off from its group can still read its own log.
+The entries past its last known commit may be cut by a leader it has not heard of.
+A subscriber served from them would be given records that never happened.
+
+**Resuming at `resume_from` alone.**
+The record that was already on its way to the client is delivered again.
+The exercise below makes this change.
+
+**Resuming at the tail after a deposal.**
+A subscriber that had received nothing yet would start after whatever the new leader committed in between.
+Its offsets would show no jump, because it had no earlier offset to compare with.
+
+**One number for a sharded position.**
+Offset 500 on shard 0 says nothing about shard 1.
+A consumer that saved a single number and resumed every shard from it would replay some shards and skip part of others.
+
+## Proving it
+
+The resume rule has unit tests beside it, and they need no broker:
+
+```sh
+cargo test -p felix-client --lib cluster::follow::
+```
+
+`resumes_past_whichever_is_further` checks both directions of the `max`.
+`resumes_where_it_started_with_nothing_delivered_and_no_broker_position` checks the deposal case.
+
+The cluster client's tests in `crates/sdk/felix-client/src/cluster/tests/` run it against stub brokers inside the test process.
+`a_subscription_deposed_after_an_event_resumes_after_it`, in `deposed_resume.rs`, ends a subscription with an unowned `shard_moved` and checks the offset the client asks for next.
+`a_lagged_shard_resumes_after_its_last_event`, in `sharded_lag.rs`, does the same for a lag report on a sharded subscription.
+
+The broker's side is tested in `services/felix-broker-service/src/serving/quic/handlers/subscribe/tests/handle_subscribe.rs`.
+`a_raft_shard_is_subscribed_to_on_its_leader_and_followers` and `a_member_with_no_leader_serves_no_reader` cover the diagram above.
+
+**Try breaking it.**
+In `resume_position`, trust the broker's `resume_from` whenever there is one, and ignore what was delivered:
+
+```rust,broken
+(Some(_), Some(from)) => StartPosition::Offset(from),
+```
+
+Before you run it, predict whether the consumer will now miss a record or receive one twice.
+Run the first command again.
+One test fails, `resumes_past_whichever_is_further`, at its first assertion:
+
+```text
+  left: Offset(8)
+ right: Offset(10)
+```
+
+The consumer had been given offset 9, and the old broker said to resume from 8.
+The broken client resumes at 8, so offsets 8 and 9 are delivered a second time.
+Revert the change when you are done.
+
+**What an operator would see.** Nothing on the brokers. After each drain or rebalance, consumers would process a few records twice, and only an application that checks its offsets would notice.
+
+## Operating notes
+
+Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
+
+### A lost shard is an item
+
+<div class="in-production">
+
+**In production:** handle the lost-shard item a sharded subscription delivers, and alert on it. Save one offset per shard, and pass `earliest` alongside the saved positions if records published to a shard that had delivered nothing matter. See [Resume a sharded stream](https://docs.getfelix.dev/clients/resilient-clients/#resume-a-sharded-stream).
+
+**Why:** The other shards carry on, so a consumer that ignored the item would read part of the stream while believing it read all of it. A single number carried across shards replays on every shard but one. A shard with no saved position starts at the live tail by default.
+
+</div>
+
+## Further reading
+
+- [Reading without losing your place](https://docs.getfelix.dev/clients/resilient-clients/#reading-without-losing-your-place): checkpoints, resuming one shard or a sharded stream, and drops, lag and moves, in each client.
+- [Subscribe routing: redirect, not proxy](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/subscribe-routing.md): the decision, the measurement behind it, and what it costs.
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Delivering committed records": which member serves a subscribe, and when a subscriber is let go.
+- [Wire protocol](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/protocol.md), "Shard moves": `shard_moved`, `resume_from` and the resume rule.
+
+## What comes next
+
+A subscription can always be resumed, because the log holds what the reader missed.
+What it cannot do is make a slow reader fast.
+[Slow consumers](slow-consumers.md) follows a record from the broker's queue to the application, and shows what happens at each place it can wait.

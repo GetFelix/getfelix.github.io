@@ -1,0 +1,13 @@
+diff --git a/crates/server/felix-replication/src/raft/written.rs b/crates/server/felix-replication/src/raft/written.rs
+index f950dcf..548422f 100644
+--- a/crates/server/felix-replication/src/raft/written.rs
++++ b/crates/server/felix-replication/src/raft/written.rs
+@@ -256,7 +256,7 @@ pub(crate) fn majority_wrote(
+     let wrote = |member: &MemberId| {
+         member == me
+             || heard.iter().any(|(from, point)| {
+-                from == member && point.term == at.term && point.index >= at.index
++                from == member && point.index >= at.index
+             })
+     };
+     !voters.is_empty()

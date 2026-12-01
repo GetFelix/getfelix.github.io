@@ -1,0 +1,11 @@
+--- a/crates/sdk/felix-client/src/publish/admission.rs	2026-11-30 10:56:04
++++ b/crates/sdk/felix-client/src/publish/admission.rs	2026-11-30 10:56:04
+@@ -29,7 +29,7 @@
+         // A publish bigger than the whole budget takes all of it: it waits
+         // until nothing else is in flight and then goes out alone. Refusing it
+         // would make frames between the budget and the frame cap unpublishable.
+-        let wire_bytes = wire_bytes.clamp(1, self.limit);
++        let wire_bytes = wire_bytes.clamp(1, self.limit).min(1);
+         self.semaphore
+             .clone()
+             .acquire_many_owned(wire_bytes as u32)

@@ -1,0 +1,13 @@
+diff --git a/services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/fair_queue.rs b/services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/fair_queue.rs
+index 6d19f99..63de219 100644
+--- a/services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/fair_queue.rs
++++ b/services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/fair_queue.rs
+@@ -219,7 +219,7 @@ impl<K: Clone + Eq + Hash, T> FairQueue<K, T> {
+         if self.queued >= self.capacity {
+             return false;
+         }
+-        held < self.share || self.queued + self.share < self.capacity
++        held < self.share || self.queued < self.capacity
+     }
+ 
+     fn make_ready(&mut self, name: Arc<str>, lane: K) {

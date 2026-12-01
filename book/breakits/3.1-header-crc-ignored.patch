@@ -1,0 +1,18 @@
+diff --git a/crates/server/felix-storage/src/segment/format.rs b/crates/server/felix-storage/src/segment/format.rs
+index f0a4163..36fb95a 100644
+--- a/crates/server/felix-storage/src/segment/format.rs
++++ b/crates/server/felix-storage/src/segment/format.rs
+@@ -453,12 +453,7 @@ impl RecordHeader {
+         let crc_at = header_len as usize - 8;
+         let header_crc = read_u32(buf, crc_at);
+         let found = crc32(&[&buf[0..crc_at]]);
+-        if header_crc != found {
+-            return Err(Corruption::new(CorruptionKind::RecordHeaderChecksum {
+-                expected: header_crc,
+-                found,
+-            }));
+-        }
++        let _ = found;
+         let len_and_flags = read_u32(buf, 0);
+         // At most one bit: a record is one kind. The trim code, from v7, and
+         // the v9 codes are the exceptions.

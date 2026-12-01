@@ -1,0 +1,15 @@
+--- a/crates/sdk/felix-client/src/error.rs	2026-11-30 10:54:29
++++ b/crates/sdk/felix-client/src/error.rs	2026-11-30 10:54:29
+@@ -321,11 +321,7 @@
+         Some(code) => BrokerError {
+             // The group no longer knows the claim, so sending it again cannot
+             // succeed whatever class the broker attached.
+-            retry: if code == ErrorCode::StaleClaim {
+-                RetryClass::Fatal
+-            } else {
+-                retry.unwrap_or_else(|| code.default_retry())
+-            },
++            retry: retry.unwrap_or_else(|| code.default_retry()),
+             code,
+             detail,
+             message,
