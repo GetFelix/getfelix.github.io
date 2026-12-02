@@ -195,11 +195,34 @@ has a check that fails when felix no longer agrees, and names the line to reread
 | `check_docs_links.py` | A linked docs.getfelix.dev page or heading is gone. |
 | `check_style.py` | House rules: banned words, chapter shape, glossary links, a coming-change box without its comment (`--words` counts words). |
 | `run_breakits.py` | An exercise's promised test failure changed. Slow: it compiles felix. |
+| `run_labs.py` | A lab's command no longer works, or Felix no longer prints what the chapter shows. Slow: it builds felix and starts local clusters. |
 
 Before a pull request, run `book/check.sh`. It runs the first five in a few
 seconds and prints PASS or FAIL for each; `--full` also builds the site and
-checks its links, `--breakits` also runs the exercises. CI runs the same quick
-checks on pull requests. Each script's docstring says how to read its output.
+checks its links, `--breakits` also runs the exercises, and `--labs` runs the
+labs. CI runs the same quick checks on pull requests. Each script's docstring
+says how to read its output.
+
+**The labs.** A chapter's "Try it" section is a lab: commands the reader runs
+against a local cluster, in `book/labs/<chapter id>-<slug>/steps.sh`, with the
+output the chapter shows in `sample/`. The chapter includes both, so the book
+shows exactly what the checker runs. The reader's setup (build, `PATH`, start,
+`felixctl` context, clean up) is `book/labs/setup.sh`, which the introduction
+quotes and the checker runs. A lab about the client or about tokens may use a
+short Rust program, `book/labs/rust/src/bin/<lab>.rs`, which the chapter
+includes too. `python3 book/run_labs.py` (or
+`book/check.sh --labs`) builds felix's broker, `felix-cluster` and `felixctl`,
+starts a fresh cluster per lab, runs its steps, and fails when a step exits
+non-zero or its output, or its sample, no longer matches the lab's patterns.
+It catches a renamed command or flag, a changed output, and a mechanism that
+no longer behaves as the chapter says. It is not in CI, because it builds
+felix in release and runs a cluster; run it after a bump and after editing a
+lab. `book/labs/README.md` says how to write a lab, and where a run keeps its
+data. The quick checks still cover the labs' wiring without a cluster:
+`check_excerpts.py` fails an included anchor that `steps.sh` lacks, and a lab
+whose chapter does not include it; `check_style.py` fails a chapter a lab
+names that has no "Try it" section, or whose "Try it" does not directly follow
+"How it works".
 
 **A new felix release.** With `book/` committed, run:
 
@@ -213,7 +236,8 @@ commit. The worklist comes from `python3 book/affected.py OLD NEW`, which
 diffs the two tags and sorts the chapters: "reread fully" (lines they quote
 changed), "check these listings and pins" (their files changed elsewhere, with
 each excerpt's new line range), and "untouched". Reread the first group whole,
-fix what `check.sh` reports, run `python3 book/run_breakits.py`, and rewrite
+fix what `check.sh` reports, run `python3 book/run_breakits.py` and
+`python3 book/run_labs.py`, and rewrite
 any chapter whose coming-change box (above) the release has made true.
 Reread around a moved excerpt before changing its numbers. Commit `FELIX_REF`
 and the fixes as one pull request.

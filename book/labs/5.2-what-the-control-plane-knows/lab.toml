@@ -1,0 +1,93 @@
+title = "What the control plane knows"
+chapter = "part5/the-control-plane.md"
+brokers = 3
+cluster_args = ["--shards", "3", "--replication-factor", "3"]
+
+# The control plane's list of brokers.
+[[step]]
+name = "brokers"
+expect = [
+  '^NODE\s+CLIENT ADDR\s+REGION\s+LIFECYCLE\s+ELIGIBLE\s+HEARTBEAT AGE MS$',
+  '^broker-0\s+127\.0\.0\.1:\d+\s+local\s+live\s+true\s+\d+$',
+  '^broker-1\s+127\.0\.0\.1:\d+\s+local\s+live\s+true\s+\d+$',
+  '^broker-2\s+127\.0\.0\.1:\d+\s+local\s+live\s+true\s+\d+$',
+]
+
+# A new cluster finalizes its release's features itself, and leaves these.
+[[step]]
+name = "features"
+expect = [
+  '"serving_nodes": 3,',
+  '"supported": \d+,\n\s+"enabled": \d+,',
+  '"not_enabled": \[\n\s+"fences_every_change",\n\s+"non_voting",\n\s+"publisher_principal",\n\s+"record_generations",\n\s+"start_holders"\n\s+\]',
+]
+
+# Each shard: a preferred leader and the two other members.
+[[step]]
+name = "assignments"
+expect = [
+  '^TENANT\s+NAMESPACE\s+NAME\s+KIND\s+SHARD\s+LEADER\s+REPLICAS\s+GENERATION\s+STATE$',
+  '^t1\s+ns\s+orders\s+stream\s+0\s+broker-\d\s+broker-\d,broker-\d\s+\d+\s+assigning$',
+  '^t1\s+ns\s+orders\s+stream\s+1\s+broker-\d\s+broker-\d,broker-\d\s+\d+\s+assigning$',
+  '^t1\s+ns\s+orders\s+stream\s+2\s+broker-\d\s+broker-\d,broker-\d\s+\d+\s+assigning$',
+]
+
+# The Raft target names a copy id for each broker, and the group's voters,
+# as its leader reported them, are the same copies.
+[[step]]
+name = "target"
+expect = [
+  '"target": \{\n\s+"members": \{\n\s+"broker-0": (\d+),\n\s+"broker-1": (\d+),\n\s+"broker-2": (\d+)\n\s+\},\n\s+"version": \{\n\s+"counter": \d+,\n\s+"incarnation": 0\n\s+\}\n\s+\},\n\s+"voters": \{\n\s+"broker-0": \1,\n\s+"broker-1": \2,\n\s+"broker-2": \3\n\s+\}',
+]
+
+# The brokers' account of the same shards.
+[[step]]
+name = "owners"
+expect = [
+  '^stream t1/ns/orders: 3 shard\(s\), \S+ routing$',
+  '^SHARD\s+LEADER\s+ADDR\s+REPLICAS\s+GENERATION\s+STATE$',
+  '^2\s+broker-\d\s+127\.0\.0\.1:\d+\s+broker-\d,broker-\d\s+\d+\s+assigning$',
+]
+
+[[step]]
+name = "create"
+expect = [
+  '^created stream t1/ns/audit$',
+  '^audit\s+3\s+3\s+Quorum\s+AtLeastOnce\s+true$',
+]
+
+# No assignment yet; the plan is what a placement pass would write, with each
+# broker preferred for one shard.
+[[step]]
+name = "plan"
+expect = [
+  '^TENANT\s+NAMESPACE\s+NAME\s+KIND\s+SHARD\s+LEADER\s+REPLICAS\s+GENERATION\s+STATE\nSHARD\s+ACTION\s+DETAIL$',
+  '^t1/ns/audit/0\s+place\s+leader broker-\d$',
+  '^t1/ns/audit/2\s+place\s+leader broker-\d$',
+  '^\{"shard":0,"preferred":"broker-\d","others":\["broker-\d","broker-\d"\]\}$',
+  '\A(?=[\s\S]*"preferred":"broker-0")(?=[\s\S]*"preferred":"broker-1")(?=[\s\S]*"preferred":"broker-2")',
+]
+
+[[step]]
+name = "unplaced"
+expect = [
+  'publish to t1/ns/audit refused: shard is not assigned to any broker$',
+  '^exit status [1-9]\d*$',
+]
+
+[[step]]
+name = "no-controlplane"
+timeout = 60
+expect = [
+  '^published 1 to orders at offset \d+$',
+  '^felixctl: reach the control plane at http://127\.0\.0\.1:1: .*/v1/nodes.*\nexit status \d+$',
+  '^felixctl: reach the control plane at http://127\.0\.0\.1:1: .*/v1/shard-assignments.*\nexit status \d+$',
+]
+
+[[step]]
+name = "no-broker"
+timeout = 60
+expect = [
+  '^broker-2\s+127\.0\.0\.1:\d+\s+local\s+live\s+true\s+\d+$',
+  '^felixctl: connect to 127\.0\.0\.1:1: no broker answered .*\nexit status \d+$',
+]

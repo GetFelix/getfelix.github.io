@@ -1,0 +1,41 @@
+title = "Claims and the cursor"
+chapter = "part6/queues.md"
+brokers = 1
+
+# The first poll creates the group, at the start of the log, and hands out
+# the probe record. Acknowledging it moves the cursor past it.
+[[step]]
+name = "create"
+expect = ['^0:\d+:1\sharness-probe\nacked 0:\d+:1$']
+
+[[step]]
+name = "publish"
+expect = ['^published 1 to orders at offset \d+\npublished 1 to orders at offset \d+\npublished 1 to orders at offset \d+$']
+
+# Two records handed out, both on their first attempt.
+[[step]]
+name = "poll"
+expect = ['^0:\d+:1\sjob-1\n0:\d+:1\sjob-2$']
+
+[[step]]
+name = "ack"
+expect = ['^acked 0:\d+:1$']
+
+# job-1 is finished, job-2 is out: one record in flight.
+[[step]]
+name = "describe-claimed"
+expect = ['^SHARD\s+COMMITTED\s+TAIL\s+LAG\s+IN_FLIGHT\s+OWED\s+DEAD_LETTERS$', '^0\s+\d+\s+\d+\s+[1-9]\d*\s+1\s+0\s+0$']
+
+# After the visibility timeout the claim has lapsed, and the record is owed.
+[[step]]
+name = "lapse"
+expect = ['^0\s+\d+\s+\d+\s+[1-9]\d*\s+\d+\s+\d+\s+0$']
+
+# The owed record goes out first, on its second attempt.
+[[step]]
+name = "repoll"
+expect = ['^0:\d+:2\sjob-2$']
+
+[[step]]
+name = "describe-final"
+expect = ['^acked 0:\d+:2\n', '^0\s+\d+\s+\d+\s+\d+\s+\d+\s+0\s+0$']

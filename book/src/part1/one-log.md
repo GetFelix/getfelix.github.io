@@ -166,6 +166,125 @@ stateDiagram-v2
 
 A record that is never acknowledged never reaches `Done`, so the cursor cannot pass it.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+`orders` is one stream shard, so it is one log.
+Publish three records to it:
+
+```sh
+{{#include ../../labs/1.4-one-log-three-readings/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.4-one-log-three-readings/sample/publish.txt}}
+```
+
+Each publish prints the offset its record landed at.
+Your offsets may differ, because some entries in the log hold no record.
+
+Now read the log as a stream subscriber does:
+
+```sh
+{{#include ../../labs/1.4-one-log-three-readings/steps.sh:subscribe}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.4-one-log-three-readings/sample/subscribe.txt}}
+```
+
+The subscriber sees every record, from `felix-cluster`'s own probe record to your three, in order.
+It holds one offset, and each record moves it forward.
+
+Now read the same log as a consumer group.
+Polling a group that does not exist yet creates it, and its cursor starts at the beginning of the log.
+Save the output, because you will acknowledge from it:
+
+```sh
+{{#include ../../labs/1.4-one-log-three-readings/steps.sh:poll}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.4-one-log-three-readings/sample/poll.txt}}
+```
+
+The group was handed the same four records the subscriber saw.
+Each line is a claim, `shard:offset:attempts`, and the record beside it.
+The subscriber's reading did not use anything up, so both readings got everything.
+
+Ask the group where it stands:
+
+```sh
+{{#include ../../labs/1.4-one-log-three-readings/steps.sh:describe-claimed}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.4-one-log-three-readings/sample/describe-claimed.txt}}
+```
+
+`IN_FLIGHT` counts four records handed out and not yet finished.
+`COMMITTED` is the group's cursor, and it has not moved.
+The cursor moves only as records are acknowledged.
+Acknowledge all four claims, then look again:
+
+```sh
+{{#include ../../labs/1.4-one-log-three-readings/steps.sh:ack}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.4-one-log-three-readings/sample/ack.txt}}
+```
+
+```sh
+{{#include ../../labs/1.4-one-log-three-readings/steps.sh:describe-acked}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.4-one-log-three-readings/sample/describe-acked.txt}}
+```
+
+Every claim is finished with no gap, so the cursor has reached the tail and `LAG` is zero.
+This lab leaves a file, `claims.txt`, in your directory, so remove it when you are done.
+
+A cache is a separate log, read as a table.
+Put the same key twice, then read it:
+
+```sh
+{{#include ../../labs/1.4-one-log-three-readings/steps.sh:put}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.4-one-log-three-readings/sample/put.txt}}
+```
+
+```sh
+{{#include ../../labs/1.4-one-log-three-readings/steps.sh:get}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.4-one-log-three-readings/sample/get.txt}}
+```
+
+Both puts went into the cache shard's log, and the table holds only the newest.
+`felixctl` cannot show the cache's log, so you see the table and not the first put.
+The subscriber and the group read one log in two ways, and the cache read a second log by folding it into a table, as the chapter described.
+
 ## The code
 
 ### A cache write is a change to the table

@@ -5,6 +5,8 @@
 #   book/check.sh --full       # also build the site and check its links
 #   book/check.sh --breakits   # also run the "Try breaking it" exercises
 #                              # (slow: it compiles felix)
+#   book/check.sh --labs       # also run the labs (slow: it builds felix
+#                              # and starts local clusters)
 #
 # The quick checks, each run even if an earlier one failed:
 #   check_excerpts.py    quoted felix code is still on the quoted lines
@@ -23,12 +25,13 @@
 # book") and builds into a temporary directory, not public/.
 set -u
 cd "$(dirname "$0")/.."
-full=0 breakits=0
+full=0 breakits=0 labs=0
 for arg in "$@"; do
   case "$arg" in
     --full) full=1 ;;
     --breakits) breakits=1 ;;
-    *) echo "usage: book/check.sh [--full] [--breakits]" >&2; exit 2 ;;
+    --labs) labs=1 ;;
+    *) echo "usage: book/check.sh [--full] [--breakits] [--labs]" >&2; exit 2 ;;
   esac
 done
 
@@ -94,6 +97,7 @@ build_site() {
 
 [ $full = 1 ] && run "site build and link check" build_site
 [ $breakits = 1 ] && run "break-it exercises" python3 book/run_breakits.py
+[ $labs = 1 ] && run "labs" python3 book/run_labs.py
 
 echo "== summary (felix at $ref)$results"
 exit $failed

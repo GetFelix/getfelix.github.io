@@ -1,0 +1,2 @@
+ok  <- /live 200
+ok  <- /ready 200

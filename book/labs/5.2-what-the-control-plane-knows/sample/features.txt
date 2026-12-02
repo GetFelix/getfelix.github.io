@@ -1,0 +1,12 @@
+{
+  "serving_nodes": 3,
+  "supported": 26,
+  "enabled": 21,
+  "not_enabled": [
+    "fences_every_change",
+    "non_voting",
+    "publisher_principal",
+    "record_generations",
+    "start_holders"
+  ]
+}

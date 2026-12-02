@@ -219,6 +219,128 @@ Outside a build there is no delta, and the table costs what plain maps cost.
 A broker with no storage directory holds no cache shard in a cluster, and sends cache requests on to the shard's group.
 A standalone broker with no disk keeps its cache in a plain map, which is lost when it stops.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+`felix-cluster up` has already created a cache for you, `users`.
+`felixctl` can put, get and delete, but it does not show a version or take a condition, so this lab adds a small Rust program for those.
+Its source is below.
+Make a new crate with `cargo new cache-lab`, add these dependencies to its `Cargo.toml`, and save the program as `src/bin/cache-versions-and-conditions.rs`:
+
+```toml
+felix-client = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+anyhow = "1"
+```
+
+Build it with `cargo build --release` and put `target/release` on `PATH`.
+
+```rust
+{{#include ../../labs/6.1-cache-versions-and-conditions/../rust/src/bin/cache-versions-and-conditions.rs}}
+```
+
+The program reads its connection settings from `lab.conf`, which this step writes next to the `brokers.pem` and `token.jwt` that the setup made:
+
+```sh
+{{#include ../../labs/6.1-cache-versions-and-conditions/steps.sh:connect}}
+```
+
+Put a value, then read it with its version:
+
+```sh
+{{#include ../../labs/6.1-cache-versions-and-conditions/steps.sh:put}}
+```
+
+```sh
+{{#include ../../labs/6.1-cache-versions-and-conditions/steps.sh:get}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.1-cache-versions-and-conditions/sample/get.txt}}
+```
+
+The version is the index of the `Put` entry in the shard's log.
+Yours will differ, because the log already holds entries from the cluster's start.
+Write it down; the program saved it in a file called `first`.
+
+Overwrite the key, and read it again:
+
+```sh
+{{#include ../../labs/6.1-cache-versions-and-conditions/steps.sh:overwrite}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.1-cache-versions-and-conditions/sample/overwrite.txt}}
+```
+
+The new value has a higher version, as the chapter says a later put always does.
+
+Now try a conditional put that names the old version, the one you wrote down:
+
+```sh
+{{#include ../../labs/6.1-cache-versions-and-conditions/steps.sh:stale-put}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.1-cache-versions-and-conditions/sample/stale-put.txt}}
+```
+
+The write was answered `Refused`.
+The answer carries the key's current version, which is the one the overwrite just wrote.
+The chapter says a refused write is still an entry in the log, with its answer kept.
+The lab cannot show that, because `felixctl` has no command that reads a cache shard's log.
+
+Put-if-absent is a condition too, and the key exists:
+
+```sh
+{{#include ../../labs/6.1-cache-versions-and-conditions/steps.sh:put-if-absent}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.1-cache-versions-and-conditions/sample/put-if-absent.txt}}
+```
+
+Delete the key, check that it is gone, and try again:
+
+```sh
+{{#include ../../labs/6.1-cache-versions-and-conditions/steps.sh:delete}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.1-cache-versions-and-conditions/sample/delete.txt}}
+```
+
+With no live value, the same put-if-absent is `Written`, at a version higher than any before it.
+
+Last, write a key with a time to live of two seconds, and read it before and after it runs out:
+
+```sh
+{{#include ../../labs/6.1-cache-versions-and-conditions/steps.sh:ttl}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.1-cache-versions-and-conditions/sample/ttl.txt}}
+```
+
+The first read, a moment after the put, finds the value.
+The read after the wait finds none, though you did not delete it.
+A read never serves an expired value.
+Whether the leader's `Expire` had committed by then, or the read committed it, the output does not say.
+
+What you saw is the chapter's table at work.
+Every version is a position in one log, a condition is checked when the entry is applied, and expiry is an entry like any other.
 ## The code
 
 ### A request is applied once

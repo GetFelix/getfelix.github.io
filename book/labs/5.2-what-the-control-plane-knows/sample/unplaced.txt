@@ -1,0 +1,2 @@
+felixctl: gave up after 5 attempt(s) over 1.120604041s: publish failed: publish to t1/ns/audit refused: shard is not assigned to any broker
+exit status 4

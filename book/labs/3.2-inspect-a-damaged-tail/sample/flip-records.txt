@@ -1,0 +1,8 @@
+   OFFSET  TIME                         KIND        PAYLOAD BYTES  SEGMENT  BYTE  CHECKSUM
+   2       2026-12-02T20:55:09.675954Z  plain       13             0        241   ok
+   3       2026-12-02T20:55:09.810853Z  membership  129            0        290   ok
+   4       2026-12-02T20:55:10.678999Z  plain       7              0        455   ok
+*  5       -                            -           -              0        498   FAIL: record checksum mismatch (expected 0x64c451d9, found 0x0900ca05)
+felix-broker inspect: startup would refuse this shard; `inspect segments` shows where
+felix-broker inspect: a record fails to verify in segment 0 at byte 498, where offset 5 should be: record checksum mismatch (expected 0x64c451d9, found 0x0900ca05). Reading stopped there
+exit status 7

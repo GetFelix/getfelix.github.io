@@ -1,0 +1,64 @@
+title = "Start, stop and refuse"
+chapter = "part10/configuration-and-lifecycle.md"
+brokers = 1
+
+# A broker is configured by FELIX_* variables alone. These are the ones
+# felix-cluster gives the broker it runs; ids, ports and paths vary, so only
+# the names are listed.
+[[step]]
+name = "settings"
+expect = [
+  '^FELIX_DURABLE_STORAGE_DIR$',
+  '^FELIX_NODE_ID$',
+  '^FELIX_CONTROLPLANE_URL$',
+  '^FELIX_INTERNAL_BIND$',
+  '^FELIX_QUIC_BIND$',
+  '^FELIX_BROKER_METRICS_BIND$',
+]
+
+# The order of the chapter's diagram: a new data directory gets its storage
+# id, storage opens, the broker starts, listeners bind, the catalog is
+# applied and readiness reported, clients are accepted, and only then does
+# the broker register.
+[[step]]
+name = "order"
+expect = [
+  '''(?s)storage_identity: no storage id in the data directory; created one.*opening durable stream storage.*opening counters.*node: broker started.*quic listener started.*initial control-plane sync applied; reporting ready.*initial sync applied; accepting connections.*registered with the control plane node_id=broker-0''',
+]
+
+[[step]]
+name = "probes"
+expect = ['^ok  <- /live 200\nok  <- /ready 200$']
+
+# A broker that cannot reach the control plane is live and not ready.
+[[step]]
+name = "waiting"
+expect = ['^ok  <- /live 200\nstarting: waiting for the control plane or opening storage  <- /ready 503$']
+
+# Both refusals exit 1 and say which setting to change.
+[[step]]
+name = "refuse"
+expect = [
+  '^Error: FELIX_NODE_ID is set but FELIX_CONTROLPLANE_URL is not; there is nowhere to register\nexit code 1$',
+  '^Error: event_batch_max_bytes \(2000000\) exceeds max_frame_bytes \(1000000\): .*\nexit code 1$',
+]
+
+# The drain, in the chapter's order, ending with the run record.
+[[step]]
+name = "stop"
+expect = [
+  '''(?s)termination signal received signal="SIGTERM".*readiness set to draining.*not handing shards off before shutdown.*draining in-flight work deadline_ms=25000.*deregistered from the control plane.*drain complete elapsed_ms=\d+.*broker stopped$''',
+]
+
+# After a clean stop the next start keeps the storage id and says nothing
+# about the last run.
+[[step]]
+name = "restart"
+expect = [
+  '^the start has nothing to say about the last run\nsame storage id\n',
+  'registered with the control plane node_id=broker-0\nok  <- /ready 200$',
+]
+
+[[step]]
+name = "finish"
+expect = ['^stops in the log: 2$']

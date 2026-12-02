@@ -289,6 +289,157 @@ At the release this edition describes:
 - **A top-up passes through two voters.** A shard going from one copy to three stops taking writes if the second copy's broker goes down before the third votes.
 - **Publishing through a move is tested for two cases:** a one-copy `Leader` stream, and a `Quorum` stream with three copies.
 
+## Try it
+
+This lab uses the build, `PATH` and `felixctl` context of [Running the labs](../introduction.md#running-the-labs), but starts its cluster with its own program.
+`felix-cluster up` stops running placement once the cluster is up, and its token may not move or drain.
+
+Make a crate named `move-a-shard` with these dependencies, and `src/main.rs` below:
+
+```toml
+[dependencies]
+felix-cluster = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+anyhow = "1"
+tracing-subscriber = "0.3"
+```
+
+```rust
+{{#include ../../labs/rust/src/bin/move-a-shard.rs}}
+```
+
+Build it with `cargo build --release`, with `CARGO_TARGET_DIR` set to felix's target directory, so that it lands beside `felix-broker`.
+It starts three brokers and a stream `orders` with three shards, two copies each.
+Run it in the first terminal where you would run `felix-cluster up`:
+
+```sh
+{{#include ../../labs/5.9-move-a-shard/steps.sh:host}}
+```
+
+Then point `felixctl` at it from the second terminal, as the setup shows, and look at the shards:
+
+```sh
+{{#include ../../labs/5.9-move-a-shard/steps.sh:before}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.9-move-a-shard/sample/before.txt}}
+```
+
+`LEADER` and `REPLICAS` together are the shard's two members.
+Your brokers will differ, and `assigning` is the state a fresh cluster shows.
+Pick shard 0's other member, and ask what moving leadership to it would write:
+
+```sh
+{{#include ../../labs/5.9-move-a-shard/steps.sh:dry-run}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.9-move-a-shard/sample/dry-run.txt}}
+```
+
+The step is `raft_leader`: a new preferred leader among the members, and nothing else.
+Now start the move, and look two seconds later:
+
+```sh
+{{#include ../../labs/5.9-move-a-shard/steps.sh:move}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.9-move-a-shard/sample/move.txt}}
+```
+
+The control plane's record already names the destination.
+In `shard moves`, `LEADER` is still the member the group reports leading, and `REASON` marks the move as an operator's.
+The group's leader has the wish and has yet to carry it out.
+The publish is acknowledged meanwhile.
+If your hand-over has already landed, you see `no moves in progress` instead.
+
+Wait for it to land, then ask for the same move again:
+
+```sh
+{{#include ../../labs/5.9-move-a-shard/steps.sh:landed}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.9-move-a-shard/sample/landed.txt}}
+```
+
+The refusal is `already_leader` from the table above.
+
+Now drain the broker you moved leadership to:
+
+```sh
+{{#include ../../labs/5.9-move-a-shard/steps.sh:drain}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.9-move-a-shard/sample/drain.txt}}
+```
+
+The broker is `draining` and no longer eligible.
+`placement plan` shows what placement would write next, so your rows may differ, or be gone already.
+Here shard 0, which the broker leads, gets a new preferred leader.
+In the other two, the plan is `raft_replace`: a swap of one member for the broker outside the set.
+
+Wait until no shard names the broker and no group is still changing its members:
+
+```sh
+{{#include ../../labs/5.9-move-a-shard/steps.sh:drained}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.9-move-a-shard/sample/drained.txt}}
+```
+
+Every shard still has two copies, on the other two brokers.
+The drained broker stays registered until you deregister it.
+
+Look at the first terminal, where the program printed every step placement wrote.
+You should see something like:
+
+```text
+{{#include ../../labs/5.9-move-a-shard/sample/host.txt}}
+```
+
+`raft_leader_landed` ends your move.
+Every line is a write to the control plane's record, not a change to a group.
+You may also see a swap placement made on a shard you did not touch, such as the first line here, and warnings while a new copy catches up.
+
+Last, ask the brokers what the groups' leaders did:
+
+```sh
+{{#include ../../labs/5.9-move-a-shard/steps.sh:group-steps}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.9-move-a-shard/sample/group-steps.txt}}
+```
+
+`add_learner` is the new copy joining without a vote, and `change` is a change of voters.
+`placed_transfer` is a hand-over to the preferred leader.
+`transfer`, if you see it, is a leader handing over because the target left it out.
+The counts include steps from the cluster's start, and vary from run to run.
+
+Press Ctrl-C in the first terminal, then run `rm to.txt` and the setup's cleanup commands.
+
+You never changed a group yourself.
+Each command only changed what the control plane wants, and the member leading each group carried it out through the group's log, one step at a time.
+
 ## The code
 
 ### The step for a target that leaves the leader out

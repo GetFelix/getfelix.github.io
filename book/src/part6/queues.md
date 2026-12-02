@@ -217,6 +217,141 @@ A cluster serves groups on a Raft shard once the fleet feature `raft_consumer_gr
 An in-memory stream has no log, so a poll on one has nothing to hand out.
 A broker with no durable storage does not offer consumer groups at all.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+
+A group is created by its first hand-out, so poll once and acknowledge what you get.
+This is the first row of the chapter's second table, an advance that creates the group.
+The only record in the log so far is the probe `felix-cluster` published, so the cursor moves past it:
+
+```sh
+{{#include ../../labs/6.4-claims-and-the-cursor/steps.sh:create}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.4-claims-and-the-cursor/sample/create.txt}}
+```
+
+Publish three jobs:
+
+```sh
+{{#include ../../labs/6.4-claims-and-the-cursor/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.4-claims-and-the-cursor/sample/publish.txt}}
+```
+
+Offsets rise, and your numbers will differ.
+
+Poll for two, and let each claim stand for three seconds:
+
+```sh
+{{#include ../../labs/6.4-claims-and-the-cursor/steps.sh:poll}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.4-claims-and-the-cursor/sample/poll.txt}}
+```
+
+The first number in each claim is the shard, then the offset, then the attempt.
+Both are attempt 1.
+This is the poll from earlier in the chapter: the broker wrote one claim entry for both records before it answered.
+It handed out only two because you asked for two.
+
+Acknowledge the first record:
+
+```sh
+{{#include ../../labs/6.4-claims-and-the-cursor/steps.sh:ack}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.4-claims-and-the-cursor/sample/ack.txt}}
+```
+
+The first claim in `claims.txt` is `job-1`, the lowest offset, so this closes a run from the cursor.
+
+Ask where the group stands:
+
+```sh
+{{#include ../../labs/6.4-claims-and-the-cursor/steps.sh:describe-claimed}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.4-claims-and-the-cursor/sample/describe-claimed.txt}}
+```
+
+`COMMITTED` is the cursor, the next offset not yet finished.
+It sits at `job-2`'s offset, so everything below it is finished.
+It is not the log's commit point.
+A poll stops at that point, and `felixctl` does not show it.
+`IN_FLIGHT` is 1, the claim on `job-2`.
+`LAG` is the distance from the cursor to the tail, and it still counts `job-2` and `job-3`.
+`job-3` has not been handed out.
+
+Wait out the three seconds and look again:
+
+```sh
+{{#include ../../labs/6.4-claims-and-the-cursor/steps.sh:lapse}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.4-claims-and-the-cursor/sample/lapse.txt}}
+```
+
+Nothing was written when the claim lapsed.
+The leader noticed the deadline had passed, so `IN_FLIGHT` fell to 0 and `OWED` rose to 1.
+The cursor did not move.
+
+Poll for one:
+
+```sh
+{{#include ../../labs/6.4-claims-and-the-cursor/steps.sh:repoll}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.4-claims-and-the-cursor/sample/repoll.txt}}
+```
+
+Owed records go first, so you get `job-2` again, not `job-3`.
+The attempt is 2.
+
+Acknowledge it and look a last time:
+
+```sh
+{{#include ../../labs/6.4-claims-and-the-cursor/steps.sh:describe-final}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.4-claims-and-the-cursor/sample/describe-final.txt}}
+```
+
+The cursor moved past `job-2` and now sits at `job-3`, which no one has claimed.
+`LAG` is 1 for that reason.
+A record can be delivered twice.
+It is never skipped.
+
+The cursor moved only over finished records.
+A claim that lapsed cost nothing but a later delivery, and the record came back with its attempt count raised.
+That is at-least-once delivery, kept by a table beside the log.
+
 ## The code
 
 ### One entry, one change

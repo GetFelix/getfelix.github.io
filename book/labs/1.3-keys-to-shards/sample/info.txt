@@ -1,0 +1,10 @@
+consistency         Leader
+delivery            AtLeastOnce
+durable             true
+kind                Stream
+namespace           ns
+replication_factor  1
+retention           {"max_age_seconds":null,"max_size_bytes":null}
+shards              4
+stream              orders
+tenant_id           t1

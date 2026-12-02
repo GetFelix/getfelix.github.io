@@ -148,7 +148,10 @@ felixctl shard ls --leader broker-2
 Then wait until no assignment names it as a follower either.
 `felixctl shard ls --json` lists `leader` and `replicas`.
 On each broker, the gauge `felix_broker_raft_shards_off_placement` counts groups whose voters are not yet the brokers placement names, and falls to zero as the swaps land.
+It also reads zero before placement has written any swap, so zero alone does not mean the drain is done.
 `felixctl shard moves` lists only an operator's leader moves on Raft shards; a drain's swaps do not appear there.
+An empty list does not mean the drain is done either.
+The assignments are the test: the drain is done when none names the broker.
 
 Cancel a drain by setting the broker back to live:
 
@@ -265,6 +268,135 @@ Nothing is copied, and the new owner starts empty.
 `PATCH` on a stream takes retention, consistency, delivery, durability and its mount.
 It has no field for the replication factor or the shard count, so neither can change after creation at this release.
 [Keys and shards](../part1/keys-and-shards.md) explains why the shard count is fixed.
+
+## Try it
+
+Start a three-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows, with `felix-cluster up --nodes 3 --shards 3 --replication-factor 2`.
+
+One limit first.
+`felix-cluster up` runs placement only while the cluster starts.
+So on this cluster a drain is recorded, and you can see what placement would write, but nothing moves.
+That makes it a good place to learn what an unfinished drain looks like.
+
+List the brokers and the shards:
+
+```sh
+{{#include ../../labs/10.5-drain-a-broker/steps.sh:before}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.5-drain-a-broker/sample/before.txt}}
+```
+
+`broker-2` leads one shard of `orders`, and `broker-1` holds its other copy.
+Ignore `STATE`, which reads `assigning` on a fresh cluster.
+
+Try to drain `broker-2` with your context's token:
+
+```sh
+{{#include ../../labs/10.5-drain-a-broker/steps.sh:refused}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.5-drain-a-broker/sample/refused.txt}}
+```
+
+That token may view brokers, but not manage them.
+
+Each broker's own credential holds `node.manage` on itself.
+On this local, throwaway cluster, you can borrow `broker-2`'s from its data directory.
+In a deployment, use an operator's credential.
+
+```sh
+{{#include ../../labs/10.5-drain-a-broker/steps.sh:drain}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.5-drain-a-broker/sample/drain.txt}}
+```
+
+Only the lifecycle and the `ELIGIBLE` column changed.
+The broker is still running and still sending heartbeats.
+
+Ask what a placement pass would write now:
+
+```sh
+{{#include ../../labs/10.5-drain-a-broker/steps.sh:plan}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.5-drain-a-broker/sample/plan.txt}}
+```
+
+This is the first phase from earlier in the chapter: leadership goes first.
+`raft_leader` names the other member of the group as leader.
+The plan is a preview, and no pass here will write it.
+
+Publish six records with different keys, then read all three shards.
+The seventh record is `felix-cluster`'s own probe:
+
+```sh
+{{#include ../../labs/10.5-drain-a-broker/steps.sh:serving}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.5-drain-a-broker/sample/serving.txt}}
+```
+
+The first column is the shard.
+Every shard took writes and served them, including the one `broker-2` leads.
+A draining broker keeps serving a shard until it has handed it off.
+
+Now wait ten seconds, which is two passes at the default interval, and ask whether the drain has finished:
+
+```sh
+{{#include ../../labs/10.5-drain-a-broker/steps.sh:finished}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.5-drain-a-broker/sample/finished.txt}}
+```
+
+It has not.
+`broker-2` still leads a shard, and an assignment still names it.
+Yet `shard moves` reports nothing, and the off-placement gauge reads zero on all three brokers.
+Neither proves a drain is done.
+The gauge compares each group's voters with the brokers placement has named, and placement has named nothing new.
+
+In a deployment you would repeat the first two commands until both print nothing.
+First `broker-2` would lead nothing, then its follower seat would be swapped to the broker outside the group, and no assignment would name it.
+Only then is it safe to stop the process.
+
+Cancel the drain.
+`felixctl` has no command for this, so patch the broker back to `live`:
+
+```sh
+{{#include ../../labs/10.5-drain-a-broker/steps.sh:undrain}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.5-drain-a-broker/sample/undrain.txt}}
+```
+
+The broker is eligible again, and the plan has nothing left to do.
+
+You saw the split this chapter describes.
+Draining only changes a broker's state.
+Placement turns that state into moves, and the groups carry them out, so judge a drain by what the assignments still say about the broker.
 
 ## The code
 

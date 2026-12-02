@@ -1,0 +1,37 @@
+title = "A first durable stream"
+chapter = "part1/what-felix-is-for.md"
+brokers = 1
+
+# felix-cluster up creates the stream: orders, one shard, one copy, durable.
+[[step]]
+name = "info"
+expect = [
+  '^durable\s+true$',
+  '^shards\s+1$',
+  '^replication_factor\s+1$',
+  '^stream\s+orders$',
+]
+
+# Each publish is acknowledged with the offset the record was written at.
+[[step]]
+name = "publish"
+expect = [
+  '^published 1 to orders at offset (\d+)\npublished 1 to orders at offset \d+\npublished 1 to orders at offset \d+$',
+]
+
+# From the start of the log: felix-cluster's own probe record, then the
+# three records, each at the offset its publish reported. It waits for one
+# more, which the next step publishes.
+[[step]]
+name = "subscribe"
+background = true
+timeout = 30
+ready = 'order-3$'
+expect = [
+  '^0\t\d+\tharness-probe$',
+  '^0\t\d+\torder-1\n0\t\d+\torder-2\n0\t\d+\torder-3\n0\t\d+\torder-4$',
+]
+
+[[step]]
+name = "publish-live"
+expect = ['^published 1 to orders at offset \d+$']

@@ -1,0 +1,10 @@
+felix_storage_sync_batch_appends{quantile="0.5"} 1.9999056357269998
+felix_storage_sync_batch_appends{quantile="0.99"} 6.999928967377545
+felix_storage_sync_batch_appends{quantile="1"} 7
+felix_storage_sync_batch_appends_sum 410
+felix_storage_sync_batch_appends_count 139
+felix_broker_publish_claim_jobs{quantile="0.5"} 0.9998999999999999
+felix_broker_publish_claim_jobs{quantile="0.99"} 3.000263141522573
+felix_broker_publish_claim_jobs{quantile="1"} 5
+felix_broker_publish_claim_jobs_sum 404
+felix_broker_publish_claim_jobs_count 355

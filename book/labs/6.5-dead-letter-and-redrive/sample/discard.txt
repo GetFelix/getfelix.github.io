@@ -1,0 +1,5 @@
+discarded 0:8
+SHARD  OFFSET  CLAIM
+0	3	harness-probe
+0	7	poison
+0	8	job-2

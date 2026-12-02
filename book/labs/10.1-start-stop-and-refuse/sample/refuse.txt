@@ -1,0 +1,4 @@
+Error: FELIX_NODE_ID is set but FELIX_CONTROLPLANE_URL is not; there is nowhere to register
+exit code 1
+Error: event_batch_max_bytes (2000000) exceeds max_frame_bytes (1000000): this broker would send subscribers frames larger than it will itself accept, and a client applying the same limit drops them
+exit code 1

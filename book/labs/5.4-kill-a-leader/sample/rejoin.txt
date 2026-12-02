@@ -1,0 +1,1 @@
+broker-2 led term 2 and now follows broker-1 in term 3

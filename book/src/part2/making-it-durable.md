@@ -164,6 +164,64 @@ Felix's storage docs measured the effect on one machine.
 At one publisher, 253 durable appends a second.
 At 64 concurrent publishers, 14,387 a second, on the same code path.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows, with one more setting in the terminal that starts the cluster, before `felix-cluster up`: `export FELIX_DURABLE_FSYNC_MODE=on_commit`.
+That makes the broker flush on every append, the mode whose cost group commit shares.
+
+First, publish from one publisher that keeps one record in flight.
+Each publish waits for its answer before the next starts, so each flush has one append to cover.
+Then read the broker's metrics: `felix_storage_sync_batch_appends` is a histogram of how many records each flush made durable.
+
+```sh
+{{#include ../../labs/2.3-group-commit-at-work/steps.sh:alone}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.3-group-commit-at-work/sample/alone.txt}}
+```
+
+The sum is the records the flushes covered, and the count is the flushes.
+They are equal: one record per flush.
+Your numbers differ a little, because the run includes a short warmup.
+This is the "one flush per publisher" case from [What goes wrong](#what-goes-wrong-if-you-get-this-wrong).
+
+Now publish 6,000 records from 32 publishers, each on its own connection and each with one record in flight:
+
+```sh
+{{#include ../../labs/2.3-group-commit-at-work/steps.sh:crowd}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.3-group-commit-at-work/sample/crowd.txt}}
+```
+
+The metrics are cumulative, so these totals include the first run.
+The sum grew by about 6,000, the records you published.
+The count grew by far less.
+Subtract the first run's totals from the second's:
+
+```sh
+{{#include ../../labs/2.3-group-commit-at-work/steps.sh:compare}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.3-group-commit-at-work/sample/compare.txt}}
+```
+
+Your rates and ratio depend on your device and your machine.
+What holds is that the lone publisher gets 1.0, and the crowd gets well above 1.
+
+While one fsync ran, the other publishers' appends arrived and waited.
+When the flush finished, the durable bound moved past all of them, and every covered append returned together, as in the sequence diagram under "Group commit".
+That is the same check the dashboard's group-commit panel makes: a value near 1 under concurrent publishers would mean appends were waiting on the device one at a time.
+
 ## The code
 
 ### Waiting for a flush

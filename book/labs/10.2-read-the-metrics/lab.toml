@@ -1,0 +1,65 @@
+title = "Read a broker's metrics"
+chapter = "part10/observability.md"
+brokers = 1
+# group commit's fan-in is recorded only under OnCommit.
+env = { FELIX_DURABLE_FSYNC_MODE = "on_commit" }
+
+# Both probes answer 200 on a broker that has started and is not draining.
+[[step]]
+name = "probes"
+expect = ['^ok  <- /live 200\nok  <- /ready 200$']
+
+# Three records, read back after felix-cluster's own probe record.
+[[step]]
+name = "traffic"
+expect = [
+  '^published 1 to orders at offset \d+$',
+  '^0\t\d+\tharness-probe\n0\t\d+\torder-1\n0\t\d+\torder-2\n0\t\d+\torder-3$',
+]
+
+# Four of each: the probe and the three records. The refused publishes are
+# felix-cluster's probe retrying while the shard started, so their number, and
+# whether they appear at all, varies.
+[[step]]
+name = "counters"
+expect = [
+  '^felix_publish_requests_total\{result="ok"\} 4$',
+  '^felix_tenant_delivered_messages_total\{tenant="t1"\} 4$',
+  '^felix_tenant_published_messages_total\{tenant="t1"\} 4$',
+]
+
+[[step]]
+name = "load"
+timeout = 90
+expect = ['^8 writers finished$']
+
+# How many records a flush covers, and how many publishes a claim folds,
+# depend on timing.
+[[step]]
+name = "group-commit"
+expect = [
+  '^felix_storage_sync_batch_appends\{quantile="0\.99"\} [\d.]+$',
+  '^felix_storage_sync_batch_appends_sum \d+$',
+  '^felix_storage_sync_batch_appends_count \d+$',
+  '^felix_broker_publish_claim_jobs_sum \d+$',
+  '^felix_broker_publish_claim_jobs_count \d+$',
+]
+
+# Two Raft groups led: the stream orders and the cache users.
+[[step]]
+name = "raft"
+expect = [
+  '^felix_broker_lease_held 1$',
+  '^felix_broker_raft_shards_led 2$',
+  '^felix_broker_raft_shards_off_placement 0$',
+  '^felix_broker_raft_shards_stopped_on_storage_error 0$',
+]
+
+[[step]]
+name = "absent"
+expect = [
+  '^felix_storage_sync_total: 1 series$',
+  '^felix_storage_sync_failures_total: 0 series$',
+  '^felix_publish_latency_ms: 0 series$',
+  '^felix_storage_sync_batch_appends_bucket: 0 series$',
+]

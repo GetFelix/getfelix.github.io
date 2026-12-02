@@ -1,0 +1,9 @@
+node broker-1: draining
+NODE      CLIENT ADDR      REGION  LIFECYCLE  ELIGIBLE  HEARTBEAT AGE MS
+broker-0  127.0.0.1:58749  local   live       true      155
+broker-1  127.0.0.1:61369  local   draining   false     81
+broker-2  127.0.0.1:65228  local   live       true      89
+SHARD           ACTION        DETAIL
+t1/ns/orders/0  raft_leader   leader broker-2
+t1/ns/orders/1  raft_replace  leader broker-2
+t1/ns/orders/2  raft_replace  leader broker-0

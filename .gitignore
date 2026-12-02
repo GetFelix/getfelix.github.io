@@ -2,3 +2,4 @@ public/
 felix-src/
 __pycache__/
 book/bump-worklist.txt
+book/labs/rust/target/

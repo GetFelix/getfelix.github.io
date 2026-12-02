@@ -220,6 +220,73 @@ One code is made final in the client whatever class it arrives with.
 `stale_claim` means a consumer group no longer knows the claim an acknowledgement named.
 Sending the acknowledgement again cannot succeed, and the record will be handed out again anyway.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+
+An idempotent producer's safety rests on one answer from the leader: a batch it already holds, sent again under the same sequence, is not written again.
+You cannot lose an acknowledgement on demand, and `IdempotentProducer` keeps the sequence to itself, so it gives you no way to send an acknowledged batch twice.
+This short program uses the low-level send under it, `publish_idempotent_batch`, where the caller chooses the sequence.
+It asks for a producer id with `producer_init`, sends a batch of two records under sequence 0, and sends the same batch under sequence 0 again, as a resend after a lost answer would.
+Then it sends a different batch under sequence 0, and a last one under sequence 1.
+
+Make a crate named `idempotent-resend` with these dependencies, and `src/main.rs` below:
+
+```toml
+[dependencies]
+felix-client = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+anyhow = "1"
+```
+
+```rust
+{{#include ../../labs/rust/src/bin/idempotent-resend.rs}}
+```
+
+Build it with `cargo build --release`, put its `target/release` directory on your `PATH`, and run it from the directory that holds `token.jwt` and `brokers.pem`:
+
+```sh
+{{#include ../../labs/7.4-idempotent-resend/steps.sh:resend}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.4-idempotent-resend/sample/resend.txt}}
+```
+
+Your producer id and offsets will differ.
+The two sends under sequence 0 report the same first offset.
+The second send was a success, and its answer says where the batch landed the first time.
+
+The third line is a refusal.
+The leader holds other records under sequence 0, so this batch is not a resend, and nothing of it was written.
+`outcome_unknown` says `false`: you know what happened to this batch.
+Sequence 1 is then written as usual.
+This program carries on after the refusal only because it keeps no cursor.
+An `IdempotentProducer` refused this way would move its cursor to `Ended`.
+
+Now read the stream from the start of its log:
+
+```sh
+{{#include ../../labs/7.4-idempotent-resend/steps.sh:read}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.4-idempotent-resend/sample/read.txt}}
+```
+
+After the record `felix-cluster` published while starting, you see `order-1` to `order-4`, each once.
+Four batches were sent and two were written.
+`order-8` and `order-9` are nowhere.
+
+This is why the producer's cursor can stay `InDoubt` and send again for as long as its policy allows.
+Whether or not the first send landed, the same batch under the same sequence leaves one copy in the log.
+The program did not show the cursor itself, which only moves to `InDoubt` when a send gets no definite answer.
+The tests under [Proving it](#proving-it) drive that case against a stub broker.
+
 ## The code
 
 ### One test for "maybe"

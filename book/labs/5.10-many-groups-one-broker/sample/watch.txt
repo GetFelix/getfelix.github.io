@@ -1,0 +1,4 @@
+after 1s: 43 shards still led by broker-0, elections running/waiting: 0 0
+after 5s: 40 shards still led by broker-0, elections running/waiting: 23 0
+after 8s: 7 shards still led by broker-0, elections running/waiting: 5 8
+after 9s: 0 shards still led by broker-0, elections running/waiting: 0 0

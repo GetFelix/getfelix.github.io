@@ -1,0 +1,43 @@
+title = "Watch a prefix, then resume it"
+chapter = "part6/cache-watches.md"
+brokers = 1
+rust = "watch-a-prefix"
+
+[[step]]
+name = "seed"
+expect = ['^set users/user/1 \(3 bytes\)\nset users/user/2 \(5 bytes\)$']
+
+# Two retained values, oldest first, then three live changes. The write to
+# order/1 and the delete of the absent user/9 are not among them.
+[[step]]
+name = "watch"
+background = true
+timeout = 60
+ready = '"key":"user/2"'
+expect = [
+  '\A\{[^\n]*"key":"user/1"[^\n]*"value":"ada"[^\n]*\n\{[^\n]*"key":"user/2"[^\n]*"value":"grace"[^\n]*\n\{[^\n]*"key":"user/1"[^\n]*"value":"lovelace"[^\n]*\n\{[^\n]*"deleted":true,"key":"user/2"[^\n]*\n\{[^\n]*"key":"user/3"[^\n]*"value":"hopper"[^\n]*$',
+]
+
+[[step]]
+name = "change"
+expect = ['^set users/order/1 \(6 bytes\)$', '^users/user/9 was not set$', '^deleted users/user/2$']
+
+[[step]]
+name = "miss"
+expect = ['^deleted users/user/3$', '^set users/user/4 \(6 bytes\)$']
+
+[[step]]
+name = "connect"
+expect = []
+
+# Exactly the three changes under the prefix made while nothing watched,
+# replayed as changes (the delete included), not as current values.
+[[step]]
+name = "resume"
+expect = [
+  '\Aresumed from \d+, resnapshot: false\noffset \d+\tuser/1\tcountess\noffset \d+\tuser/3\t\(deleted\)\noffset \d+\tuser/4\tturing$',
+]
+
+[[step]]
+name = "resume-key"
+expect = ['\A\{[^\n]*"key":"user/1"[^\n]*"value":"countess"[^\n]*$']

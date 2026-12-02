@@ -1,0 +1,11 @@
+felix_storage::storage_identity: no storage id in the data directory; created one
+felix_broker_service::node::storage: opening durable stream storage
+felix_broker_service::node::storage: opening the cache on durable storage
+felix_broker_service::node::storage: opening consumer-group state
+felix_broker_service::node::storage: opening counters
+felix_broker_service::node: broker started
+felix_broker_service::node::listeners: quic listener started
+felix_broker_service::node::cluster: broker-internal listener started; peers must present a certific
+felix_broker_service::node::sync: initial control-plane sync applied; reporting ready
+felix_broker_service::node::listeners: initial sync applied; accepting connections
+felix_broker_service::cluster::membership: registered with the control plane node_id=broker-0

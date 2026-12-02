@@ -1,0 +1,39 @@
+title = "Check a history under faults"
+chapter = "part9/history-checking.md"
+brokers = 1
+
+# Not a lab on the `up` cluster: the history campaign is a cargo test that
+# starts its own three brokers, kills, pauses and partitions them while six
+# clients work, and checks the recorded history. The lab's own cluster is
+# idle. The steps run in the felix checkout named by $CHECKOUT.
+
+# The harness runs the felix-broker it finds beside the test binary, so the
+# one with the fault seams has to be built first.
+[[step]]
+name = "build-broker"
+timeout = 900
+expect = ['^\s*Finished `dev` profile']
+
+# The default campaign: the fixed per-PR seed, 45 seconds of process faults.
+# Counts and timings vary; what holds is the seed line, that faults were
+# injected, and the verdict.
+[[step]]
+name = "campaign"
+timeout = 600
+expect = [
+  '^history campaign: seed 1592590337, 45s, process faults; rerun with FELIX_HISTORY_SEED=1592590337$',
+  '^\d+ ops: \d+ appends ok .*; \d+ cache puts ok .*; \d+ deliveries to 3 subscribers .*; \d+ fault events$',
+  '^history is valid$',
+  '^test a_fault_campaign_keeps_quorum_histories_valid \.\.\. ok$',
+]
+
+# The checker's own test for rule 1: a hand-built history with an
+# acknowledged append missing from the final read reports a lost write and
+# no other rule.
+[[step]]
+name = "lost-write"
+timeout = 300
+expect = [
+  '^test history::checker::tests::an_acknowledged_append_missing_from_the_final_read_is_lost \.\.\. ok$',
+  '^test result: ok\. 1 passed; 0 failed',
+]

@@ -1,0 +1,6 @@
+producer id 13987439549687206375
+sequence 0, order-1 + order-2: acknowledged, first offset 4
+sequence 0, order-1 + order-2: acknowledged, first offset 4
+sequence 0, order-8 + order-9: refused, SequenceReused
+  outcome unknown: false
+sequence 1, order-3 + order-4: acknowledged, first offset 6

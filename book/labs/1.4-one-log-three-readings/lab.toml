@@ -1,0 +1,45 @@
+title = "One log, three readings"
+chapter = "part1/one-log.md"
+brokers = 1
+
+# Three records, each acknowledged with its offset in the stream shard's log.
+[[step]]
+name = "publish"
+expect = ['^published 1 to orders at offset \d+\npublished 1 to orders at offset \d+\npublished 1 to orders at offset \d+$']
+
+# The subscriber's reading: every record from the start, in order.
+[[step]]
+name = "subscribe"
+expect = ['^0\t\d+\tharness-probe\n0\t\d+\tjob-1\n0\t\d+\tjob-2\n0\t\d+\tjob-3$']
+
+# The group's reading of the same log: each record handed out as a claim,
+# SHARD:OFFSET:ATTEMPTS, on its first attempt.
+[[step]]
+name = "poll"
+expect = ['^0:\d+:1\tharness-probe\n0:\d+:1\tjob-1\n0:\d+:1\tjob-2\n0:\d+:1\tjob-3$']
+
+# Handed out, not finished: the cursor (COMMITTED) is behind the tail.
+[[step]]
+name = "describe-claimed"
+expect = [
+  '^SHARD\s+COMMITTED\s+TAIL\s+LAG\s+IN_FLIGHT\s+OWED\s+DEAD_LETTERS$',
+  '^0\s+\d+\s+\d+\s+[1-9]\d*\s+4\s+0\s+0$',
+]
+
+[[step]]
+name = "ack"
+expect = ['^acked 0:\d+:1 0:\d+:1 0:\d+:1 0:\d+:1$']
+
+# Every claim finished with no gap: the cursor has reached the tail.
+[[step]]
+name = "describe-acked"
+expect = ['^0\s+(\d+)\s+\1\s+0\s+0\s+0\s+0$']
+
+[[step]]
+name = "put"
+expect = ['^set users/alice \(2 bytes\)\nset users/alice \(2 bytes\)$']
+
+# The table holds the newest put's value.
+[[step]]
+name = "get"
+expect = ['^v2$']

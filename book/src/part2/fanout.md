@@ -141,6 +141,66 @@ Those records go through the same ring append and the same fanout as a leader's.
 The offsets are the same, though a follower may group records into batches differently.
 A follower serves readers only while it hears from its leader, and [Subscribing across brokers](../part7/subscribing-across-brokers.md) covers which broker a subscription ends up on.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+
+`felixctl` cannot make a subscriber slow, so this lab uses a short program.
+It opens three subscriptions to `orders`, shard 0.
+Two read as fast as records arrive.
+The third asks the broker for a queue of one batch, and its connection is set to push back after a few kilobytes.
+It reads nothing until the burst is over.
+The program then publishes 300 records of 16 KiB, each acknowledged before the next, and reports what each subscriber got.
+
+Make a crate named `one-publish-many-subscribers` with these dependencies, and `src/main.rs` below:
+
+```toml
+[dependencies]
+felix-client = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+anyhow = "1"
+```
+
+```rust
+{{#include ../../labs/rust/src/bin/one-publish-many-subscribers.rs}}
+```
+
+Build it with `cargo build --release`, put its `target/release` directory on your `PATH`, and run it from the directory that holds `token.jwt` and `brokers.pem`:
+
+```sh
+{{#include ../../labs/2.4-one-publish-many-subscribers/steps.sh:burst}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.4-one-publish-many-subscribers/sample/burst.txt}}
+```
+
+Every publish was acknowledged, and none waited a second for the slow subscriber.
+Both fast subscribers got all 300 records.
+The slow one got the records that were queued or already on the wire, and then the broker ended its subscription.
+The offset in the last line is the first record it missed, so it can resume there.
+Your counts and offset will differ.
+This is the forward from earlier in the chapter, seen from outside: each batch went to every queue without waiting, and the full queue lost its batch alone.
+
+The broker counted the drop.
+Read its counter from the broker's metrics listener:
+
+```sh
+{{#include ../../labs/2.4-one-publish-many-subscribers/steps.sh:drops}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.4-one-publish-many-subscribers/sample/drops.txt}}
+```
+
+The number is the records dropped for all subscribers, here one batch of one record.
+It is small because a durable stream's drop ends the subscription at once, with the offset to resume from, instead of dropping batch after batch.
+The slow subscriber paid for its own slowness, and nobody else noticed.
+
 ## The code
 
 ### The envelope

@@ -1,0 +1,5 @@
+felix_publish_requests_total{result="error"} 17
+felix_publish_requests_total{result="ok"} 4
+felix_publish_requests_total{result="unroutable"} 17
+felix_tenant_delivered_messages_total{tenant="t1"} 4
+felix_tenant_published_messages_total{tenant="t1"} 4

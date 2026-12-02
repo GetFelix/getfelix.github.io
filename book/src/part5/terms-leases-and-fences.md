@@ -235,6 +235,125 @@ When the network heals, the first message from the new leader names the higher t
 The old leader gives up its lease before openraft even sees the message, becomes a follower, and the role watcher closes the fence.
 The new leader's append then cuts the old leader's uncommitted entries from its log.
 
+## Try it
+
+Start a three-broker cluster with three copies of `orders`, and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows, but start it with `felix-cluster up --nodes 3 --replication-factor 3`.
+You will stop one broker, so the steps below need `jq` and `lsof`.
+
+Ask the brokers who leads `orders`:
+
+```sh
+{{#include ../../labs/5.4-kill-a-leader/steps.sh:leader}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.4-kill-a-leader/sample/leader.txt}}
+```
+
+Your leader may be another broker.
+This table comes from the brokers, not from the control plane, and its `GENERATION` column is the shard's term.
+Ignore `STATE`, which reads `assigning` on a fresh cluster.
+Note the leader and the term.
+
+Publish two records, so the shard has a log to protect:
+
+```sh
+{{#include ../../labs/5.4-kill-a-leader/steps.sh:publish-before}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.4-kill-a-leader/sample/publish-before.txt}}
+```
+
+Now stop the leader.
+This script finds the leader's process by its client port and sends it `SIGSTOP`.
+The process stays in memory, with its sockets open, but it answers nothing, which is the first line of the election diagram above.
+It also writes `stopped.txt`, so that a later step can find the broker again.
+
+```sh
+{{#include ../../labs/5.4-kill-a-leader/steps.sh:stop}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.4-kill-a-leader/sample/stop.txt}}
+```
+
+Publish again.
+Nothing may take the write until the other two members have waited out the old leader and elected a new one, so expect a pause of several seconds.
+The first attempt may fail, because `felixctl` sent it to a broker that forwarded it to the stopped leader.
+That is the forward from earlier in the chapter, and the old leader never answered it.
+The loop retries until a publish succeeds.
+A retry after a failure like this can write a record twice, because the failed attempt has an unknown outcome.
+Here that does no harm.
+
+```sh
+{{#include ../../labs/5.4-kill-a-leader/steps.sh:publish-during}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.4-kill-a-leader/sample/publish-during.txt}}
+```
+
+Publishing carried on.
+Ask who leads now:
+
+```sh
+{{#include ../../labs/5.4-kill-a-leader/steps.sh:new-leader}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.4-kill-a-leader/sample/new-leader.txt}}
+```
+
+The leader is a different broker, and the term is higher.
+Your term may differ from the sample, as it depends on how many elections the cluster has had, but it rose.
+
+Now resume the old leader.
+It wakes believing it still leads its old term.
+
+```sh
+{{#include ../../labs/5.4-kill-a-leader/steps.sh:resume}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.4-kill-a-leader/sample/resume.txt}}
+```
+
+The last step reads that broker's own log, and removes `stopped.txt`:
+
+```sh
+{{#include ../../labs/5.4-kill-a-leader/steps.sh:rejoin}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.4-kill-a-leader/sample/rejoin.txt}}
+```
+
+The first message from the new leader named a higher term.
+The old leader gave its term up and became a follower, as in the last paragraphs of the section on a leader cut off from its majority.
+Your broker numbers and terms may differ.
+About six seconds after the broker returns, placement hands leadership back to the broker it prefers, so run `felixctl topology orders` again to see the old leader lead in a term higher than 3.
+That is a new term, not the old one returning.
+The hand-over is the mechanism of [Handing leadership over](leadership-membership-and-moves.md#handing-leadership-over).
+
+Each term had one leader, and the new term began only when a majority had voted for it.
+The stopped broker could not have got a write committed in that time, because no majority answered it, and it learned of term 3 from the first message that reached it.
+You saw the term rise and the leader change, which is what the fence and the term check rest on.
+
 ## The code
 
 ### Opening and closing

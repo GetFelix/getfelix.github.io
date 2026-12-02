@@ -1,0 +1,4 @@
+the start has nothing to say about the last run
+same storage id
+felix_broker_service::cluster::membership: registered with the control plane node_id=broker-0
+ok  <- /ready 200

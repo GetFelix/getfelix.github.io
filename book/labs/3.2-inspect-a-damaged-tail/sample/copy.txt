@@ -1,0 +1,4 @@
+STORE   SHARD                            SEGMENTS  RECORDS  BYTES  STARTUP
+stream  t1_ns_orders_0-131a01d6ae97fdce  1         9        670    clean
+cache   t1_ns_users_0-e7501750ceef435a   1         3        404    clean
+{"synced":670,"size":670}

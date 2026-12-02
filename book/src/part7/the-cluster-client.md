@@ -200,6 +200,71 @@ A `Connection` used alone, without the cluster client, has three gaps:
 Felix's tools use it to talk to one named broker.
 An application should use the cluster client even against a single broker, where discovery finds nothing to add.
 
+## Try it
+
+Start a cluster and point `felixctl` at it as [Running the labs](../introduction.md#running-the-labs) shows, with three brokers, four shards and three copies of each:
+
+```sh
+felix-cluster up --nodes 3 --shards 4 --replication-factor 3
+```
+
+First see what the cluster would tell a client.
+`topology` asks a broker for the leader of each shard of `orders` and for the brokers clients can connect to:
+
+```sh
+{{#include ../../labs/7.2-cluster-client-routes/steps.sh:owners}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.2-cluster-client-routes/sample/owners.txt}}
+```
+
+These are the answers to the `topology` and `shard_owners` requests in the chapter's first table.
+Your leaders and ports will differ.
+Note which broker leads which shard.
+
+Now run a cluster client.
+This short program gives it only two of the three brokers as seeds, publishes six keyed records, and prints the shard each went to and that shard's leader.
+It gets the shard from the report of each `publish_records` call, and the leaders from the `shard_owners` answer of its entry broker.
+
+Make a crate named `cluster-client-routes` with these dependencies, and `src/main.rs` below:
+
+```toml
+[dependencies]
+felix-client = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+anyhow = "1"
+```
+
+```rust
+{{#include ../../labs/rust/src/bin/cluster-client-routes.rs}}
+```
+
+Build it with `cargo build --release`, put its `target/release` directory on your `PATH`, and run it from the directory that holds `token.jwt` and `brokers.pem`:
+
+```sh
+{{#include ../../labs/7.2-cluster-client-routes/steps.sh:route}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.2-cluster-client-routes/sample/route.txt}}
+```
+
+The first line shows discovery.
+The client was given two seeds and holds three endpoints: the entry broker's `topology` answer named the third, and the seeds stay in the list.
+Each following line is a record whose shard the client worked out itself, with the same function the brokers use.
+The shard for a key is the same on every run, because the hash is fixed.
+The leaders are the ones in the `topology` table: compare them, shard by shard.
+By the chapter's flowchart, the client sends each record to that leader.
+The last line counts one connection for each broker the client reached, whatever role it plays, as in "One connection per broker".
+
+The program pairs each shard with the leader its entry broker named, and does not watch which connection a record took.
+It also cannot show a wrong guess: a redirect or a re-route needs a leader to move while the client runs, and this cluster's leaders stay where they are.
+
 ## The code
 
 ### The seeds stay

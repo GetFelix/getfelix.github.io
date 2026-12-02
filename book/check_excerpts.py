@@ -13,6 +13,11 @@ For every Markdown file under book/src/, and for book/chapter-template.md:
   must also be a complete piece of code: every brace, bracket and
   parenthesis it opens is closed, and it does not start inside a block. The fence must be followed by a "Listing: ..." caption line,
   which felix_book.py numbers.
+- An {{#include}} from book/labs/ (a lab's commands and samples, see
+  book/labs/README.md) needs no expect comment and no caption. A script is
+  included by anchor, steps.sh:NAME, and the anchor must exist in it; a
+  sample is included whole. Each lab.toml must name a chapter that includes
+  its steps.sh, and each of its steps must have an anchor in steps.sh.
 - Each felix path written in backticks (`crates/...`, `services/...`,
   `docs/...`, `docs-site/...`, `scripts/...`) must exist. `*` globs are
   allowed; a path containing "..." is a placeholder and is skipped.
@@ -77,6 +82,56 @@ def excerpt_shape(quoted):
     return None
 
 
+LABS = BOOK / "labs"
+LAB_ANCHOR = re.compile(r"^\s*#\s*ANCHOR(?:_END)?:\s*(\S+)\s*$", re.M)
+# Lab directory -> the chapters that include its steps.sh.
+lab_includes = {}
+
+
+def lab_include(where, resolved, spec):
+    """Problems with an include from book/labs/: a lab's steps by anchor, or a whole sample."""
+    lab = resolved.relative_to(LABS).parts[0]
+    if resolved.name == "steps.sh" or resolved.suffix == ".sh":
+        if not spec or spec.isdigit() or ":" in spec:
+            return ["%s: include of %s needs an anchor name (steps.sh:NAME)" % (where, resolved.name)]
+        names = LAB_ANCHOR.findall(resolved.read_text(encoding="utf-8"))
+        if names.count(spec) != 2:
+            return ["%s: %s has no anchor %r (# ANCHOR: %s ... # ANCHOR_END: %s)"
+                    % (where, resolved.relative_to(REPO).as_posix(), spec, spec, spec)]
+        if resolved.name == "steps.sh":
+            lab_includes.setdefault(lab, set()).add(where.split(":")[0])
+    elif spec:
+        return ["%s: include of %s takes the whole file, not %r" % (where, resolved.name, spec)]
+    return []
+
+
+def check_labs():
+    """Each lab.toml names a chapter that includes its steps, and each step has an anchor."""
+    found = []
+    for toml in sorted(LABS.glob("*/lab.toml")):
+        lab = toml.parent.name
+        name = toml.relative_to(REPO).as_posix()
+        text = toml.read_text(encoding="utf-8")
+        chapter = re.search(r'^chapter\s*=\s*"([^"]+)"', text, re.M)
+        if not chapter:
+            found.append("%s: names no chapter" % name)
+            continue
+        md = "book/src/" + chapter[1]
+        if not (REPO / md).is_file():
+            found.append("%s: names chapter %s, which does not exist" % (name, chapter[1]))
+        elif md not in lab_includes.get(lab, set()):
+            found.append("%s: names chapter %s, which includes none of its steps.sh" % (name, chapter[1]))
+        steps = toml.parent / "steps.sh"
+        anchors = LAB_ANCHOR.findall(steps.read_text(encoding="utf-8")) if steps.is_file() else []
+        for step in re.findall(r'^name\s*=\s*"([^"]+)"', text, re.M):
+            if anchors.count(step) != 2:
+                found.append("%s: step %r has no anchor in %s/steps.sh" % (name, step, lab))
+    for lab, chapters in sorted(lab_includes.items()):
+        if not (LABS / lab / "lab.toml").is_file():
+            found.append("%s: includes book/labs/%s, which has no lab.toml" % (sorted(chapters)[0], lab))
+    return found
+
+
 problems = []
 files = sorted((BOOK / "src").rglob("*.md")) + [BOOK / "chapter-template.md"]
 for md in files:
@@ -98,6 +153,8 @@ for md in files:
             except ValueError:
                 if not resolved.exists():
                     problems.append("%s: includes %s, which does not exist" % (where, path))
+                elif LABS in resolved.parents:
+                    problems.extend(lab_include(where, resolved, spec))
                 continue
             m = re.fullmatch(r"(\d+):(\d+)", spec)
             if not m:
@@ -178,6 +235,7 @@ for md in files:
             elif path and "..." not in path and not felix_path_exists(path.lstrip("/")):
                 problems.append("%s: link to %s, which does not exist in felix at %s" % (where, path, REF))
 
+problems += check_labs()
 for p in problems:
     print(p)
 if problems:

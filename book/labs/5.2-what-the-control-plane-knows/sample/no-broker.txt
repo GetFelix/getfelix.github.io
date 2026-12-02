@@ -1,0 +1,6 @@
+NODE      CLIENT ADDR      REGION  LIFECYCLE  ELIGIBLE  HEARTBEAT AGE MS
+broker-0  127.0.0.1:62873  local   live       true      41
+broker-1  127.0.0.1:54842  local   live       true      110
+broker-2  127.0.0.1:65084  local   live       true      169
+felixctl: connect to 127.0.0.1:1: no broker answered (127.0.0.1:1: connect to 127.0.0.1:1: establish QUIC connection: timed out)
+exit status 3

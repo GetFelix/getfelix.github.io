@@ -1,0 +1,3 @@
+both writers read as_of 4, and expect offset 5
+paid: written at offset 5
+cancelled: refused, the shard's next offset is 7

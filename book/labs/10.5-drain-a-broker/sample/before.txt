@@ -1,0 +1,9 @@
+NODE      CLIENT ADDR      REGION  LIFECYCLE  ELIGIBLE  HEARTBEAT AGE MS
+broker-0  127.0.0.1:59942  local   live       true      43
+broker-1  127.0.0.1:55796  local   live       true      46
+broker-2  127.0.0.1:53489  local   live       true      38
+TENANT  NAMESPACE  NAME    KIND    SHARD  LEADER    REPLICAS  GENERATION  STATE
+t1      ns         users   cache   0      broker-0            3           assigning
+t1      ns         orders  stream  0      broker-2  broker-1  0           assigning
+t1      ns         orders  stream  1      broker-0  broker-1  1           assigning
+t1      ns         orders  stream  2      broker-1  broker-0  2           assigning

@@ -167,8 +167,15 @@ This gives a writer optimistic concurrency without a lock:
 
 1. Read the state, and note `as_of`.
 2. Compute the next event and the new state.
-3. Commit at `as_of + 1`.
-4. If refused, someone else wrote first. Read again and start over.
+3. Commit at the shard's next offset.
+4. If refused, someone else wrote first. Read the state again, compute again, and commit at the next offset the refusal named.
+
+The next offset is not `as_of + 1`, except when nothing but commits has been written since `as_of`.
+`as_of` is the offset of the last commit, and it does not count a plain publish, a blank entry or a refused commit.
+A refused commit is itself written, as a blank that takes the next offset and leaves `as_of` where it was.
+A writer that retries at `as_of + 1` after a refusal is refused again, takes another offset, and never catches up.
+The offset in the refusal is the log's own next offset, so a retry at it lands unless another writer got there first.
+A writer with no refusal yet can only guess, and the first refusal corrects the guess.
 
 The condition covers the whole shard, not one key.
 It counts every entry: other writers' publishes, and a new leader's blank entry.
@@ -233,6 +240,156 @@ A commit entry is a kind of entry that a broker built before it refuses.
 A cluster therefore takes commits only once its fleet has finalized two fleet features, `atomic_commit` and `raft_atomic_commit`.
 A new cluster starts with both, and a lone broker needs neither.
 Until then a commit is refused with `invalid_request`, and nothing is proposed.
+
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it as [Running the labs](../introduction.md#running-the-labs) shows.
+
+`felixctl` has no command that commits or reads state, so this lab uses a short program built on the client.
+Its `place` verb makes one commit on `orders`, with the entity key `order-42`: the event `order-42 placed`, a put of the order's status, and a delete of `cart-42`.
+The cart was never written, so the delete changes nothing here.
+`read` is a `state_get`, and `race` makes two `commit_if` calls from one read.
+
+Make a crate named `commit-an-event-with-state` with these dependencies, and `src/main.rs` below:
+
+```toml
+[dependencies]
+felix-client = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+anyhow = "1"
+```
+
+```rust
+{{#include ../../labs/rust/src/bin/commit-an-event-with-state.rs}}
+```
+
+Build it with `cargo build --release`, and put its `target/release` directory on your `PATH`.
+Run the commands from the directory that holds `token.jwt` and `brokers.pem`.
+
+Place the order:
+
+```sh
+{{#include ../../labs/6.6-commit-an-event-with-state/steps.sh:place}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.6-commit-an-event-with-state/sample/place.txt}}
+```
+
+That one offset is the whole commit: one record in the shard's log.
+Your offsets may differ.
+
+Read the order's state:
+
+```sh
+{{#include ../../labs/6.6-commit-an-event-with-state/steps.sh:read}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.6-commit-an-event-with-state/sample/read.txt}}
+```
+
+The `version` is the commit's offset, because that commit wrote the value.
+`as_of` is the same, because it is the last commit the answer reflects.
+
+Now read the stream:
+
+```sh
+{{#include ../../labs/6.6-commit-an-event-with-state/steps.sh:subscribe}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.6-commit-an-event-with-state/sample/subscribe.txt}}
+```
+
+After the record `felix-cluster` published itself comes the event, at the offset the state calls its version.
+The subscriber gets the event alone, not the stored record with its state changes.
+
+Next, two writers act on the same read.
+Both expect their commit to land at `as_of + 1`.
+One tries to mark the order paid, then the other tries to cancel it:
+
+```sh
+{{#include ../../labs/6.6-commit-an-event-with-state/steps.sh:race}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.6-commit-an-event-with-state/sample/race.txt}}
+```
+
+The first lands at the expected offset.
+The second now names a stale offset, so it is refused.
+The next offset in the refusal is two past the first writer's, because the refused commit was stored as a blank entry.
+
+Check what the refused commit left in the state:
+
+```sh
+{{#include ../../labs/6.6-commit-an-event-with-state/steps.sh:read-after}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.6-commit-an-event-with-state/sample/read-after.txt}}
+```
+
+The order is `paid`, and `as_of` has not moved past the first writer's commit.
+A blank entry is not a commit, so `as_of` does not count it.
+The next commit has to expect the offset after the blank, which `as_of + 1` is not.
+
+Publish a plain record, so there is something after the blank:
+
+```sh
+{{#include ../../labs/6.6-commit-an-event-with-state/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.6-commit-an-event-with-state/sample/publish.txt}}
+```
+
+Then read the stream again:
+
+```sh
+{{#include ../../labs/6.6-commit-an-event-with-state/steps.sh:subscribe-after}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.6-commit-an-event-with-state/sample/subscribe-after.txt}}
+```
+
+There is no `cancelled` event.
+The offset between `order-42 paid` and `order-43 placed` is the blank entry: it holds no record, so the subscriber receives nothing for it.
+
+Now retry as the chapter's advice first says, at `as_of + 1`, and then at the offset the refusal names:
+
+```sh
+{{#include ../../labs/6.6-commit-an-event-with-state/steps.sh:retry}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.6-commit-an-event-with-state/sample/retry.txt}}
+```
+
+The first attempt is refused, and its refusal takes a second blank.
+The offset the refusal names is the one that lands.
+
+Each successful commit gave you an event and a state value at one offset, because they are one record, released into the replay ring and the state table together.
+The refused commit gave you neither, because the leader's log decided its condition at the entry's final index and stored a blank in its place.
+The lab cannot show a failover, so it does not show a new leader's blank entry, which the condition counts in the same way.
 
 ## The code
 

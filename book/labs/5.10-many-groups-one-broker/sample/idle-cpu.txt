@@ -1,0 +1,3 @@
+broker-0 1.4% of one core
+broker-1 2.2% of one core
+broker-2 1.8% of one core

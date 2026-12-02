@@ -1,0 +1,18 @@
+[
+  {
+    "typ": "JWT",
+    "alg": "EdDSA",
+    "kid": "788a44b92e9641f6e160b54ac8e22181"
+  },
+  {
+    "iss": "felix-auth",
+    "aud": "felix-broker",
+    "sub": "2d00c45c28c329d3007ccfba6f2917fc253e151b4fb0fbf4893afcf2f2efd3e5",
+    "tid": "t1",
+    "exp": 1796246488,
+    "iat": 1796245588,
+    "perms": [
+      "stream.publish:stream:t1/ns/orders"
+    ]
+  }
+]

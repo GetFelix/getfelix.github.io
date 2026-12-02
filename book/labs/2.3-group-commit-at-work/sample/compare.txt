@@ -1,0 +1,2 @@
+one publisher:   358 appends, 358 flushes,  1.0 appends per flush
+32 publishers:  6035 appends, 425 flushes, 14.2 appends per flush

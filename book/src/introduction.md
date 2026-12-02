@@ -40,6 +40,7 @@ It then answers the question in the same order:
 
 - **The short answer**, in a few sentences.
 - **How it works**: the mechanism, with a diagram where its shape matters.
+- **Try it**, in some chapters: a lab, in which you run a local cluster and watch the mechanism happen.
 - **The code**: short excerpts from the source, each followed by what to notice.
 - **What goes wrong if you get this wrong**: the failure the design prevents.
 - **Proving it**: the test that guards the behaviour, and a change you can make to watch that test fail. Where the change would show on a running cluster, a short paragraph, **What an operator would see**, says how.
@@ -93,7 +94,71 @@ cargo test -p felix-broker --lib
 ```
 
 You need the Rust toolchain that Felix's `rust-toolchain.toml` names.
-The exercises run one crate's tests, or one of Felix's own check scripts, so they need no cluster and no network.
+
+The book has two kinds of exercise.
+A **Try breaking it** exercise, under "Proving it", asks you to change Felix on purpose and run one crate's tests, or one of Felix's own check scripts.
+It needs no cluster and no network.
+A **lab**, under "Try it", runs a small cluster on your machine and uses it with `felixctl`, Felix's command line.
+Where a chapter is about the client, a lab may also run a short Rust program, which the chapter shows in full.
+You build it in a new crate of your own, with Felix as a git dependency at the same release.
+Every lab is checked against a real cluster at the release this edition describes, so its commands and outputs are the ones Felix prints.
+
+### Running the labs
+
+A lab needs Felix's broker, its local cluster tool `felix-cluster`, and `felixctl`, built from the same checkout.
+It also needs `jq`, which reads the file the cluster tool writes, and a few labs use `curl`, `openssl` and `xxd`, which they say.
+Build them once, from the root of the checkout.
+The first build compiles all of Felix's dependencies and takes several minutes:
+
+```sh
+{{#include ../labs/setup.sh:build}}
+```
+
+Put the binaries on your `PATH`, in each terminal you use.
+Cargo reports where it builds, so this works whatever your target directory is.
+Run it from inside the checkout, because `cargo metadata` looks for Felix's manifest in the current directory:
+
+```sh
+{{#include ../labs/setup.sh:path}}
+```
+
+In one terminal, start a cluster and leave it running.
+Both lines belong to that terminal, because the brokers read the two settings from its environment:
+
+```sh
+{{#include ../labs/setup.sh:up}}
+```
+
+`felix-cluster up` starts a control plane and the brokers on free local ports.
+It creates a tenant `t1` with a namespace `ns`, and in it a durable stream, `orders`, and a cache, `users`.
+The labs use these: `felix-cluster` places shards only while it starts, so a stream created later has no broker to serve it.
+It keeps the brokers' data in a temporary directory, which it deletes when it stops.
+The first line makes each log segment 1 MiB and stops Felix reserving a segment's disk space up front.
+A default segment is 256 MiB, and a lab writes a few kilobytes.
+A lab that needs more brokers, shards or copies says so, and gives the flags to add, such as `--nodes 3`.
+When the cluster is up, `felix-cluster` prints the control plane's address, each broker's addresses, and the path of a session file that holds a token for the cluster.
+
+In a second terminal, point `felixctl` at the cluster.
+Set `PATH` there as well.
+Run these lines in a directory of your choice, which need not be the checkout: they write two files there, and a lab's commands run from the same directory.
+These commands come from Felix's own [felixctl guide](https://docs.getfelix.dev/getting-started/felixctl/):
+
+```sh
+{{#include ../labs/setup.sh:context}}
+```
+
+They save a `felixctl` context named `lab` and make it the current one, so the lab's commands need no connection flags.
+The tokens last an hour; if a command stops authenticating, run these lines again.
+
+When you are done, press Ctrl-C in the first terminal.
+`felix-cluster` stops the brokers and deletes their data.
+Then, in the directory where you ran them, remove the context and the two files:
+
+```sh
+{{#include ../labs/setup.sh:clean}}
+```
+
+Each lab starts from a fresh cluster, so stop the cluster between labs and start it again.
 
 ## This edition
 

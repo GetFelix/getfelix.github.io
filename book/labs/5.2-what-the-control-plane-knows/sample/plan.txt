@@ -1,0 +1,8 @@
+TENANT  NAMESPACE  NAME  KIND  SHARD  LEADER  REPLICAS  GENERATION  STATE
+SHARD          ACTION  DETAIL
+t1/ns/audit/0  place   leader broker-0
+t1/ns/audit/1  place   leader broker-2
+t1/ns/audit/2  place   leader broker-1
+{"shard":0,"preferred":"broker-0","others":["broker-2","broker-1"]}
+{"shard":1,"preferred":"broker-2","others":["broker-1","broker-0"]}
+{"shard":2,"preferred":"broker-1","others":["broker-0","broker-2"]}

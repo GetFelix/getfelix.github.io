@@ -1,0 +1,6 @@
+ INFO shard move advanced kind=stream name=orders shard=1 step="raft_replace" detail=RaftReplace { from: "broker-0", to: "broker-2" } leader=broker-2 successor=None generation=3
+ INFO shard move advanced kind=stream name=orders shard=0 step="raft_leader_landed" detail=RaftLeaderLanded { to: "broker-1" } leader=broker-1 successor=None generation=2
+ INFO shard move advanced kind=stream name=orders shard=0 step="raft_leader" detail=RaftLeader { from: "broker-1", to: "broker-2" } leader=broker-2 successor=None generation=3
+ INFO shard move advanced kind=stream name=orders shard=1 step="raft_replace" detail=RaftReplace { from: "broker-1", to: "broker-0" } leader=broker-2 successor=None generation=4
+ INFO shard move advanced kind=stream name=orders shard=2 step="raft_replace" detail=RaftReplace { from: "broker-1", to: "broker-2" } leader=broker-0 successor=None generation=3
+ INFO shard move advanced kind=stream name=orders shard=0 step="raft_replace" detail=RaftReplace { from: "broker-1", to: "broker-0" } leader=broker-2 successor=None generation=4

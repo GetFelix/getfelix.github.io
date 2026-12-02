@@ -267,6 +267,167 @@ An unknown member can hold a new command back, and can never let one through.
 Storing a Raft target is one such command.
 A control plane in the middle of its own rolling upgrade keeps running at the old level, and the newer behaviour starts when the last member is upgraded.
 
+## Try it
+
+Start a three-broker cluster with `felix-cluster up --nodes 3 --shards 3 --replication-factor 3` and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+
+First ask the control plane for its list of brokers:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:brokers}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/brokers.txt}}
+```
+
+Each row is a registration, kept alive by heartbeats.
+`HEARTBEAT AGE MS` is how long ago the last one arrived.
+
+Next, compare the fleet features every broker supports with the ones that are enabled:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:features}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/features.txt}}
+```
+
+No one ran a finalize: the cluster is new, so the control plane did it.
+`publisher_principal` and `record_generations` are the two it leaves to an operator.
+The other three are reports from a broker about what its build does, which the control plane consults before it finalizes some other feature.
+
+Now look at where `orders` lives:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:assignments}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/assignments.txt}}
+```
+
+This is the assignment: `LEADER` is the preferred leader, and `REPLICAS` names the other members of the set.
+Each broker is preferred for one shard.
+`assigning` is normal here, because nothing at this release reports a shard as active.
+
+Print shard 0's Raft target beside the voters its group's leader reported:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:target}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/target.txt}}
+```
+
+The target names a copy id for each broker in the set, and a version, shown as `counter`.
+The voters are the same copies, so the group has done what the control plane asked.
+
+Ask the same question through a broker:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:owners}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/owners.txt}}
+```
+
+`topology` combines two sources.
+`LEADER`, `ADDR`, `GENERATION` and the broker list come from a broker, which knows the group's own leader and term.
+`REPLICAS` and `STATE` come from the control plane.
+Here the leaders match the preferences.
+The two `GENERATION` columns count different things and need not agree, and in this sample they differ for shard 0.
+
+Create a second stream:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:create}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/create.txt}}
+```
+
+The catalog holds `audit` as soon as the command returns.
+Now look for its assignments, and ask what placement would do:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:plan}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/plan.txt}}
+```
+
+`shard ls` prints only its header: the stream exists and lives nowhere.
+The plan shows what a pass would write: a set of three for each shard, with the preferred leaders spread over the brokers.
+It writes nothing.
+A deployed control plane runs the pass every 5 seconds.
+The one inside `felix-cluster` places shards only while the cluster starts, so `audit` stays unplaced, and a publish to it fails:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:unplaced}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/unplaced.txt}}
+```
+
+Last, find out who answers what.
+Point `felixctl` at a control-plane address where nothing listens:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:no-controlplane}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/no-controlplane.txt}}
+```
+
+The publish succeeds, because it goes only to brokers.
+`node ls` needs the control plane, and so does `topology` once a control-plane URL is set.
+
+Then do the reverse, with a broker address where nothing listens:
+
+```sh
+{{#include ../../labs/5.2-what-the-control-plane-knows/steps.sh:no-broker}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.2-what-the-control-plane-knows/sample/no-broker.txt}}
+```
+
+The control plane still lists the brokers, and the publish has nowhere to go.
+`features`, `stream`, `shard` and `placement` commands are the control plane's too.
+These flags only misdirect `felixctl`.
+The control plane stays up and the brokers still reach it, so this is not an outage.
+
+You saw the split from [The short answer](#the-short-answer): the control plane holds the catalog, the preference and the target, while the brokers' groups hold the leadership and take the records.
+`audit` shows the first half alone: something that should exist, with no placement written and so no group to serve it.
+
 ## The code
 
 ### What the control plane asks of a group

@@ -1,0 +1,40 @@
+title = "Kill a shard's leader"
+chapter = "part5/terms-leases-and-fences.md"
+brokers = 3
+cluster_args = ["--replication-factor", "3"]
+
+# The brokers' own account of the shard: its leader, and the term in the
+# GENERATION column. A fresh cluster may already have held an election or two.
+[[step]]
+name = "leader"
+expect = [
+  '^0\s+broker-\d\s+127\.0\.0\.1:\d+\s+\S+\s+\d+\s+\S+$',
+]
+
+[[step]]
+name = "publish-before"
+expect = ['^published 1 to orders at offset \d+\npublished 1 to orders at offset \d+$']
+
+[[step]]
+name = "stop"
+expect = ['^stopped broker-\d, process \d+$']
+
+# The leader does not answer; the publish waits for an election and succeeds.
+[[step]]
+name = "publish-during"
+timeout = 60
+expect = ['^published 1 to orders at offset \d+\npublished 1 to orders at offset \d+$']
+
+[[step]]
+name = "new-leader"
+expect = ['^0\s+broker-\d\s+127\.0\.0\.1:\d+\s+\S+\s+\d+\s+\S+$']
+
+[[step]]
+name = "resume"
+expect = ['^resumed broker-\d, process \d+$']
+
+# The stopped broker's own log: it led one term, and its first message from
+# the new leader named a higher one.
+[[step]]
+name = "rejoin"
+expect = ['^(broker-\d) led term (\d+) and now follows (?!\1)broker-\d in term (?!\2$)\d+$']

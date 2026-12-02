@@ -1,0 +1,100 @@
+title = "Dead letters and redrive"
+chapter = "part6/dead-letters.md"
+brokers = 1
+# A bound of two attempts, so a record is given up on quickly.
+env = { FELIX_GROUP_MAX_ATTEMPTS = "2" }
+
+# The lab's own cluster. It is stopped when its timeout ends.
+[[step]]
+name = "cluster"
+background = true
+timeout = 60
+ready = '^holding the fixture'
+expect = [
+  '^fixture\s+fixture\.json$',
+  '^holding the fixture',
+]
+
+# Two tokens: the client's for the worker, the group operator's for redrive.
+[[step]]
+name = "context"
+expect = [
+  '^saved context fixture in ',
+]
+
+# The first poll creates the group and hands out the harness's probe record.
+[[step]]
+name = "create"
+expect = [
+  '^0:\d+:1\tharness-probe\nacked 0:\d+:1$',
+]
+
+[[step]]
+name = "publish"
+expect = [
+  '\Apublished 1 to conformance-quorum at offset \d+\npublished 1 to conformance-quorum at offset \d+$',
+]
+
+# First attempt, handed back.
+[[step]]
+name = "nack"
+expect = [
+  '^0:(\d+):1\tpoison\nnacked 0:\1:1$',
+]
+
+# Second attempt, left to lapse. The record is owed, not yet dead.
+[[step]]
+name = "lapse"
+expect = [
+  '^0:\d+:2\tpoison$',
+  'SHARD\s+COMMITTED\s+TAIL\s+LAG\s+IN_FLIGHT\s+OWED\s+DEAD_LETTERS\n0\s+\d+\s+\d+\s+\d+\s+0\s+1\s+0$',
+]
+
+# The next poll sets poison aside, hands out job-2, and moves the cursor over poison.
+[[step]]
+name = "bound"
+expect = [
+  '\A0:(\d+):1\tjob-2$',
+  'SHARD\s+OFFSET\s+CLAIM\n0\s+(\d+)\s+0:\1\n',
+  'SHARD\s+COMMITTED\s+TAIL\s+LAG\s+IN_FLIGHT\s+OWED\s+DEAD_LETTERS\n0\s+\d+\s+\d+\s+[1-9]\d*\s+1\s+0\s+1$',
+]
+
+# A worker gives up on job-2: a second dead letter, without using up its attempts.
+[[step]]
+name = "give-up"
+expect = [
+  '^dead-lettered 0:(\d+):1$',
+  'SHARD\s+OFFSET\s+CLAIM\n0\s+\d+\s+0:\d+\n0\s+\d+\s+0:\d+$',
+]
+
+# The worker's token may not redrive: that needs group.manage.
+[[step]]
+name = "refused"
+expect = [
+  '^felixctl: claim 0:\d+: group dead letter refused: forbidden\nexit status 4$',
+]
+
+# Poison leaves the list and is owed. The cursor stays at the tail.
+[[step]]
+name = "redrive"
+expect = [
+  '^redriven 0:\d+$',
+  'SHARD\s+OFFSET\s+CLAIM\n0\s+\d+\s+0:\d+\nSHARD',
+  'SHARD\s+COMMITTED\s+TAIL\s+LAG\s+IN_FLIGHT\s+OWED\s+DEAD_LETTERS\n0\s+(\d+)\s+\1\s+0\s+0\s+1\s+1$',
+]
+
+# Handed out again, with its attempt count reset.
+[[step]]
+name = "again"
+expect = [
+  '^0:(\d+):1\tpoison\nacked 0:\1:1$',
+  'SHARD\s+COMMITTED\s+TAIL\s+LAG\s+IN_FLIGHT\s+OWED\s+DEAD_LETTERS\n0\s+(\d+)\s+\1\s+0\s+0\s+0\s+1$',
+]
+
+# job-2 leaves the list. Both records are still in the log.
+[[step]]
+name = "discard"
+expect = [
+  '^discarded 0:\d+$',
+  'SHARD\s+OFFSET\s+CLAIM\n0\t\d+\tharness-probe\n0\t\d+\tpoison\n0\t\d+\tjob-2$',
+]

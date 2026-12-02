@@ -1,0 +1,53 @@
+title = "Retention hides old records"
+chapter = "part3/retention-and-trimming.md"
+brokers = 1
+# A retention pass every 2 seconds instead of every 60. Segments are the 1 MiB
+# every lab uses.
+env = { FELIX_DURABLE_RETENTION_INTERVAL_SECONDS = "2" }
+
+# A record to come back for.
+[[step]]
+name = "publish-first"
+expect = ['^published 1 to orders at offset \d+$']
+
+# 3 MiB in 64 KiB records, enough to roll the 1 MiB segment three times.
+[[step]]
+name = "fill"
+timeout = 60
+expect = ['^published 48 to orders, offsets \d+\.\.=\d+$']
+
+# Nothing is bounded yet: four segments, the first one at offset 0.
+[[step]]
+name = "segments-before"
+expect = [
+  '^ *\d+ 0{20}\.log\n *\d+ 0{19}1\.log\n *\d+ 0{19}2\.log\n *\d+ 0{19}3\.log\n *\d+ total$',
+]
+
+[[step]]
+name = "read-before"
+expect = ['\A0\t\d+\tharness-probe\n0\t\d+\torder-1$']
+
+[[step]]
+name = "set-retention"
+expect = [
+  '^updated stream t1/ns/orders$',
+  '^retention: .* -> \{"max_age_seconds":null,"max_size_bytes":1048576\}$',
+]
+
+# Both starts are below the floor: refused with the same oldest offset.
+[[step]]
+name = "refused"
+expect = [
+  '\Afelixctl: offset 0 is no longer retained; oldest available is (\d+)\nexit status 4\nfelixctl: offset \d+ is no longer retained; oldest available is \1\nexit status 4$',
+]
+
+[[step]]
+name = "earliest"
+expect = ['\A0\t\d+\tx+$']
+
+# Only the active segment is left, beside the stream snapshot.
+[[step]]
+name = "segments-after"
+expect = [
+  '\A *\d+ 0{19}3\.log\n *\d+ raft-snapshot\n *\d+ total$',
+]

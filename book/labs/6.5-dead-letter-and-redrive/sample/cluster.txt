@@ -1,0 +1,5 @@
+fixture   fixture.json
+broker    127.0.0.1:57381
+ca        fixture-ca.pem
+...
+holding the fixture. press Ctrl-C to tear it down.

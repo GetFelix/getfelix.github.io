@@ -1,0 +1,2 @@
+SHARD  LEADER    ADDR             REPLICAS           GENERATION  STATE
+0      broker-1  127.0.0.1:49709  broker-1,broker-0  3           assigning

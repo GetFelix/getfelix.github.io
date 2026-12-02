@@ -220,6 +220,145 @@ It retries until one serves the shard, for up to 30 seconds unless its policy sa
 The new subscription starts after the last record delivered, and the log supplies what was committed in the meantime.
 A single-shard subscription counts its moves and reconnects, and a sharded one reports each as an item.
 
+## Try it
+
+Start a cluster and point `felixctl` at it as [Running the labs](../introduction.md#running-the-labs) shows, with three brokers, four shards and three copies of each:
+
+```sh
+felix-cluster up --nodes 3 --shards 4 --replication-factor 3
+```
+
+See where the shards of `orders` are:
+
+```sh
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/steps.sh:owners}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/sample/owners.txt}}
+```
+
+Four shards are four logs, and their leaders are spread over the brokers.
+Your leaders and ports will differ.
+Ignore `STATE`, which reads `assigning` on a fresh cluster.
+
+Publish three numbered readings for each of six devices, using the device as the routing key:
+
+```sh
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/sample/publish.txt}}
+```
+
+The sample shows the first four of 18 lines.
+Offsets repeat across lines because each shard counts its own.
+
+Now read the stream with the program below.
+It connects to one broker, calls `subscribe_sharded` from the earliest offset, and prints each record with its shard.
+After the number of records you ask for, or three quiet seconds, it writes `positions()` to a file, one shard and offset per line, and exits.
+If that file already exists, it calls `resubscribe_sharded` with it instead.
+Every broker here holds a copy of every shard, so by the flowchart above the one broker can serve a shard it follows from its own log, with no redirect.
+
+Make a crate named `sharded-subscription-checkpoint` with these dependencies, and `src/main.rs` below:
+
+```toml
+[dependencies]
+felix-client = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+anyhow = "1"
+```
+
+```rust
+{{#include ../../labs/rust/src/bin/sharded-subscription-checkpoint.rs}}
+```
+
+Build it with `cargo build --release`, put its `target/release` directory on your `PATH`, and run it from the directory that holds `token.jwt` and `brokers.pem`.
+Stop after 12 records:
+
+```sh
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/steps.sh:first-read}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/sample/first-read.txt}}
+```
+
+Within each shard the offsets rise, and each device's numbers come in the order you published them.
+They may skip offsets.
+Which shards you hear from first differs from run to run, because each shard has its own task feeding the one channel.
+In this run, 12 records came from only two shards.
+
+Look at the checkpoint:
+
+```sh
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/steps.sh:checkpoint}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/sample/checkpoint.txt}}
+```
+
+Each line is a shard and the last offset handed to the program.
+A shard that delivered nothing has no line.
+
+With the subscriber stopped, publish readings 4 and 5.
+That prints 12 more lines, and the sample shows four:
+
+```sh
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/steps.sh:publish-away}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/sample/publish-away.txt}}
+```
+
+Run the program again, with a limit high enough to read everything:
+
+```sh
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/steps.sh:resume}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/sample/resume.txt}}
+```
+
+Each saved shard starts after its own saved offset.
+Each unsaved shard starts at earliest, because the program passed that as `start`.
+Without it, such a shard would start at the live tail and miss what was already in its log.
+The `harness-probe` record is one that `felix-cluster` published while starting.
+
+Last, join the two runs and list each device's readings in the order they arrived:
+
+```sh
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/steps.sh:check}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.5-sharded-subscription-checkpoint/sample/check.txt}}
+```
+
+Every device reads 1 to 5, in order, with nothing missing and nothing twice, across a stop and a resume.
+That is the checkpoint from [The checkpoint is one offset per shard](#the-checkpoint-is-one-offset-per-shard): order and position belong to a shard, so a map with one offset per shard is enough to resume the whole stream.
+
+Every leader stayed where it was while the program read.
+So this lab does not show a redirect, a `ShardLost` item or a leader change, only the checkpoint that makes surviving one possible.
+
 ## The code
 
 ### A follower serves readers

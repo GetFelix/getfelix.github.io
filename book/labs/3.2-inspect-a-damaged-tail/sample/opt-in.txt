@@ -1,0 +1,4 @@
+STORE   SHARD                            SEGMENTS  RECORDS  BYTES  STARTUP
+stream  t1_ns_orders_0-131a01d6ae97fdce  1         0        670    refuse: segment 0 at byte 498: record checksum mismatch (expected 0x64c451d9, found 0x0900ca05)
+cache   t1_ns_users_0-e7501750ceef435a   1         3        404    clean
+exit status 7

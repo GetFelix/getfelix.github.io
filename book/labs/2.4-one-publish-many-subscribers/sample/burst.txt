@@ -1,0 +1,5 @@
+slow subscriber: broker queue of 1 batch
+publisher: 300 acknowledged, slowest under 1 s: true
+fast subscriber 1: received 300 of 300
+fast subscriber 2: received 300 of 300
+slow subscriber: received 72 of 300, then ended: records from offset 76 were dropped

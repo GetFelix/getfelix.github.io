@@ -1,0 +1,6 @@
+broker-2: live
+NODE      CLIENT ADDR      REGION  LIFECYCLE  ELIGIBLE  HEARTBEAT AGE MS
+broker-0  127.0.0.1:59942  local   live       true      14
+broker-1  127.0.0.1:55796  local   live       true      61
+broker-2  127.0.0.1:53489  local   live       true      60
+nothing to do

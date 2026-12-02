@@ -1,0 +1,2 @@
+felixctl: POST /v1/nodes/broker-2/drain: 403 Forbidden: missing node.manage on node:broker-2 or cluster:*
+exit code 4

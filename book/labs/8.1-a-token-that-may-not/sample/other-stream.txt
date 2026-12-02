@@ -1,0 +1,2 @@
+felixctl: publish to shard 0's owner broker-0 failed; forgetting it and forwarding the next one: publish failed: forbidden
+exit status 4

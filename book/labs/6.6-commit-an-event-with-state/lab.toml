@@ -1,0 +1,49 @@
+title = "Commit an event with its state"
+chapter = "part6/atomic-commits-and-keyed-state.md"
+brokers = 1
+rust = "commit-an-event-with-state"
+
+[[step]]
+name = "place"
+expect = ['^committed "order-42 placed" at offset \d+$']
+
+# The state's version and as_of are both the one commit's offset.
+[[step]]
+name = "read"
+expect = ['^order-42 = placed, version (\d+), as_of \1$']
+
+[[step]]
+name = "subscribe"
+expect = ['^0\t\d+\tharness-probe\n0\t\d+\torder-42 placed$']
+
+# Two conditional commits from one read: the first lands where expected, the
+# second misses and is refused.
+[[step]]
+name = "race"
+expect = [
+  "^both writers read as_of \\d+, and expect offset (\\d+)\\npaid: written at offset \\1\\ncancelled: refused, the shard's next offset is \\d+$",
+]
+
+[[step]]
+name = "read-after"
+expect = ['^order-42 = paid, version (\d+), as_of \1$']
+
+[[step]]
+name = "publish"
+expect = ['^published 1 to orders at offset \d+$']
+
+# The refused commit's event is nowhere in the log.
+[[step]]
+name = "subscribe-after"
+expect = [
+  '^0\t\d+\torder-42 placed\n0\t\d+\torder-42 paid\n0\t\d+\torder-43 placed$',
+  '\A(?![\s\S]*cancelled)',
+]
+
+# As_of + 1 is the blank the refused commit left, so a retry there is refused
+# again. The offset in that refusal is the one that lands.
+[[step]]
+name = "retry"
+expect = [
+  "^expecting offset (\\d+): refused, the shard's next offset is (\\d+)\\nexpecting offset \\2: written at offset \\2$",
+]

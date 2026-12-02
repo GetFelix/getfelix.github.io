@@ -1,0 +1,82 @@
+title = "Move a shard, then drain a broker"
+chapter = "part5/leadership-membership-and-moves.md"
+# The runner's own cluster is not used: the lab's program starts three
+# brokers with the placement loop running, which `felix-cluster up` does not.
+brokers = 1
+rust = "move-a-shard"
+
+# The program stays up until the last step. Its output is the placement loop's
+# log of every step it wrote, so it is checked when the lab ends.
+[[step]]
+name = "host"
+background = true
+ready = '^holding the cluster'
+timeout = 180
+expect = [
+  'shard move advanced .*name=orders shard=0 step="raft_leader_landed"',
+  'shard move advanced .*name=orders shard=\d step="raft_replace" detail=RaftReplace \{ from: "broker-\d", to: "broker-\d" \}',
+]
+
+[[step]]
+name = "context"
+expect = ['^saved context lab in ']
+
+[[step]]
+name = "before"
+expect = [
+  '^t1\s+ns\s+orders\s+stream\s+0\s+broker-\d\s+broker-\d\s+\d+\s+\S+$',
+  '^t1\s+ns\s+orders\s+stream\s+2\s+broker-\d\s+broker-\d\s+\d+\s+\S+$',
+]
+
+[[step]]
+name = "dry-run"
+expect = [
+  '^stream/orders shard 0: raft_leader$',
+  '^leader broker-\d, replicas broker-\d, generation \d+$',
+  '^\(dry run: nothing was written\)$',
+]
+
+# Two seconds in, the move is usually still in progress: the group has not
+# reported the destination leading. A quick hand-over has already landed.
+[[step]]
+name = "move"
+expect = [
+  '^stream/orders shard 0: raft_leader$',
+  '^(t1/ns/orders/0\s+leading\s+operator\s+broker-\d\s+broker-\d\s+\d+|no moves in progress)$',
+  '^published 1 to orders at offset \d+$',
+]
+
+# The hand-over lands once the group reports the destination leading.
+[[step]]
+name = "landed"
+timeout = 150
+expect = [
+  '^no moves in progress$',
+  '409 Conflict: node broker-\d already leads this shard$',
+]
+
+[[step]]
+name = "drain"
+expect = [
+  '^node broker-\d: draining$',
+  '^broker-\d\s+127\.0\.0\.1:\d+\s+local\s+draining\s+false\s+\d+$',
+]
+
+[[step]]
+name = "drained"
+timeout = 150
+expect = [
+  '^nothing to do\nevery shard has its replication factor$',
+  '^broker-\d\s+127\.0\.0\.1:\d+\s+local\s+draining\s+false\s+\d+$',
+]
+
+# What the groups' leaders did, summed over the three brokers.
+[[step]]
+name = "group-steps"
+expect = [
+  '^felix_broker_raft_membership_steps_total\{step="add_learner"\} \d+$',
+  '^felix_broker_raft_membership_steps_total\{step="change"\} \d+$',
+]
+
+[[step]]
+name = "stop"

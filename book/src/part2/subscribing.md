@@ -141,6 +141,128 @@ The cluster client turns a lag report into a resume.
 It resubscribes after the last record it delivered, and the gap is replayed from the log by the path above.
 A reader of a durable stream therefore loses nothing to a slow moment: it pays in latency instead.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+Run these steps in one directory: two of them keep a number in a file there.
+Publish six records to `orders`:
+
+```sh
+{{#include ../../labs/2.5-resume-from-an-offset/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.5-resume-from-an-offset/sample/publish.txt}}
+```
+
+Your offsets may differ.
+They rise, and the log also holds a record `felix-cluster` published first.
+A subscriber that starts "in the past" needs an offset in the middle, so find the offset of `r3`, the fourth record in the log, and keep it in a file:
+
+```sh
+{{#include ../../labs/2.5-resume-from-an-offset/steps.sh:pick-start}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.5-resume-from-an-offset/sample/pick-start.txt}}
+```
+
+Now subscribe from that offset, and ask for five records.
+`tee` keeps a copy of what the subscriber prints in a file named `seen`:
+
+```sh
+{{#include ../../labs/2.5-resume-from-an-offset/steps.sh:subscribe}}
+```
+
+The subscriber prints `r3` to `r6` at once.
+They were published before it started.
+Then it waits, because only four records are there and it asked for five.
+In another terminal, in the same directory, publish a record:
+
+```sh
+{{#include ../../labs/2.5-resume-from-an-offset/steps.sh:publish-live}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.5-resume-from-an-offset/sample/publish-live.txt}}
+```
+
+The subscriber prints it as it arrives, and exits with its fifth record:
+
+```text
+{{#include ../../labs/2.5-resume-from-an-offset/sample/subscribe.txt}}
+```
+
+The first four were already in the shard's replay ring when you subscribed, so the broker copied them as the backlog.
+The last arrived live.
+There is no seam between them: each offset follows the one before.
+The shard holds far fewer than 1024 records, so this lab does not reach history paged from disk.
+
+The subscriber has now stopped, as a crashed reader would.
+Publish two more records while nobody is listening:
+
+```sh
+{{#include ../../labs/2.5-resume-from-an-offset/steps.sh:publish-away}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.5-resume-from-an-offset/sample/publish-away.txt}}
+```
+
+Resume after the last offset in `seen`, the one the reader handled last:
+
+```sh
+{{#include ../../labs/2.5-resume-from-an-offset/steps.sh:resume}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.5-resume-from-an-offset/sample/resume.txt}}
+```
+
+The subscriber prints `r8` and `r9` and nothing else.
+It repeats no record and misses none, though the records it wanted were published while it was away.
+Saving the offset after handling a record is what made the resume exact.
+
+Last, ask for a start that is not in the log.
+A start past the tail is refused, and the error names the tail, the next offset the shard will assign:
+
+```sh
+{{#include ../../labs/2.5-resume-from-an-offset/steps.sh:past-tail}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.5-resume-from-an-offset/sample/past-tail.txt}}
+```
+
+A start below the oldest record is not refused here, because nothing has been trimmed.
+The subscriber begins at the oldest record the log holds, which is where `Earliest` begins:
+
+```sh
+{{#include ../../labs/2.5-resume-from-an-offset/steps.sh:below-start}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.5-resume-from-an-offset/sample/below-start.txt}}
+```
+
+The subscription you resumed took its backlog and its live records under one lock, so the two halves met at one offset, as in [Register first, then read](#register-first-then-read).
+Resuming after the last offset you handled is the rule that makes a restart, or a drop, lose nothing.
+This lab does not show a start below a trimmed log: `felixctl stream trim` needs a token with `stream.trim`, and the lab cluster's token does not have it.
+
 ## The code
 
 ### Registering and copying the backlog together

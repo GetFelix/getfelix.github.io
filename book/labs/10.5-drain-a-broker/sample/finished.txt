@@ -1,0 +1,7 @@
+TENANT  NAMESPACE  NAME    KIND    SHARD  LEADER    REPLICAS  GENERATION  STATE
+t1      ns         orders  stream  0      broker-2  broker-1  0           assigning
+orders/0: leader broker-2, followers broker-1
+no moves in progress
+felix_broker_raft_shards_off_placement 0
+felix_broker_raft_shards_off_placement 0
+felix_broker_raft_shards_off_placement 0

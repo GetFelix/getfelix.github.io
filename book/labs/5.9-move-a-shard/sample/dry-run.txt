@@ -1,0 +1,3 @@
+stream/orders shard 0: raft_leader
+leader broker-1, replicas broker-2, generation 0
+(dry run: nothing was written)

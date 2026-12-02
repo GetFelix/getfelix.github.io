@@ -1,0 +1,8 @@
+   OFFSET  TIME                         KIND   PAYLOAD BYTES  SEGMENT  BYTE  CHECKSUM
+   5       2026-12-02T20:55:10.740900Z  plain  7              0        498   ok
+   6       2026-12-02T20:55:10.799159Z  plain  7              0        541   ok
+   7       2026-12-02T20:55:10.851438Z  plain  7              0        584   ok
+*  8       -                            -      -              0        627   TORN: truncated: needed 43 bytes, 40 available
+felix-broker inspect: startup would repair this shard; `inspect segments` shows what
+felix-broker inspect: reading stopped at a torn tail in segment 0 at byte 627, where offset 8 should be: truncated: needed 43 bytes, 40 available. If a broker is running on this directory this may be an append in flight
+exit status 6

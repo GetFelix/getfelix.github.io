@@ -1,0 +1,2 @@
+updated stream t1/ns/orders
+retention: {"max_age_seconds":null,"max_size_bytes":null} -> {"max_age_seconds":null,"max_size_bytes":1048576}

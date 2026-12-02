@@ -1,0 +1,2 @@
+SHARD           ACTION       DETAIL
+t1/ns/orders/0  raft_leader  leader broker-1

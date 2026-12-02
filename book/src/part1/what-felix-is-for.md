@@ -244,6 +244,74 @@ A cluster may span regions, and a stream created with a `region` keeps its leade
 Its nearest neighbours are the coordination stores named under cache watches above, and it aims at their semantics at the fanout and throughput of a messaging system.
 [What Felix is for](https://docs.getfelix.dev/getting-started/what-felix-is-for/) makes that case in full and says, row by row, which capabilities Felix has.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+`felix-cluster up` has already created a stream for you, `orders`, in tenant `t1` and namespace `ns`.
+Ask the control plane what it holds:
+
+```sh
+{{#include ../../labs/1.1-first-stream/steps.sh:info}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.1-first-stream/sample/info.txt}}
+```
+
+`orders` is a durable stream with one shard and one copy, so its log is on the broker's disk.
+Its full name is `t1/ns/orders`: tenant, namespace, stream.
+
+Publish three records:
+
+```sh
+{{#include ../../labs/1.1-first-stream/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.1-first-stream/sample/publish.txt}}
+```
+
+Each publish is answered once the record is in the shard's log, and the answer names the record's offset.
+Your offsets may differ from these.
+What holds is that they rise in the order you published.
+
+Now read the stream from the start of its log, with each record's shard and offset:
+
+```sh
+{{#include ../../labs/1.1-first-stream/steps.sh:subscribe}}
+```
+
+The subscriber prints the records already in the log and then waits, because it asked for five records and only four have been published so far.
+The first is a record `felix-cluster` published itself, to check that the shard was serving.
+In another terminal, with the same `PATH`, publish one more:
+
+```sh
+{{#include ../../labs/1.1-first-stream/steps.sh:publish-live}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.1-first-stream/sample/publish-live.txt}}
+```
+
+The subscriber prints it as it arrives and exits:
+
+```text
+{{#include ../../labs/1.1-first-stream/sample/subscribe.txt}}
+```
+
+Each line is the shard, the offset and the payload.
+Every record carries the offset its publish reported, so a reader always knows where it is in the log.
+The subscriber read the old records and the new one the same way: it is one reader moving forward through one log, from an offset you chose.
+That is the stream projection from [One kind of log, many projections](#one-kind-of-log-many-projections).
+This lab runs one broker and one copy, so it cannot show replication, or a cache, a queue or a counter reading a log.
+Labs in later chapters show each of them.
+
 ## The code
 
 The isolation property is the one to see first, because the rest of the book keeps returning to it.

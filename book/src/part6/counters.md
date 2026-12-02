@@ -166,6 +166,127 @@ It does not report adds.
 A reader that wants a sum pushed to it can have the writer put the sum into a cache key, and watch that key.
 [Cache watches](cache-watches.md) covers what a watch does report.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+
+A counter lives in a cache, so you can use the cache `users` that `felix-cluster up` created.
+Read a counter that nothing has added to:
+
+```sh
+{{#include ../../labs/6.3-count-something/steps.sh:absent}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.3-count-something/sample/absent.txt}}
+```
+
+The read prints an error and `felixctl` exits with status 5.
+The counter is absent.
+
+Now add to it three times:
+
+```sh
+{{#include ../../labs/6.3-count-something/steps.sh:add}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.3-count-something/sample/add.txt}}
+```
+
+Each add prints the sum after it.
+The first one created the counter, starting from zero.
+You did not need a second request to learn a total.
+
+A delta is signed.
+Take 3 away, then read the sum:
+
+```sh
+{{#include ../../labs/6.3-count-something/steps.sh:subtract}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.3-count-something/sample/subtract.txt}}
+```
+
+The add and the read agree.
+The read is the confirmed read from [Reading a sum](#reading-a-sum): the leader checks that it still leads before it answers.
+`felixctl` sends an add once and does not retry it, for the reason in [When an add counts twice](#when-an-add-counts-twice).
+So if one of your adds ever ends in an error, do not assume that running it again is safe.
+
+Bring the sum down to zero:
+
+```sh
+{{#include ../../labs/6.3-count-something/steps.sh:zero}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.3-count-something/sample/zero.txt}}
+```
+
+This read prints `0` and succeeds.
+Compare it with your first read: a counter at zero exists, and a counter that was never added to does not.
+
+Add to the counter, put a cache value under the same key, add again, and read both:
+
+```sh
+{{#include ../../labs/6.3-count-something/steps.sh:value}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.3-count-something/sample/value.txt}}
+```
+
+The key `page-views` holds the value `hello` and the sum 7.
+The put did not reset the 3, or the second add would have printed 4.
+The add did not touch the value.
+They are in two maps of the same state.
+
+Delete the key from the cache, then read both again:
+
+```sh
+{{#include ../../labs/6.3-count-something/steps.sh:delete}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.3-count-something/sample/delete.txt}}
+```
+
+The value is gone and the counter still holds 7.
+A delete removes a cache value only.
+As the chapter says under [Counters and the size bound](#counters-and-the-size-bound), a counter has no delete and no time to live.
+
+Last, push a second counter to the largest signed 64-bit value, add one more, then take one away:
+
+```sh
+{{#include ../../labs/6.3-count-something/steps.sh:saturate}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.3-count-something/sample/saturate.txt}}
+```
+
+The second add left the sum where it was: it saturated and did not wrap round to a negative number.
+The third counts down from the bound, so the extra 1 is not remembered anywhere.
+
+Every add you ran was one entry in the `users` shard's log, among the put and the delete.
+The sums you read are the fold of those deltas, applied in log order, kept apart from the cache values.
+With one broker you saw the fold but not a failover: the [sequence above](#across-a-failover) is what keeps these sums when a leader changes.
+
 ## The code
 
 ### Applying an add

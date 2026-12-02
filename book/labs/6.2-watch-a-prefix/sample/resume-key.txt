@@ -1,0 +1,1 @@
+{"cache":"users","deleted":false,"key":"user/1","offset":10,"shard":null,"value":"countess"}

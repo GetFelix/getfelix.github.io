@@ -1,0 +1,10 @@
+   OFFSET  TIME                         KIND              PAYLOAD BYTES  SEGMENT  BYTE  CHECKSUM
+*  0       2026-12-02T20:55:09.588083Z  membership        129            0        32    ok
+   1       2026-12-02T20:55:09.645883Z  generation-start  8              0        197   ok
+   2       2026-12-02T20:55:09.675954Z  plain             13             0        241   ok
+   3       2026-12-02T20:55:09.810853Z  membership        129            0        290   ok
+   4       2026-12-02T20:55:10.678999Z  plain             7              0        455   ok
+   5       2026-12-02T20:55:10.740900Z  plain             7              0        498   ok
+   6       2026-12-02T20:55:10.799159Z  plain             7              0        541   ok
+   7       2026-12-02T20:55:10.851438Z  plain             7              0        584   ok
+   8       2026-12-02T20:55:10.923480Z  plain             7              0        627   ok

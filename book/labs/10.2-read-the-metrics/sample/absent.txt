@@ -1,0 +1,4 @@
+felix_storage_sync_total: 1 series
+felix_storage_sync_failures_total: 0 series
+felix_publish_latency_ms: 0 series
+felix_storage_sync_batch_appends_bucket: 0 series

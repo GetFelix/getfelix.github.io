@@ -1,0 +1,13 @@
+published 1 to orders at offset 3
+published 1 to orders at offset 5
+published 1 to orders at offset 4
+published 1 to orders at offset 6
+published 1 to orders at offset 5
+published 1 to orders at offset 6
+0	3	harness-probe
+2	4	during-c
+2	5	during-e
+2	6	during-f
+1	3	during-a
+0	5	during-b
+0	6	during-d

@@ -178,6 +178,73 @@ None of its faults cuts power, so this test is about losing a process.
 Losing power is a separate test, `a_power_loss_or_a_control_plane_crash_loses_nothing_acknowledged`.
 It runs with brokers that fsync on commit and acknowledge only after the flush.
 
+## Try it
+
+This lab does not use the cluster from [Running the labs](../introduction.md#running-the-labs), and it does not use `felixctl`.
+The campaign is a cargo test, and it starts a three-broker cluster of its own.
+Run these steps from a felix checkout at {{felix_ref}}, with its Rust toolchain, and set `CHECKOUT` to the checkout's path.
+The first test build takes a few minutes.
+
+The harness runs the `felix-broker` it finds beside the test binary, and the fault seams are in a broker built with the `fault-injection` feature.
+This is the trap from earlier in the chapter, so build that broker first:
+
+```sh
+{{#include ../../labs/9.2-check-a-history/steps.sh:build-broker}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/9.2-check-a-history/sample/build-broker.txt}}
+```
+
+Now run the campaign from earlier in the chapter.
+It takes about a minute: 45 seconds of faults, then the final read and the check.
+`--nocapture` lets the test print the history's summary and the checker's verdict.
+
+```sh
+{{#include ../../labs/9.2-check-a-history/steps.sh:campaign}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/9.2-check-a-history/sample/campaign.txt}}
+```
+
+Read the first line.
+The seed is the fixed per-pull-request seed, so you can replay the same fault schedule with the `FELIX_HISTORY_SEED` it names.
+The summary line is the history.
+It counts appends by outcome, as the table in "Recording a history" lists them: here most were `ok`, one was a definite `fail`, and a handful were `info`.
+Your counts will differ, because the interleaving depends on the scheduler.
+It also counts the reads, the cache operations and the fault events the nemesis injected and healed.
+A leader that is killed or paused while clients publish is why some appends end `unknown`.
+
+Then `history is valid` is the checker's verdict.
+Every `ok` append was in the final read of its list, which is rule 1, and the rules after it held too.
+The test would also have failed had fewer than 50 appends been acknowledged or no fault been healed, so a valid history here is not an empty one.
+
+A pass shows only that nothing broke.
+To see the checker say that something did, run its own test for rule 1.
+It builds a history by hand in which one acknowledged append is missing from the final read:
+
+```sh
+{{#include ../../labs/9.2-check-a-history/steps.sh:lost-write}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/9.2-check-a-history/sample/lost-write.txt}}
+```
+
+The test passes because the checker reports a lost write and no other rule, which is what it asserts.
+It needs no cluster, so it runs in a second.
+
+So the campaign did what the chapter describes.
+Clients recorded every operation while faults hit the brokers, the faults were healed, and a read of each list from its leader was the standard the history was held to.
+An append that was acknowledged and then lost is the one thing that read cannot hide.
+
 ## The code
 
 ### Finding the broker

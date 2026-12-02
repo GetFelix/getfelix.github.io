@@ -1,0 +1,24 @@
+resume shard 0 from earliest, nothing saved
+resume shard 1 after offset 11
+resume shard 2 from earliest, nothing saved
+resume shard 3 after offset 5
+shard 1 offset 12 device-1 4
+shard 1 offset 13 device-2 4
+shard 1 offset 14 device-4 4
+shard 1 offset 15 device-1 5
+shard 1 offset 16 device-2 5
+shard 1 offset 17 device-4 5
+shard 3 offset 6 device-6 4
+shard 3 offset 7 device-6 5
+shard 0 offset 2 harness-probe
+shard 0 offset 5 device-3 1
+shard 0 offset 6 device-3 2
+shard 0 offset 7 device-3 3
+shard 0 offset 8 device-3 4
+shard 0 offset 9 device-3 5
+shard 2 offset 4 device-5 1
+shard 2 offset 5 device-5 2
+shard 2 offset 6 device-5 3
+shard 2 offset 7 device-5 4
+shard 2 offset 8 device-5 5
+read 19 records, saved offsets for 4 shards

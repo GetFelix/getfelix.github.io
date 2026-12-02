@@ -1,0 +1,4 @@
+0	3	harness-probe
+0	4	order-42 placed
+0	5	order-42 paid
+0	7	order-43 placed

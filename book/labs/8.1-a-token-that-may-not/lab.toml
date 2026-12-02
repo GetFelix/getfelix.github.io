@@ -1,0 +1,80 @@
+title = "A token that may publish to one stream"
+chapter = "part8/tokens-and-rbac.md"
+# The runner's own cluster is not used: the lab's program starts one with two
+# streams and a token that may write RBAC rules, which `felix-cluster up`
+# does not.
+brokers = 1
+rust = "a-token-that-may-not"
+
+[[step]]
+name = "host"
+background = true
+ready = '^holding the cluster'
+timeout = 180
+expect = ['^RBAC token     rbac\.jwt$']
+
+[[step]]
+name = "context"
+expect = ['^saved context lab in ']
+
+[[step]]
+name = "issuer"
+expect = ['^issuer registered: 204$']
+
+[[step]]
+name = "grant"
+expect = [
+  '^added policy role:orders-writer stream:t1/ns/orders stream\.publish$',
+  '^assigned role:orders-writer to [0-9a-f]{64}$',
+]
+
+# 900 seconds is the default access token lifetime.
+[[step]]
+name = "exchange"
+expect = ['"token_type": "Bearer"', '"expires_in": 900$']
+
+# The header's algorithm and key id, and exactly one grant.
+[[step]]
+name = "claims"
+expect = [
+  '"alg": "EdDSA"',
+  '"kid": "[^"]+"',
+  '"iss": "felix-auth"',
+  '"aud": "felix-broker"',
+  '"sub": "[0-9a-f]{64}"',
+  '"tid": "t1"',
+  '"exp": \d+',
+  '"iat": \d+',
+  '"perms": \[\n\s+"stream\.publish:stream:t1/ns/orders"\n\s+\]',
+]
+
+[[step]]
+name = "allowed"
+expect = ['^published 1 to orders at offset \d+$']
+
+[[step]]
+name = "other-stream"
+expect = [
+  '^felixctl: publish to .*: publish failed: forbidden\nexit status 4$',
+]
+
+# Alice may not read what Alice may write. The lab token shows what each
+# stream holds: nothing of Alice's reached payments.
+[[step]]
+name = "other-action"
+expect = [
+  '^felixctl: subscribe refused: forbidden\nexit status 4$',
+  '^harness-probe\nfrom-alice$',
+  '^published 1 to payments at offset \d+\nharness-probe\nfrom-the-lab-token$',
+]
+
+# Removing the policy ends the token it was minted under.
+[[step]]
+name = "revoke"
+expect = [
+  '^removed policy role:orders-writer stream:t1/ns/orders stream\.publish$',
+  'auth rejected: credential revoked\)\nexit status 3$',
+]
+
+[[step]]
+name = "stop"

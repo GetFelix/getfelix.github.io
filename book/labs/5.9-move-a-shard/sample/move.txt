@@ -1,0 +1,5 @@
+stream/orders shard 0: raft_leader
+leader broker-1, replicas broker-2, generation 1
+SHARD           STEP     REASON    LEADER    DESTINATION  STARTED_MS
+t1/ns/orders/0  leading  operator  broker-2  broker-1     1796245406329
+published 1 to orders at offset 5

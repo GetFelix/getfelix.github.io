@@ -1,0 +1,6 @@
+device-1 on shard 1: 1 2 3 4 5
+device-2 on shard 1: 1 2 3 4 5
+device-3 on shard 0: 1 2 3 4 5
+device-4 on shard 1: 1 2 3 4 5
+device-5 on shard 2: 1 2 3 4 5
+device-6 on shard 3: 1 2 3 4 5

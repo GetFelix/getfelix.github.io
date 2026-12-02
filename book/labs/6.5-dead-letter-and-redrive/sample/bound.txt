@@ -1,0 +1,5 @@
+0:8:1	job-2
+SHARD  OFFSET  CLAIM
+0      7       0:7
+SHARD  COMMITTED  TAIL  LAG  IN_FLIGHT  OWED  DEAD_LETTERS
+0      8          9     1    1          0     1

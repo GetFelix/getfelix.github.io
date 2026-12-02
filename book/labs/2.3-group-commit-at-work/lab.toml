@@ -1,0 +1,34 @@
+title = "Group commit at work"
+chapter = "part2/making-it-durable.md"
+brokers = 1
+# The fan-in is recorded only under on_commit.
+env = { FELIX_DURABLE_FSYNC_MODE = "on_commit" }
+
+# One publisher with one record in flight: each flush covers one append.
+# The sum and the count are equal. Their values (a warmup is included) vary.
+[[step]]
+name = "alone"
+timeout = 90
+expect = [
+  '^ingest\n\s+RATE\s+P50\s+P99\npublished\s+\d+ msg/s',
+  '^felix_storage_sync_batch_appends_sum (\d+)\nfelix_storage_sync_batch_appends_count \1$',
+]
+
+# Thirty-two publishers: more appends than flushes, so the sum is larger
+# than the count. How much larger depends on the device.
+[[step]]
+name = "crowd"
+timeout = 120
+expect = [
+  '^ingest\n\s+RATE\s+P50\s+P99\npublished\s+\d+ msg/s',
+  '^felix_storage_sync_batch_appends_sum \d+\nfelix_storage_sync_batch_appends_count \d+$',
+]
+
+# The ratio is the point: 1.0 alone, well above 1 in the crowd.
+# (A value of 2.0 or more is "well above"; the lab's own run is near 14.)
+[[step]]
+name = "compare"
+expect = [
+  '^one publisher:\s+\d+ appends,\s+\d+ flushes,\s+1\.0 appends per flush$',
+  '^32 publishers:\s+\d+ appends,\s+\d+ flushes,\s+(?:[2-9]|\d\d+)\.\d appends per flush$',
+]

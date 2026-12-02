@@ -1,0 +1,50 @@
+title = "Many groups on one broker"
+chapter = "part5/thousands-of-groups.md"
+brokers = 3
+cluster_args = ["--shards", "128", "--replication-factor", "3"]
+# 128 groups of three take about a minute to form; the harness's readiness
+# budgets are scaled to wait for them.
+env = { FELIX_TEST_TIMEOUT_SCALE = "6" }
+
+# Every broker holds a member of every shard (three copies on three brokers)
+# and leads about a third of them.
+[[step]]
+name = "groups"
+expect = [
+  '^broker-0 holds 128 groups and leads \d+$',
+  '^broker-1 holds 128 groups and leads \d+$',
+  '^broker-2 holds 128 groups and leads \d+$',
+]
+
+# CPU the broker process used over ten idle seconds, as a share of one core.
+# Under 20% is "little" on any machine this runs on.
+[[step]]
+name = "idle-cpu"
+timeout = 60
+expect = [
+  '^broker-0 (\d|1\d)\.\d% of one core$',
+  '^broker-1 (\d|1\d)\.\d% of one core$',
+  '^broker-2 (\d|1\d)\.\d% of one core$',
+]
+
+[[step]]
+name = "stop"
+expect = ['^killed broker-0, process \d+$']
+
+# The first line is before anything has noticed; later lines show elections
+# running (never more than a few at once) and the rest waiting; the last has
+# no shard led by the dead broker (its elections may still be finishing).
+[[step]]
+name = "watch"
+timeout = 100
+expect = [
+  '^after \d+s: [1-9]\d* shards still led by broker-0, elections running/waiting: 0 0$',
+  'elections running/waiting: [1-9]\d* \d+$',
+  '^after \d+s: 0 shards still led by broker-0, elections running/waiting: \d+ \d+$',
+]
+
+[[step]]
+name = "groups-after"
+expect = [
+  '^broker-1 holds 128 groups and leads \d+\nbroker-2 holds 128 groups and leads \d+$',
+]

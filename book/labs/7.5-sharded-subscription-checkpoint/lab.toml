@@ -1,0 +1,50 @@
+title = "Resume a sharded subscription"
+chapter = "part7/subscribing-across-brokers.md"
+brokers = 3
+cluster_args = ["--shards", "4", "--replication-factor", "3"]
+rust = "sharded-subscription-checkpoint"
+
+[[step]]
+name = "owners"
+expect = [
+  '^stream t1/ns/orders: 4 shard\(s\)',
+  '^3\s+broker-\d\s+127\.0\.0\.1:\d+\s+\S+\s+\d+\s+\w+$',
+]
+
+[[step]]
+name = "publish"
+timeout = 90
+expect = ['\A(?:published 1 to orders at offset \d+\n){4}']
+
+[[step]]
+name = "first-read"
+timeout = 60
+expect = [
+  '\Asubscribed to 4 shards from earliest\n(?:shard \d offset \d+ (?:harness-probe|device-\d \d)\n){12}read 12 records, saved offsets for [1-4] shards$',
+]
+
+[[step]]
+name = "checkpoint"
+expect = ['^\d \d+$']
+
+[[step]]
+name = "publish-away"
+timeout = 90
+expect = ['\A(?:published 1 to orders at offset \d+\n){4}']
+
+# The rest of the log: what the first run left, and what was published since.
+[[step]]
+name = "resume"
+timeout = 60
+expect = [
+  '^resume shard 0 (?:after offset \d+|from earliest, nothing saved)$',
+  '^resume shard 3 (?:after offset \d+|from earliest, nothing saved)$',
+  '^read \d+ records, saved offsets for 4 shards$',
+]
+
+# Every device's readings, across both runs, in order, each exactly once.
+[[step]]
+name = "check"
+expect = [
+  '\A(?:device-\d on shard \d: 1 2 3 4 5\n){6}\Z',
+]

@@ -1,0 +1,10 @@
+TENANT  NAMESPACE  NAME    KIND    SHARD  LEADER    REPLICAS  GENERATION  STATE
+t1      ns         orders  stream  0      broker-2  broker-0  4           assigning
+t1      ns         orders  stream  1      broker-2  broker-0  4           assigning
+t1      ns         orders  stream  2      broker-0  broker-2  3           assigning
+nothing to do
+every shard has its replication factor
+NODE      CLIENT ADDR      REGION  LIFECYCLE  ELIGIBLE  HEARTBEAT AGE MS
+broker-0  127.0.0.1:58749  local   live       true      21
+broker-1  127.0.0.1:61369  local   draining   false     154
+broker-2  127.0.0.1:65228  local   live       true      165

@@ -1,0 +1,5 @@
+published 1 to orders at offset 5
+felixctl: reach the control plane at http://127.0.0.1:1: error sending request for url (http://127.0.0.1:1/v1/nodes?limit=1000): client error (Connect): tcp connect error: Connection refused (os error 61)
+exit status 3
+felixctl: reach the control plane at http://127.0.0.1:1: error sending request for url (http://127.0.0.1:1/v1/shard-assignments?limit=1000): client error (Connect): tcp connect error: Connection refused (os error 61)
+exit status 3

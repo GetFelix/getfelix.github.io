@@ -1,0 +1,2 @@
+broker-1 holds 128 groups and leads 59
+broker-2 holds 128 groups and leads 69

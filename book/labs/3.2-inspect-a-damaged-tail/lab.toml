@@ -1,0 +1,72 @@
+title = "Inspect a damaged tail"
+chapter = "part3/recovery.md"
+brokers = 1
+
+[[step]]
+name = "publish"
+expect = ['^published 1 to orders at offset \d+$']
+
+# A copy of the running broker's data directory: both shards open as they are.
+[[step]]
+name = "copy"
+expect = [
+  '^stream\s+t1_ns_orders_0-\w+\s+1\s+\d+\s+\d+\s+clean$',
+  '^cache\s+t1_ns_users_0-\w+\s+1\s+\d+\s+\d+\s+clean$',
+  # The durable mark covers the whole segment, so a flip below is below it.
+  '^\{"synced":(\d+),"size":\1\}$',
+]
+
+# Every record verifies, and the five published records are the last five.
+[[step]]
+name = "records"
+expect = [
+  '^\*\s+0\s.*\sok$',
+  '\sgeneration-start\s',
+  '(^\s+\d+\s+\S+\s+plain\s+7\s+0\s+\d+\s+ok$\n?){5}\Z',
+]
+
+# A few bytes gone from the end: the last record is cut short, so startup
+# would cut it off.
+[[step]]
+name = "tear"
+expect = [
+  '^stream\s+t1_ns_orders_0-\w+\s+1\s+\d+\s+\d+\s+repair: cut the torn tail of segment 0: \d+ bytes at byte \d+ \(truncated: needed 43 bytes, 40 available\)$',
+  '^cache\s+t1_ns_users_0-\w+.*\sclean$',
+  '^exit status 6$',
+]
+
+[[step]]
+name = "tear-records"
+expect = [
+  '^\*\s+\d+\s.*\sTORN: truncated: needed 43 bytes, 40 available$',
+  'reading stopped at a torn tail in segment 0 at byte \d+',
+  '^exit status 6$',
+]
+
+# One byte changed in a record with intact records after it: startup refuses.
+[[step]]
+name = "flip"
+expect = [
+  '^stream\s+t1_ns_orders_0-\w+.*\srefuse: segment 0 at byte \d+: record checksum mismatch',
+  '^cache\s+t1_ns_users_0-\w+.*\sclean$',
+  '^exit status 7$',
+]
+
+[[step]]
+name = "flip-records"
+expect = [
+  '^\*\s+\d+\s.*\sFAIL: record checksum mismatch',
+  'a record fails to verify in segment 0 at byte \d+',
+  '^exit status 7$',
+]
+
+# The opt-in covers a damaged record only at the end of the file.
+[[step]]
+name = "opt-in"
+expect = [
+  '\srefuse: segment 0 at byte \d+: record checksum mismatch',
+  '^exit status 7$',
+]
+
+[[step]]
+name = "remove"

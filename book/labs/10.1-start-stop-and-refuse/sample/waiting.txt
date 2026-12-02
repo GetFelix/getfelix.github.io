@@ -1,0 +1,2 @@
+ok  <- /live 200
+starting: waiting for the control plane or opening storage  <- /ready 503

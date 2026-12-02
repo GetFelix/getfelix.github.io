@@ -1,0 +1,23 @@
+{
+  "leader": "broker-2",
+  "replicas": [
+    "broker-1",
+    "broker-0"
+  ],
+  "target": {
+    "members": {
+      "broker-0": 9518000905846499739,
+      "broker-1": 14889931658136813043,
+      "broker-2": 5038414906438463609
+    },
+    "version": {
+      "counter": 1,
+      "incarnation": 0
+    }
+  },
+  "voters": {
+    "broker-0": 9518000905846499739,
+    "broker-1": 14889931658136813043,
+    "broker-2": 5038414906438463609
+  }
+}

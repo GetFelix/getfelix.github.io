@@ -1,0 +1,2 @@
+added policy role:orders-writer stream:t1/ns/orders stream.publish
+assigned role:orders-writer to 2d00c45c28c329d3007ccfba6f2917fc253e151b4fb0fbf4893afcf2f2efd3e5

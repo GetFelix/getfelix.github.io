@@ -212,6 +212,87 @@ A `Quorum` stream answers once a majority holds the record.
 A `Leader` stream answers once the record is on the leader's own log, while its lease holds.
 The next three chapters follow the record from here: its place in the log, its durability, and its delivery.
 
+## Try it
+
+Start a cluster and point `felixctl` at it as [Running the labs](../introduction.md#running-the-labs) shows, with one change: three brokers, four shards and three copies of each.
+
+```sh
+felix-cluster up --nodes 3 --shards 4 --replication-factor 3
+```
+
+First find who leads what.
+`topology` asks a broker which broker owns each shard of `orders`:
+
+```sh
+{{#include ../../labs/2.1-publish-through-any-broker/steps.sh:topology}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.1-publish-through-any-broker/sample/topology.txt}}
+```
+
+Each row is a shard, and `LEADER` is the broker that leads it, the one that serves its publishes.
+Your leaders and ports will differ.
+The `assigning` state is what a fresh cluster shows, and it does not mean a move is under way.
+The key `device-42` picks shard 2 of four, as in this chapter's example, so note which broker leads shard 2.
+
+Now publish to shard 2 through each of the three brokers.
+`felixctl` would not show this, because its client learns the leaders and sends each publish straight to one.
+This short program opens one connection to each broker you name and publishes `device-42` through it.
+`publishes_forwarded` is the client's own count of publishes a broker reported forwarding.
+
+Make a crate named `publish-through-any-broker` with these dependencies, and `src/main.rs` below:
+
+```toml
+[dependencies]
+felix-client = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+anyhow = "1"
+```
+
+```rust
+{{#include ../../labs/rust/src/bin/publish-through-any-broker.rs}}
+```
+
+Build it with `cargo build --release`, put its `target/release` directory on your `PATH`, and run it from the directory that holds `token.jwt` and `brokers.pem`:
+
+```sh
+{{#include ../../labs/2.1-publish-through-any-broker/steps.sh:publish-each}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.1-publish-through-any-broker/sample/publish-each.txt}}
+```
+
+All three publishes were acknowledged, and each at its own offset.
+Two say `forwarded: true`.
+Those went to a broker that does not lead shard 2, which sent them on to the leader, as in [Routing](#5-routing), and relayed its answer.
+One says `forwarded: false`.
+Match its address against the `ADDR` of shard 2 in `topology`: it is the leader, which served the publish itself.
+
+Last, check where the records landed.
+Read shard 2 from the start:
+
+```sh
+{{#include ../../labs/2.1-publish-through-any-broker/steps.sh:read}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/2.1-publish-through-any-broker/sample/read.txt}}
+```
+
+All three records are on shard 2, whichever broker took them, in the order they were acknowledged.
+Your client never needed to know who leads: any broker takes a publish, and a broker that is not the leader forwards it.
+A client that sends straight to the leader skips that extra hop, which is why `felixctl` learns the leaders and does.
+This lab shows the forward only from the client's side.
+It cannot show the hop between brokers, or the refusal of an idempotent publish to a non-leader.
+
 ## The code
 
 ### Authorizing a binary batch

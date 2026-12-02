@@ -212,6 +212,99 @@ Nearly everything under it is shared, so that a cost paid once is not paid per g
 A hot group shares its thread fairly.
 The thread runs its ready tasks in turn, and a task that keeps finding work gives the thread up after a bounded number of steps.
 
+## Try it
+
+Start a three-broker cluster with 128 shards and three copies of each, and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows, but start it with `FELIX_TEST_TIMEOUT_SCALE=6 felix-cluster up --nodes 3 --shards 128 --replication-factor 3`.
+The setting gives the cluster tool six times its usual wait for the groups to form, and starting takes a minute or two.
+You will stop one broker, so the steps below need `jq`, `lsof` and `curl`.
+
+First count the groups.
+Every shard is one Raft group, and with three copies on three brokers every broker holds a member of every one:
+
+```sh
+{{#include ../../labs/5.10-many-groups-one-broker/steps.sh:groups}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.10-many-groups-one-broker/sample/groups.txt}}
+```
+
+Each broker holds all 128 groups and leads about a third of them.
+That is the arithmetic from the start of the chapter, at a small scale.
+Your leader counts may differ by one.
+
+Now leave the cluster alone and measure what these groups cost while nothing is written.
+The step waits ten seconds, so that every group has gone idle, and then reads each broker process's CPU time over ten more:
+
+```sh
+{{#include ../../labs/5.10-many-groups-one-broker/steps.sh:idle-cpu}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.10-many-groups-one-broker/sample/idle-cpu.txt}}
+```
+
+Each broker spends a small share of one core on its 128 members.
+Your figures depend on the machine.
+What matters is that they are small and not zero: the idle leaders still heartbeat, and the node ticker wakes every 50 ms to find the few groups that are due.
+
+Now stop `broker-0` without warning.
+`kill -9` gives it no time to hand anything over, so every group it led loses its leader in the same instant:
+
+```sh
+{{#include ../../labs/5.10-many-groups-one-broker/steps.sh:stop}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.10-many-groups-one-broker/sample/stop.txt}}
+```
+
+Watch the survivors recover.
+Once a second, this reads which shards the control plane still shows as led by `broker-0`, and adds up the survivors' `felix_broker_raft_elections_in_flight` and `felix_broker_raft_elections_waiting`:
+
+```sh
+{{#include ../../labs/5.10-many-groups-one-broker/steps.sh:watch}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.10-many-groups-one-broker/sample/watch.txt}}
+```
+
+Nothing happens for the first few seconds.
+Every group was idle, so its followers were waiting three idle intervals for a heartbeat, and a dead leader of an idle group is noticed in 6 to 7 seconds.
+Then elections begin.
+The first number after "running/waiting" is the members holding an election, and the second is the members that wait for a place.
+With only 128 groups the broker never needs all 64 places, so the waiting count may stay low or zero.
+The count of shards led by `broker-0` falls to zero within seconds of the first election.
+
+Finally, ask who leads now:
+
+```sh
+{{#include ../../labs/5.10-many-groups-one-broker/steps.sh:groups-after}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.10-many-groups-one-broker/sample/groups-after.txt}}
+```
+
+`broker-0` leads nothing, and the two survivors lead every shard between them.
+Each still holds a member of all 128 groups.
+
+Nothing in this run was a timer per group.
+One ticker per broker looked only at the groups that were due, so 128 idle members cost little, and a follower that heard its leader was never looked at.
+When a broker died, the members of its groups waited out their timeout together, and each broker let elections start only as the places and the disk allowed, so the shards were led again in seconds and not in a storm that never settled.
+Stop the cluster with Ctrl-C as usual.
+
 ## The code
 
 ### Only the groups that are due

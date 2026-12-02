@@ -228,6 +228,123 @@ The restarted member lost the changes it kept, so a resume from below where it s
 
 An unwatched shard pays one check per applied entry: the hub counts the broker's watchers, and while there are none and the member is not keeping changes, apply builds no change at all.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+
+`felixctl` can watch a prefix, but it can only resume a watch of one exact key: its `--from` flag needs `--key`.
+So this lab resumes the prefix watch with a small Rust program.
+Make a new crate with `cargo new watch-lab`, add these dependencies to its `Cargo.toml`, and save the program as `src/bin/watch-a-prefix.rs`:
+
+```toml
+felix-client = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+anyhow = "1"
+```
+
+Build it with `cargo build --release` and put `target/release` on `PATH`.
+
+```rust
+{{#include ../../labs/6.2-watch-a-prefix/../rust/src/bin/watch-a-prefix.rs}}
+```
+
+Put two values in the `users` cache, so there is something to hold before the watch begins:
+
+```sh
+{{#include ../../labs/6.2-watch-a-prefix/steps.sh:seed}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.2-watch-a-prefix/sample/seed.txt}}
+```
+
+In a third terminal, with the same `PATH` and in the directory the setup ran in, start a retained watch on the prefix `user/`.
+It stops after five changes, and `tee` saves them in `watch.jsonl`:
+
+```sh
+{{#include ../../labs/6.2-watch-a-prefix/steps.sh:watch}}
+```
+
+It prints the two current values at once, oldest version first, and waits.
+Back in the second terminal, change some keys:
+
+```sh
+{{#include ../../labs/6.2-watch-a-prefix/steps.sh:change}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.2-watch-a-prefix/sample/change.txt}}
+```
+
+The watch prints each matching change as it arrives, and exits after the fifth.
+Look at the third terminal.
+You should see something like:
+
+```text
+{{#include ../../labs/6.2-watch-a-prefix/sample/watch.txt}}
+```
+
+The first two lines are the retained values and the other three are live changes.
+The delete of `user/2` is a change with no value.
+The put to `order/1` is outside the prefix, and the delete of `user/9`, which had no value, changed nothing.
+The offsets rise with gaps, and yours may differ.
+
+No watch is running now.
+Make some changes it will miss:
+
+```sh
+{{#include ../../labs/6.2-watch-a-prefix/steps.sh:miss}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.2-watch-a-prefix/sample/miss.txt}}
+```
+
+Write the connection settings for the program, next to the `brokers.pem` and `token.jwt` that the setup made:
+
+```sh
+{{#include ../../labs/6.2-watch-a-prefix/steps.sh:connect}}
+```
+
+Now resume the prefix watch from one past the last offset the first watch printed:
+
+```sh
+{{#include ../../labs/6.2-watch-a-prefix/steps.sh:resume}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.2-watch-a-prefix/sample/resume.txt}}
+```
+
+All three changes under `user/` arrive, in order, including the delete of `user/3`.
+`resnapshot: false` says these are the missed changes themselves, not a copy of the current values.
+The put to `order/2` is still filtered out.
+
+`felixctl` can resume a single key from the same offset:
+
+```sh
+{{#include ../../labs/6.2-watch-a-prefix/steps.sh:resume-key}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.2-watch-a-prefix/sample/resume-key.txt}}
+```
+
+This is [Resuming from an offset](#resuming-from-an-offset) at work.
+A member that served a watch keeps the shard's changes for a while after it ends, so a prompt resume is replayed from memory, and a later one from the member's log.
+The output does not say which answered.
+Either way, the offset you saved was enough, because each change sits at the index of the entry that made it.
+
 ## The code
 
 ### What counts as a change

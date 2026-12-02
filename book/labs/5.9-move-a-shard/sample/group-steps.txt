@@ -1,0 +1,5 @@
+felix_broker_raft_membership_steps_total{step="add_learner"} 4
+felix_broker_raft_membership_steps_total{step="change"} 5
+felix_broker_raft_membership_steps_total{step="placed_transfer"} 4
+felix_broker_raft_membership_steps_total{step="stamp"} 3
+felix_broker_raft_membership_steps_total{step="transfer"} 1

@@ -1,0 +1,2 @@
+expecting offset 6: refused, the shard's next offset is 9
+expecting offset 9: written at offset 9

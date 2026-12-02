@@ -1,0 +1,4 @@
+TENANT  NAMESPACE  NAME    KIND    SHARD  LEADER    REPLICAS           GENERATION  STATE
+t1      ns         orders  stream  0      broker-2  broker-1,broker-0  0           assigning
+t1      ns         orders  stream  1      broker-0  broker-1,broker-2  1           assigning
+t1      ns         orders  stream  2      broker-1  broker-0,broker-2  2           assigning

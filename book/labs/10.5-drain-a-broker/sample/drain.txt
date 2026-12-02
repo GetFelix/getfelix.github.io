@@ -1,0 +1,5 @@
+node broker-2: draining
+NODE      CLIENT ADDR      REGION  LIFECYCLE  ELIGIBLE  HEARTBEAT AGE MS
+broker-0  127.0.0.1:59942  local   live       true      96
+broker-1  127.0.0.1:55796  local   live       true      99
+broker-2  127.0.0.1:53489  local   draining   false     91

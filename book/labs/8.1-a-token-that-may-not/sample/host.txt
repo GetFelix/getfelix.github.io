@@ -1,0 +1,4 @@
+control plane  http://127.0.0.1:52757
+session        /tmp/felix-cluster.json
+RBAC token     rbac.jwt
+holding the cluster. press Ctrl-C to tear it down.

@@ -1,0 +1,19 @@
+title = "What the cluster client learns"
+chapter = "part7/the-cluster-client.md"
+brokers = 3
+cluster_args = ["--shards", "4", "--replication-factor", "3"]
+rust = "cluster-client-routes"
+
+[[step]]
+name = "owners"
+expect = [
+  '^stream t1/ns/orders: 4 shard\(s\)',
+  '^3\s+broker-\d\s+127\.0\.0\.1:\d+\s+\S+\s+\d+\s+\w+$',
+]
+
+[[step]]
+name = "route"
+expect = [
+  '^seeds 2, endpoints 3$',
+  '\A[^\n]*\n(?:device-\d -> shard \d, leader broker-\d at 127\.0\.0\.1:\d+\n){6}connections to \d brokers\n\Z',
+]

@@ -1,0 +1,3 @@
+set users/session-1 (5 bytes)
+version 9, value token
+users/session-1 is absent

@@ -1,0 +1,39 @@
+title = "Cache versions and conditional writes"
+chapter = "part6/caches.md"
+brokers = 1
+rust = "cache-versions-and-conditions"
+
+[[step]]
+name = "connect"
+expect = []
+
+[[step]]
+name = "put"
+expect = ['^set users/user-1 \(3 bytes\)$']
+
+[[step]]
+name = "get"
+expect = ['^version \d+, value ada$']
+
+# The second put gets a higher version than the first.
+[[step]]
+name = "overwrite"
+expect = ['^set users/user-1 \(5 bytes\)\nversion \d+, value grace$']
+
+# The refusal names the version the key holds now, which is the one the read
+# before it reported.
+[[step]]
+name = "stale-put"
+expect = ['^refused, current version \d+$']
+
+[[step]]
+name = "put-if-absent"
+expect = ['^refused, current version \d+$']
+
+[[step]]
+name = "delete"
+expect = ['^deleted users/user-1\nusers/user-1 is absent\nwritten, version \d+$']
+
+[[step]]
+name = "ttl"
+expect = ['^set users/session-1 \(5 bytes\)\nversion \d+, value token\nusers/session-1 is absent$']

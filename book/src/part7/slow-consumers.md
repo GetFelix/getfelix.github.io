@@ -204,6 +204,55 @@ On an in-memory stream there is no log, and the records are gone.
 What Felix does not give up is the publisher, or any other subscriber.
 That is why a subscriber can ask for a larger queue and never for `Block` on the broker.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+`felix-cluster up` has already created `orders`, a durable stream, so a drop on it is never silent.
+
+The program below makes the client the slow stage.
+It sets `client_sub_queue_capacity` to 4, where the default is 256, and subscribes to the live tail.
+It then publishes 40 records while it reads none, which fills the client's frame queue and event queue, [the two queues in the client](#in-the-client-two-queues-and-a-policy).
+Under the default `DropNew` policy the client drops what does not fit, and the broker never waits on it.
+After a second it reads until `next_event` returns an error, and that error is the lag report from [A drop ends the subscription](#a-drop-ends-the-subscription).
+Then it subscribes again from the offset the error names, and checks every record against the 40 it sent.
+
+Make a crate named `a-subscriber-that-falls-behind` with these dependencies, and `src/main.rs` below:
+
+```toml
+[dependencies]
+felix-client = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+anyhow = "1"
+```
+
+```rust
+{{#include ../../labs/rust/src/bin/a-subscriber-that-falls-behind.rs}}
+```
+
+Build it with `cargo build --release`, put its `target/release` directory on your `PATH`, and run it from the directory that holds `token.jwt` and `brokers.pem`:
+
+```sh
+{{#include ../../labs/7.6-a-subscriber-that-falls-behind/steps.sh:lag}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/7.6-a-subscriber-that-falls-behind/sample/lag.txt}}
+```
+
+The second line is the chapter's mechanism.
+The application read the records that were queued before the first drop, in order, and then got `SubscriptionLagged`, a failure rather than a silent gap.
+Here `resume_from` is the lowest offset either client queue dropped.
+Your offsets differ, and so may the count of records read, which depends on how the queues drained.
+The count is always small, because both queues hold four.
+
+The third line is what the log gives back.
+The program subscribed again at `resume_from`, and the broker read the gap from the log as history.
+History is never dropped, so the small queue was enough to catch up at the program's own pace.
+The last line checks that all 40 records arrived, in order, none missing.
+Reading 40 records took more time than a large queue would, and that is the price the chapter names: the reader's place, not its records.
+
 ## The code
 
 ### What the client does with a frame

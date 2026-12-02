@@ -1,0 +1,3 @@
+INFO felix_storage::raft_copy::judge: rotated the shard's copy id reason=Empty replaced=None copy="9a570603c59cb63c"
+WARN felix_storage::run_state: the last run on this data directory did not stop cleanly and may have lost records it acknowledged; gave it a new storage id, so peers copy it again storage_id=5e311c48d2af4d18804edd4f8711d866 last_run=Crashed { relaxed: true, boot: None }
+INFO felix_storage::raft_copy::judge: rotated the shard's copy id reason=StorageId replaced=Some("9a570603c59cb63c") copy="f868c4afa7997521"

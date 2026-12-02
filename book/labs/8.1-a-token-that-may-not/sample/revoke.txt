@@ -1,0 +1,3 @@
+removed policy role:orders-writer stream:t1/ns/orders stream.publish
+felixctl: connect to 127.0.0.1:59112: no broker answered (127.0.0.1:59112: auth rejected: credential revoked)
+exit status 3

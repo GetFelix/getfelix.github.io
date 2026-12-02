@@ -1,0 +1,7 @@
+felixctl: subscribe refused: forbidden
+exit status 4
+harness-probe
+from-alice
+published 1 to payments at offset 4
+harness-probe
+from-the-lab-token

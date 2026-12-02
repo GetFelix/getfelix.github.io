@@ -75,7 +75,7 @@ The [Metrics reference](https://docs.getfelix.dev/reference/metrics/) has every 
 
 | Part of the book | Series | What a change means |
 | --- | --- | --- |
-| [A publish arrives](../part2/a-publish-arrives.md) | `felix_publish_requests_total{result}` | Requests by outcome. A batch is one request. |
+| [A publish arrives](../part2/a-publish-arrives.md) | `felix_publish_requests_total{result}` | Requests by outcome. A batch is one request. A refused publish is counted twice at this release, as `unroutable` and as `error` ([#3534](https://github.com/GetFelix/felix/issues/3534)). |
 | [Claiming a place in line](../part2/claiming-a-place-in-line.md) | `felix_broker_publish_claim_jobs` | Publishes folded into one claim. Near 1 means lanes are not backing up. |
 | [Making it durable](../part2/making-it-durable.md) | `felix_storage_sync_duration_seconds`, `felix_storage_sync_batch_appends` | Time in one flush, and records one flush made durable: the group-commit fan-in. |
 | [Fanout](../part2/fanout.md), [Slow consumers](../part7/slow-consumers.md) | `felix_sub_queue_dropped_total`, `felix_sub_queue_byte_dropped_total{bound}`, `felix_sub_egress_bytes` | Records the overflow policy dropped, and bytes waiting to be written. |
@@ -219,6 +219,124 @@ Metrics are counts, so they cannot say which shard or which subscription.
 `felixctl inspect shard` asks every broker that holds a shard for its own view of it, and `felixctl inspect subs` asks each broker for the subscriptions it serves, at most 1000 per page.
 Both go over the authenticated client listener and need a token allowed `node.view` on `cluster:*`, because their answers name principals and shards across every tenant.
 [Diagnosing and inspecting](diagnosing.md) shows how to read them on a failing cluster.
+
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows, but run `export FELIX_DURABLE_FSYNC_MODE=on_commit` before `felix-cluster up`, so that the group-commit fan-in is recorded.
+
+First ask the broker's metrics listener, whose address is in the session file, for both probes:
+
+```sh
+{{#include ../../labs/10.2-read-the-metrics/steps.sh:probes}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.2-read-the-metrics/sample/probes.txt}}
+```
+
+Neither request carried a token, because the listener has no authentication.
+`/ready` answers 200 because the broker has finished starting and is not draining.
+
+Publish three records and read them back:
+
+```sh
+{{#include ../../labs/10.2-read-the-metrics/steps.sh:traffic}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.2-read-the-metrics/sample/traffic.txt}}
+```
+
+The fourth record, listed first, is the probe that `felix-cluster` published while it started.
+
+Now scrape `/metrics` and keep the publish and delivery counters:
+
+```sh
+{{#include ../../labs/10.2-read-the-metrics/steps.sh:counters}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.2-read-the-metrics/sample/counters.txt}}
+```
+
+The tenant counters say that `t1` published four messages and one subscriber received four.
+`result="ok"` counts four requests, one for each publish.
+The `error` and `unroutable` series come from `felix-cluster` retrying its probe before the shard could be served.
+Each refused attempt is counted under both labels, so do not add the `result` series up to get a request total.
+Their count varies from run to run, and they may be missing.
+
+One publisher that waits for each acknowledgement gives group commit little to group.
+Run eight at once, each publishing 50 records:
+
+```sh
+{{#include ../../labs/10.2-read-the-metrics/steps.sh:load}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.2-read-the-metrics/sample/load.txt}}
+```
+
+Then read the two histograms for the write path:
+
+```sh
+{{#include ../../labs/10.2-read-the-metrics/steps.sh:group-commit}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.2-read-the-metrics/sample/group-commit.txt}}
+```
+
+Both are summaries: `quantile` series with a `_sum` and a `_count`.
+Divide `sum` by `count` to get an average.
+In this run, 139 flushes covered 410 records, about three records per flush.
+Storage series are process-wide, so the sum includes more than the records you published.
+`felix_broker_publish_claim_jobs` counted 404 publishes in 355 claims, so most claims held one publish and a few held several.
+Your numbers will differ with the speed of your disk.
+
+Look at the Raft groups and the lease:
+
+```sh
+{{#include ../../labs/10.2-read-the-metrics/steps.sh:raft}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.2-read-the-metrics/sample/raft.txt}}
+```
+
+The broker leads two Raft groups, one for the shard of `orders` and one for the shard of the cache `users`.
+No copy is stopped on a storage error, none differs from placement, and the broker holds its lease.
+
+Last, count the series behind four names:
+
+```sh
+{{#include ../../labs/10.2-read-the-metrics/steps.sh:absent}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.2-read-the-metrics/sample/absent.txt}}
+```
+
+`felix_storage_sync_total` exists because the broker has flushed.
+`felix_storage_sync_failures_total` does not exist, not even at zero, because no flush has failed: counters appear on first use.
+`felix_publish_latency_ms` needs a build with the `telemetry` feature.
+`felix_storage_sync_batch_appends` has no `_bucket` series, because Felix asks for buckets on the three shard-move histograms only.
+
+You have watched the rules from this book as numbers: publishes and deliveries counted by tenant, concurrent writes sharing flushes, and Raft copies that are all running.
+You have also seen why an alert on a failure counter must allow for a series that was not there before.
 
 ## The code
 

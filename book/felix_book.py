@@ -36,6 +36,11 @@ directory, before the include step (see book.toml). It does two things.
        listings    every listing and figure, with its caption
        commands    every felixctl command the book uses, linked to Felix's reference
 
+An include from book/labs/ (a lab's steps or sample, in a "Try it" section)
+is not a listing: it gets no number and no caption, and mdBook's include
+step fills it in. The felixctl commands in the lab steps a chapter includes
+count as commands that chapter uses.
+
 check_names.py imports names() from here, the one place that decides what in a
 chapter is a setting, a metric, an error code, a test, a file or a command, so
 the appendix tables and that check cannot disagree.
@@ -201,11 +206,33 @@ def names(content):
                 yield "errors", m[1], anchor, line
             else:
                 yield kind, (m[1], proving), anchor, line
-    # Commands count in fenced shell blocks too, where most of them are shown.
+    # Commands count in fenced shell blocks too, where most of them are shown,
+    # and in the lab steps a chapter includes, at the line of the include.
     for anchor, title, text, at in sections(content):
         for m in COMMAND.finditer(text):
             command = "felixctl" + " ".join([""] + m[1].split()[:3])
             yield "commands", command, anchor, content.count("\n", 0, at + m.start()) + 1
+        for inc in LAB_INCLUDE.finditer(text):
+            line = content.count("\n", 0, at + inc.start()) + 1
+            for m in COMMAND.finditer(lab_text(inc[1], inc[2])):
+                yield "commands", "felixctl" + " ".join([""] + m[1].split()[:3]), anchor, line
+
+
+LAB_INCLUDE = re.compile(r"\{\{#include\s+(?:\.\./)+labs/([^}\s:]+)(?::([\w-]+))?\s*\}\}")
+LABS = Path(__file__).resolve().parent / "labs"
+
+
+def lab_text(path, anchor):
+    """The text a chapter includes from book/labs/: a whole file, or one anchor of it."""
+    file = LABS / path
+    if not file.is_file():
+        return ""
+    text = file.read_text(encoding="utf-8")
+    if not anchor:
+        return text
+    m = re.search(r"^\s*#\s*ANCHOR:\s*%s\s*$(.*?)^\s*#\s*ANCHOR_END:\s*%s\s*$" % (re.escape(anchor), re.escape(anchor)),
+                  text, re.S | re.M)
+    return m[1] if m else ""
 
 
 def collect(content, number):

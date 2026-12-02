@@ -226,6 +226,131 @@ The default is `existing`, which never forms a group.
 A member that does not answer blocks a first start, because it may hold the data.
 If its machine is lost for good before the group ever formed, `felix-controlplane raft form-without` lets the others form without it, once.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+Run the commands in a third terminal, from the directory where you ran the setup, with the same `PATH`.
+Each step reads or signals the broker that `felix-cluster` started, and the later steps stop it, so use a fresh cluster.
+You need `python3`, `curl` and `lsof`.
+
+A broker takes all its settings from `FELIX_*` variables.
+Read the ones the cluster gave this broker, and keep them in a file, because the restart at the end needs them:
+
+```sh
+{{#include ../../labs/10.1-start-stop-and-refuse/steps.sh:settings}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.1-start-stop-and-refuse/sample/settings.txt}}
+```
+
+Now read the broker's log, in the order it wrote it:
+
+```sh
+{{#include ../../labs/10.1-start-stop-and-refuse/steps.sh:order}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.1-start-stop-and-refuse/sample/order.txt}}
+```
+
+Storage opens, then the listeners bind, then the catalog is applied and the broker reports ready, then it accepts clients, and only then does it register with the control plane.
+This is the order of the chapter's diagram.
+The first line is a new data directory getting its storage id.
+
+Ask the probes:
+
+```sh
+{{#include ../../labs/10.1-start-stop-and-refuse/steps.sh:probes}}
+```
+
+```text
+{{#include ../../labs/10.1-start-stop-and-refuse/sample/probes.txt}}
+```
+
+Both answer 200, because this broker has finished starting.
+To see one that has not, start a second broker with a control plane address that nothing answers, and ask its probes while it waits:
+
+```sh
+{{#include ../../labs/10.1-start-stop-and-refuse/steps.sh:waiting}}
+```
+
+You should see:
+
+```text
+{{#include ../../labs/10.1-start-stop-and-refuse/sample/waiting.txt}}
+```
+
+`/live` answers, so an orchestrator would leave it alone.
+`/ready` says 503 and names what it waits for.
+The step then stops this broker with SIGTERM and deletes its directory.
+Nothing was open yet, so there is nothing to undo.
+
+Next, start brokers whose settings are wrong.
+The first is a cluster member with nowhere to register, and the second pairs two limits that disagree:
+
+```sh
+{{#include ../../labs/10.1-start-stop-and-refuse/steps.sh:refuse}}
+```
+
+You should see:
+
+```text
+{{#include ../../labs/10.1-start-stop-and-refuse/sample/refuse.txt}}
+```
+
+Each refusal exits at once, names the setting, and says why.
+The first is the message quoted in the chapter.
+Neither broker bound a port or touched a directory, because validation runs before every step it protects.
+
+Now stop the cluster's broker the way an orchestrator does, with SIGTERM, and read what it logged:
+
+```sh
+{{#include ../../labs/10.1-start-stop-and-refuse/steps.sh:stop}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.1-start-stop-and-refuse/sample/stop.txt}}
+```
+
+Readiness goes to draining first.
+There is no other broker to take its shards, so the hand-over is skipped and the log says so.
+The drain finishes within its deadline, and the last line is the broker recording that it stopped.
+
+Start it again with the settings you saved, and check what it says about the last run:
+
+```sh
+{{#include ../../labs/10.1-start-stop-and-refuse/steps.sh:restart}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/10.1-start-stop-and-refuse/sample/restart.txt}}
+```
+
+Last, stop it again and remove the files:
+
+```sh
+{{#include ../../labs/10.1-start-stop-and-refuse/steps.sh:finish}}
+```
+
+```text
+{{#include ../../labs/10.1-start-stop-and-refuse/sample/finish.txt}}
+```
+
+The log records both stops.
+The restart did not complain about the last run, and it kept the storage id, because the run record said "stopped".
+A `kill -9` would have left "running" in that record, and the start would have had to judge it.
+This lab does not show that.
+Stop the cluster with Ctrl-C as usual.
+
 ## The code
 
 ### Environment, then file, then validation

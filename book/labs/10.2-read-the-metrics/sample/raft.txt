@@ -1,0 +1,7 @@
+felix_broker_heartbeat_age_seconds 0
+felix_broker_lease_held 1
+felix_broker_raft_shards_led 2
+felix_broker_raft_shards_led_off_placement 0
+felix_broker_raft_shards_off_placement 0
+felix_broker_raft_shards_short_placement 0
+felix_broker_raft_shards_stopped_on_storage_error 0

@@ -1,0 +1,8 @@
+seeds 2, endpoints 3
+device-1 -> shard 1, leader broker-0 at 127.0.0.1:58771
+device-2 -> shard 1, leader broker-0 at 127.0.0.1:58771
+device-3 -> shard 0, leader broker-2 at 127.0.0.1:61353
+device-4 -> shard 1, leader broker-0 at 127.0.0.1:58771
+device-5 -> shard 2, leader broker-1 at 127.0.0.1:58392
+device-6 -> shard 3, leader broker-0 at 127.0.0.1:58771
+connections to 3 brokers

@@ -1,0 +1,18 @@
+title = "One publish, many subscribers"
+chapter = "part2/fanout.md"
+brokers = 1
+rust = "one-publish-many-subscribers"
+
+[[step]]
+name = "burst"
+timeout = 90
+expect = [
+  '^slow subscriber: broker queue of 1 batch$',
+  '^publisher: 300 acknowledged, slowest under 1 s: true$',
+  '^fast subscriber 1: received 300 of 300\nfast subscriber 2: received 300 of 300$',
+  '^slow subscriber: received \d+ of 300, then ended: records from offset \d+ were dropped$',
+]
+
+[[step]]
+name = "drops"
+expect = ['^felix_sub_queue_dropped_total (?:[1-9]\d*)(?:\.0)?$']

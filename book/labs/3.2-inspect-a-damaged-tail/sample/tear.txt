@@ -1,0 +1,13 @@
+STORE   SHARD                            SEGMENTS  RECORDS  BYTES  STARTUP
+stream  t1_ns_orders_0-131a01d6ae97fdce  1         8        667    repair: cut the torn tail of segment 0: 40 bytes at byte 627 (truncated: needed 43 bytes, 40 available)
+cache   t1_ns_users_0-e7501750ceef435a   1         3        404    clean
+
+t1_ns_orders_0-131a01d6ae97fdce (stream)  torn/t1_ns_orders_0-131a01d6ae97fdce
+  SEGMENT  BASE  NEXT  RECORDS  BYTES  INDEX   RECORDS CHECK
+  0        0     8     8        667    behind  torn tail at byte 627: truncated: needed 43 bytes, 40 available
+  startup would:
+    cut the torn tail of segment 0: 40 bytes at byte 627 (truncated: needed 43 bytes, 40 available)
+
+note: if a broker is running on this directory, a torn tail in an active segment may be an append in flight
+felix-broker inspect: startup would repair 1 shard
+exit status 6

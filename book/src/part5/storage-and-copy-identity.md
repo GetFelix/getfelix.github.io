@@ -235,6 +235,123 @@ The shard is unavailable for a while, and no acknowledged record is lost.
 A group whose every copy rotated at once has no member left that can vote, and no leader to seat the new ones.
 [Re-forming a group](re-forming-a-group.md) covers how such a group is started again from the kept directories.
 
+## Try it
+
+Start a three-broker cluster with three copies of `orders`, and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows, but run `export FELIX_DURABLE_FSYNC_MODE=periodic` first and start it with `felix-cluster up --nodes 3 --replication-factor 3`.
+You will stop one broker and read its data directory, so the steps below need `jq`, `lsof` and `xxd`.
+
+Read each broker's storage id from the `storage-id` file in its data directory, and its copy id of the shard from the group's member set:
+
+```sh
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/steps.sh:before}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/sample/before.txt}}
+```
+
+Every broker has its own storage id, shown here by its first eight hex digits, and each copy of `orders` has its own copy id.
+The group names its members by node and copy id, as the chapter's table of identities says.
+Publish three records, so that every copy has something in its log:
+
+```sh
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/sample/publish.txt}}
+```
+
+Now stop one of the two followers the way a crash stops it.
+The step records the broker's settings, so that you can start it again, and sends `SIGKILL`:
+
+```sh
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/steps.sh:crash}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/sample/crash.txt}}
+```
+
+The run record in its data directory still says "running", and the brokers run on `periodic`, so it also says "relaxed".
+This is the record a crash leaves.
+A killed process keeps its page cache, so on Linux a restart in the same boot would keep the storage id.
+The broker you built cannot fake a reboot, so ask for the verdict a machine crash would reach, with the operator's command from the chapter's production note:
+
+```sh
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/steps.sh:rotate}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/sample/rotate.txt}}
+```
+
+The command prints the old storage id and the new one.
+Start the broker again with the settings you saved, and wait until it takes a publish:
+
+```sh
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/steps.sh:restart}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/sample/restart.txt}}
+```
+
+Read the identities again:
+
+```sh
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/steps.sh:after}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/sample/after.txt}}
+```
+
+Only the broker you killed changed, and it changed both ways: a new storage id, and a new copy id in the group's member set.
+The other two brokers kept theirs.
+The command waits for the member set to name the new copy, which is the control plane seating it, as the chapter's last section describes.
+Now read the broker's own account:
+
+```sh
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/steps.sh:log}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/sample/log.txt}}
+```
+
+The first line is the shard's copy id from the first start, minted for an empty directory.
+The warning is the start judging the last run.
+It found a relaxed crash with no boot to vouch for it, so it gave the directory a new storage id, and the warning is the one the chapter's "Try breaking it" says would go missing.
+The last line is the lazy rotation: the shard's copy was minted under the old storage id, so it rotated when it opened.
+The log prints copy ids in hex and `felixctl` in decimal.
+Stop the broker you started:
+
+```sh
+{{#include ../../labs/5.7-a-copy-that-comes-back-new/steps.sh:stop}}
+```
+
+Then stop the cluster with Ctrl-C, as usual.
+
+This is the chapter's chain.
+One write at the root changed the storage id, and each shard directory judged itself against it when it opened.
+The copy came back as a member the group had never heard from, and the control plane seated it in place of the old one.
+The other two copies kept the group's majority while it did.
+
 ## The code
 
 ### Judging the last run

@@ -126,6 +126,128 @@ Every 0.8 cluster finalizes it by itself; only if the control plane logged that 
 The size bound counts hidden segments too, until a purge deletes them.
 So it keeps about that many bytes readable, not that many bytes on disk.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows, with one more setting exported before `felix-cluster up`, so that a retention pass runs every 2 seconds instead of every 60:
+
+```sh
+export FELIX_DURABLE_RETENTION_INTERVAL_SECONDS=2
+```
+
+Publish a record that you will come back for, and keep its offset:
+
+```sh
+{{#include ../../labs/3.4-retention-hides-old-records/steps.sh:publish-first}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.4-retention-hides-old-records/sample/publish-first.txt}}
+```
+
+Now publish 48 records of 64 KiB each, about 3 MiB, so that the shard's 1 MiB segments roll.
+The command writes a file named `block` in your directory:
+
+```sh
+{{#include ../../labs/3.4-retention-hides-old-records/steps.sh:fill}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.4-retention-hides-old-records/sample/fill.txt}}
+```
+
+Look at the shard's segment files in the broker's data directory:
+
+```sh
+{{#include ../../labs/3.4-retention-hides-old-records/steps.sh:segments-before}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.4-retention-hides-old-records/sample/segments-before.txt}}
+```
+
+Three segments are sealed, and the last one is the active segment.
+`orders` has no retention bound yet, so a read from offset 0 still starts at the beginning:
+
+```sh
+{{#include ../../labs/3.4-retention-hides-old-records/steps.sh:read-before}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.4-retention-hides-old-records/sample/read-before.txt}}
+```
+
+Give the stream a size bound of 1 MiB:
+
+```sh
+{{#include ../../labs/3.4-retention-hides-old-records/steps.sh:set-retention}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.4-retention-hides-old-records/sample/set-retention.txt}}
+```
+
+Wait until a read from offset 0 fails, then ask for offset 0 and for `order-1`'s offset:
+
+```sh
+{{#include ../../labs/3.4-retention-hides-old-records/steps.sh:refused}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.4-retention-hides-old-records/sample/refused.txt}}
+```
+
+Neither read is served from wherever the log now starts.
+Each is refused, and the refusal names the oldest offset still readable.
+Your offsets may differ, but both refusals name the same one.
+
+A reader that asks for `earliest` is not refused:
+
+```sh
+{{#include ../../labs/3.4-retention-hides-old-records/steps.sh:earliest}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.4-retention-hides-old-records/sample/earliest.txt}}
+```
+
+It starts at exactly the offset the refusals named.
+The line is cut short here, because the payload is 64 KiB of `x`.
+
+Last, look at the segment files again:
+
+```sh
+{{#include ../../labs/3.4-retention-hides-old-records/steps.sh:segments-after}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.4-retention-hides-old-records/sample/segments-after.txt}}
+```
+
+The three sealed segments are gone, and a stream snapshot stands in for the log below the purge.
+The bound is 1 MiB, but only about 200 KB is left.
+The newest sealed segment and the active one together were over the bound, a segment is kept or dropped whole, and the active segment is never chosen.
+The active segment is a few bytes longer than before, because the trim is a record in the log too.
+
+You have seen both steps from [The short answer](#the-short-answer).
+The leader's retention timer chose a cut at a sealed segment boundary and proposed a head trim, which hid everything below its floor.
+Then the member purged its Raft log below that floor, which is what freed the disk.
+
 ## The code
 
 ### Choosing segments

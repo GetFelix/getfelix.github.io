@@ -1,0 +1,14 @@
+title = "A subscriber that falls behind"
+chapter = "part7/slow-consumers.md"
+brokers = 1
+rust = "a-subscriber-that-falls-behind"
+
+# The client's queues hold four; 40 records arrive while nothing reads.
+[[step]]
+name = "lag"
+timeout = 90
+expect = [
+  '^published 40 records while reading none$',
+  '^read [1-9]\d* records, then SubscriptionLagged: resume from offset \d+$',
+  '^resumed and read 40 records in all, in order, none missing: true$',
+]

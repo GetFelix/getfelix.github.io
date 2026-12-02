@@ -104,6 +104,97 @@ Afterwards a create request can still ask for modulo explicitly.
 At this release Felix cannot change a stream's shard count after creation, so no stream moves keys yet.
 The mapping is still the one choice that cannot wait: a stream created on modulo stays on modulo, whatever Felix later allows.
 
+## Try it
+
+Start a cluster and point `felixctl` at it as [Running the labs](../introduction.md#running-the-labs) shows, with one change: ask for four shards.
+
+```sh
+felix-cluster up --nodes 1 --shards 4
+```
+
+Ask what `orders` looks like now:
+
+```sh
+{{#include ../../labs/1.3-keys-to-shards/steps.sh:info}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.3-keys-to-shards/sample/info.txt}}
+```
+
+`orders` has four shards, so there are four logs for a key to choose from.
+Ask which mapping it uses:
+
+```sh
+{{#include ../../labs/1.3-keys-to-shards/steps.sh:mapping}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.3-keys-to-shards/sample/mapping.txt}}
+```
+
+`felix-cluster` made this stream with modulo, which is the mapping `felixctl stream create` uses unless you pass `--routing`.
+Both mappings send one key to one shard, which is what this lab shows.
+It cannot show jump hashing's advantage: no stream can change its shard count yet.
+
+Publish two records for each of six device ids.
+`--key` sets the routing key, the part of a publish that [the chapter](#from-a-key-to-a-shard) hashes.
+The payload repeats the key, so you can tell the records apart when you read them back:
+
+```sh
+{{#include ../../labs/1.3-keys-to-shards/steps.sh:publish-keyed}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.3-keys-to-shards/sample/publish-keyed.txt}}
+```
+
+The acknowledgements name offsets, not shards.
+Your offsets may differ from these.
+The shard shows up when you read the records back.
+
+Now publish two records with no key:
+
+```sh
+{{#include ../../labs/1.3-keys-to-shards/steps.sh:publish-unkeyed}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.3-keys-to-shards/sample/publish-unkeyed.txt}}
+```
+
+Read every shard from the start.
+The subscriber prints each record's shard, its offset and its payload.
+Records from different shards arrive in no fixed order, so the command sorts them by payload.
+That puts each key's two records on neighbouring lines:
+
+```sh
+{{#include ../../labs/1.3-keys-to-shards/steps.sh:read}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.3-keys-to-shards/sample/read.txt}}
+```
+
+Look at the first column.
+Both records of a device id are on the same shard, and the six ids spread across the four.
+Your ids land on the same shards as in the sample, because the hash is fixed.
+The two records with no key are on shard 0, and so is `harness-probe`, the record `felix-cluster` wrote while it started.
+
+This is the rule from the chapter at work.
+The broker hashed each key and the stream's mapping turned the hash into a shard, so a key always reached the same log.
+With no key there was nothing to hash, so the record went to shard 0.
+
 ## The code
 
 ### Picking a shard

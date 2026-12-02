@@ -1,0 +1,23 @@
+# The Rust programs the book's labs run, one per lab that needs one, in
+# src/bin/<lab>.rs. book/run_labs.py builds the one a lab's lab.toml names.
+#
+# For the checker, felix-client comes from felix-src/, the checkout at the
+# book's tag. A reader builds the same program against felix at that tag
+# with a git dependency instead (book/labs/README.md, "Rust programs"):
+#
+#   felix-client = { git = "https://github.com/GetFelix/felix", tag = "<the tag in book/FELIX_REF>" }
+[package]
+name = "felix-book-labs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Not part of any workspace above it.
+[workspace]
+
+[dependencies]
+felix-client = { path = "../../../felix-src/crates/sdk/felix-client" }
+felix-cluster = { path = "../../../felix-src/crates/testing/felix-cluster" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+anyhow = "1"
+tracing-subscriber = "0.3"

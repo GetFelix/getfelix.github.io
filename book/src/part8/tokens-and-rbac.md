@@ -267,6 +267,167 @@ With a refresh token in `FELIX_NODE_REFRESH_TOKEN_FILE`, the broker renews it tw
 The token file is also read again every 30 seconds, so an outside agent can rewrite it.
 [Trust inside the cluster](trust-inside-the-cluster.md#a-brokers-token-for-the-control-plane) covers what the token lets a broker do.
 
+## Try it
+
+This lab uses the build, `PATH` and `felixctl` context of [Running the labs](../introduction.md#running-the-labs), plus `curl`, `openssl` and `xxd`, but starts its cluster with its own program.
+`felix-cluster up` creates one stream, and neither token in its session file may write RBAC rules.
+
+Make a crate named `a-token-that-may-not` with these dependencies, and `src/main.rs` below:
+
+```toml
+[dependencies]
+felix-cluster = { git = "https://github.com/GetFelix/felix", tag = "{{felix_ref}}" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+anyhow = "1"
+```
+
+```rust
+{{#include ../../labs/rust/src/bin/a-token-that-may-not.rs}}
+```
+
+Build it with `cargo build --release`, with `CARGO_TARGET_DIR` set to felix's target directory, so that it lands beside `felix-broker`.
+Run it in the first terminal where you would run `felix-cluster up`, from the directory your second terminal will use, because it writes `rbac.jwt` there:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:host}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/8.1-a-token-that-may-not/sample/host.txt}}
+```
+
+Point `felixctl` at it from the second terminal, as the setup shows.
+
+You need an identity provider for the control plane to trust, and you can be one.
+Make an RSA key, and register an issuer that carries its public half:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:issuer}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/8.1-a-token-that-may-not/sample/issuer.txt}}
+```
+
+Now write the policy.
+The principal's id is the hash of the issuer and the subject, here `alice`, joined by `|`.
+Give a role one action on one stream, and assign the principal to the role:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:grant}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/8.1-a-token-that-may-not/sample/grant.txt}}
+```
+
+Sign an identity token for `alice` with your key, and exchange it for a Felix token.
+This is the first arrow of the sequence figure above:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:exchange}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/8.1-a-token-that-may-not/sample/exchange.txt}}
+```
+
+`felixctl` has no command that prints a token, but a JWT's header and claims are only base64url, so `jq` can read them:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:claims}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/8.1-a-token-that-may-not/sample/claims.txt}}
+```
+
+The header names `EdDSA` and the tenant's key id.
+The claims have the audience brokers accept, a life of 900 seconds from `iat` to `exp`, and one string in `perms`.
+Nothing about the role is in there.
+The control plane has already turned it into a grant.
+
+Publish to `orders` with this token:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:allowed}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/8.1-a-token-that-may-not/sample/allowed.txt}}
+```
+
+Then publish to `payments`, which the same broker serves:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:other-stream}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/8.1-a-token-that-may-not/sample/other-stream.txt}}
+```
+
+The error code is `forbidden`, and `felixctl` exits with status 4.
+The words before the code are `felixctl`'s report of a failed publish to the shard's owner.
+The token authenticated, and it named the right tenant.
+No grant matched `stream:t1/ns/payments`.
+
+An action is matched as strictly as a resource.
+Try to read `orders` with the same token, then look at both streams with the lab's own token, which holds wildcards:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:other-action}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/8.1-a-token-that-may-not/sample/other-action.txt}}
+```
+
+Publishing does not grant subscribing.
+`payments` holds the probe the cluster wrote while starting and the record you just published, and nothing from `alice`.
+
+Last, take the policy away, wait for the broker to poll the revocation feed, and use the same token again:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:revoke}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/8.1-a-token-that-may-not/sample/revoke.txt}}
+```
+
+The token has not expired, and its `perms` still name `orders`.
+The edit moved a cutoff for the principal, so the broker refuses the `Auth` itself, with `revoked` and exit status 3.
+
+When you are done, stop the program, which does what Ctrl-C in the first terminal does, remove the lab's files, and clean up as the setup shows:
+
+```sh
+{{#include ../../labs/8.1-a-token-that-may-not/steps.sh:stop}}
+```
+
+What you saw is the split this chapter describes.
+The control plane evaluated the policy once and wrote the answer into the token.
+The broker held no rule about `alice`: it matched one string against each request, until a revocation told it to stop trusting the string.
+The control plane stayed up throughout, so the lab does not show a broker that cannot reach it, and keeps accepting a revoked token until it ends.
+
 ## The code
 
 ### The tenant check

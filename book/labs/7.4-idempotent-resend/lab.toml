@@ -1,0 +1,19 @@
+title = "Resending a batch under the same sequence"
+chapter = "part7/unknown-outcomes.md"
+brokers = 1
+rust = "idempotent-resend"
+
+# The resend is answered with the first send's offset. Another batch under the
+# used sequence is refused, with a known outcome. The next sequence is written.
+[[step]]
+name = "resend"
+expect = [
+  '^producer id \d+$',
+  '^sequence 0, order-1 \+ order-2: acknowledged, first offset (\d+)\nsequence 0, order-1 \+ order-2: acknowledged, first offset \1\nsequence 0, order-8 \+ order-9: refused, SequenceReused\n  outcome unknown: false\nsequence 1, order-3 \+ order-4: acknowledged, first offset \d+$',
+]
+
+# Each record once, and nothing from the refused batch. A second copy of the
+# first batch would push order-3 and order-4 out of the five records read.
+[[step]]
+name = "read"
+expect = ['\A0\t\d+\tharness-probe\n0\t\d+\torder-1\n0\t\d+\torder-2\n0\t\d+\torder-3\n0\t\d+\torder-4\n?\Z']

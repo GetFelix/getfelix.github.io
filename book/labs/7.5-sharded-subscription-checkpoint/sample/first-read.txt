@@ -1,0 +1,14 @@
+subscribed to 4 shards from earliest
+shard 1 offset 3 device-1 1
+shard 1 offset 4 device-2 1
+shard 1 offset 5 device-4 1
+shard 1 offset 6 device-1 2
+shard 1 offset 7 device-2 2
+shard 1 offset 8 device-4 2
+shard 1 offset 9 device-1 3
+shard 1 offset 10 device-2 3
+shard 1 offset 11 device-4 3
+shard 3 offset 3 device-6 1
+shard 3 offset 4 device-6 2
+shard 3 offset 5 device-6 3
+read 12 records, saved offsets for 2 shards

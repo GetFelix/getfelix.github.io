@@ -1,0 +1,43 @@
+title = "A copy that comes back new"
+chapter = "part5/storage-and-copy-identity.md"
+brokers = 3
+cluster_args = ["--replication-factor", "3"]
+env = { FELIX_DURABLE_FSYNC_MODE = "periodic" }
+
+[[step]]
+name = "before"
+expect = ['^broker-0 storage [0-9a-f]{8} copy \d+\nbroker-1 storage [0-9a-f]{8} copy \d+\nbroker-2 storage [0-9a-f]{8} copy \d+$']
+
+[[step]]
+name = "publish"
+expect = ['^published 1 to orders at offset \d+\npublished 1 to orders at offset \d+\npublished 1 to orders at offset \d+$']
+
+[[step]]
+name = "crash"
+expect = ['^killed broker-\d, process \d+$']
+
+[[step]]
+name = "rotate"
+expect = ['storage id [0-9a-f]{32} -> [0-9a-f]{32}$']
+
+[[step]]
+name = "restart"
+timeout = 90
+expect = ['^broker-\d is back$']
+
+[[step]]
+name = "after"
+timeout = 90
+expect = ['^broker-0 storage [0-9a-f]{8} copy \d+\nbroker-1 storage [0-9a-f]{8} copy \d+\nbroker-2 storage [0-9a-f]{8} copy \d+$']
+
+[[step]]
+name = "log"
+expect = [
+  '^WARN felix_storage::run_state: .* gave it a new storage id, so peers copy it again storage_id=[0-9a-f]{32} last_run=Crashed \{ relaxed: true, boot: None \}$',
+  '^INFO felix_storage::raft_copy::judge: rotated the shard.s copy id reason=Empty replaced=None copy="[0-9a-f]{16}"\nWARN ',
+  '^INFO felix_storage::raft_copy::judge: rotated the shard.s copy id reason=StorageId replaced=Some\("[0-9a-f]{16}"\) copy="[0-9a-f]{16}"$',
+]
+
+[[step]]
+name = "stop"
+expect = []

@@ -1,0 +1,12 @@
+stream t1/ns/orders: 4 shard(s), modulo routing
+
+SHARD  LEADER    ADDR             REPLICAS           GENERATION  STATE
+0      broker-2  127.0.0.1:57596  broker-1,broker-0  2           assigning
+1      broker-0  127.0.0.1:55714  broker-1,broker-2  1           assigning
+2      broker-1  127.0.0.1:64759  broker-0,broker-2  2           assigning
+3      broker-0  127.0.0.1:55714  broker-1,broker-2  1           assigning
+
+BROKER    ADDR
+broker-0  127.0.0.1:55714
+broker-1  127.0.0.1:64759
+broker-2  127.0.0.1:57596

@@ -24,6 +24,9 @@ And in each published chapter (a page of a part, other than its index.md):
   goes wrong if you get this wrong, Proving it, Further reading, What comes
   next (book/chapter-template.md). The chapters in RECAPS below close a part
   by summing it up and have their own sections, so only this rule skips them.
+- The optional "## Try it" section, which holds the chapter's lab, comes
+  directly after "## How it works". A chapter that a book/labs/*/lab.toml
+  names must have it.
 
 check_excerpts.py already fails a felix link that names a tag or branch
 instead of {{felix_ref}}, so that is not repeated here.
@@ -51,7 +54,15 @@ SECTIONS = ["The short answer", "How it works", "The code", "What goes wrong if 
             "Proving it", "Further reading", "What comes next"]
 # Chapters that sum up a part instead of explaining one mechanism.
 RECAPS = {"closing/design-rules.md", "part2/the-whole-path.md"}
+# The optional section holding a chapter's lab (book/labs/README.md).
+TRY_IT = "Try it"
+LAB_CHAPTERS = {}
+for _toml in sorted((SRC.parent / "labs").glob("*/lab.toml")):
+    _m = re.search(r'^chapter\s*=\s*"([^"]+)"', _toml.read_text(encoding="utf-8"), re.M)
+    if _m:
+        LAB_CHAPTERS.setdefault(_m[1], []).append(_toml.parent.name)
 INCLUDE = re.compile(r"\{\{#include\s+([^}\s:]+):(\d+):(\d+)\s*\}\}")
+LAB_INCLUDE = re.compile(r"\{\{#include\s+([^}\s:]*labs/[^}\s:]+)")
 LINK = re.compile(r"\[((?:[^\]\\]|\\.)*)\]\(([^)\s]*)\)")
 ITALIC = re.compile(r"(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![_\w])_([^_\n]+)_(?![_\w])")
 
@@ -90,6 +101,11 @@ for md in chapter_files():
             problems.append("%s: banned word %r" % (where, m[0]))
         if "—" in line:
             problems.append("%s: em dash; use a comma, a colon or two sentences" % where)
+        for lab_file in LAB_INCLUDE.findall(line):
+            target = (md.parent / lab_file).resolve()
+            if target.is_file():
+                for m in BANNED.finditer(target.read_text(encoding="utf-8")):
+                    problems.append("%s: the included %s has the banned word %r" % (where, lab_file, m[0]))
         for source, n, code in quoted(md, line):
             count += len(code.split())
             for m in BANNED.finditer(code):
@@ -132,10 +148,18 @@ for md in chapter_files():
             elif anchor not in anchors:
                 problems.append("%s:%d: \"Terms used here\" links [%s] to glossary anchor #%s, which does not exist"
                                 % (name, terms, label, anchor))
-    heads = {l[3:].strip() for l in prose if l.startswith("## ")}
+    order = [(i, l[3:].strip()) for i, l in enumerate(prose, 1) if l.startswith("## ")]
+    heads = {h for _, h in order}
     for section in SECTIONS:
         if section not in heads and path not in RECAPS:
             problems.append("%s:1: no \"## %s\" section" % (name, section))
+    for k, (at, head) in enumerate(order):
+        if head == TRY_IT and (k == 0 or order[k - 1][1] != "How it works"):
+            problems.append("%s:%d: \"## %s\" must come directly after \"## How it works\"" % (name, at, TRY_IT))
+    for lab in LAB_CHAPTERS.get(path, []):
+        if TRY_IT not in heads:
+            problems.append("%s:1: book/labs/%s names this chapter, so it needs a \"## %s\" section"
+                            % (name, lab, TRY_IT))
 
 for p in problems:
     print(p)

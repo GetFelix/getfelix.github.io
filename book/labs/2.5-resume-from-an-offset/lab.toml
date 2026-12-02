@@ -1,0 +1,44 @@
+title = "Resume from an offset"
+chapter = "part2/subscribing.md"
+brokers = 1
+
+# Six records, each acknowledged with its offset.
+[[step]]
+name = "publish"
+expect = ['^(published 1 to orders at offset \d+\n){5}published 1 to orders at offset \d+$']
+
+# Offset of r3: the fourth record in the log, after felix-cluster's probe.
+[[step]]
+name = "pick-start"
+expect = ['^\d+$']
+
+# History from r3, then it waits for a live record.
+[[step]]
+name = "subscribe"
+background = true
+timeout = 30
+ready = 'r6$'
+expect = ['^0\t\d+\tr3\n0\t\d+\tr4\n0\t\d+\tr5\n0\t\d+\tr6\n0\t\d+\tr7$']
+
+[[step]]
+name = "publish-live"
+expect = ['^published 1 to orders at offset \d+$']
+
+[[step]]
+name = "publish-away"
+expect = ['^published 1 to orders at offset \d+\npublished 1 to orders at offset \d+$']
+
+# Resumes after r7, the last record seen: exactly r8 and r9, no r7 again.
+[[step]]
+name = "resume"
+expect = ['\A0\t\d+\tr8\n0\t\d+\tr9\n?\Z']
+
+# A start past the tail is refused with the tail, exit status 4.
+[[step]]
+name = "past-tail"
+expect = ['^felixctl: offset 1000000 is past the end of the stream; tail is \d+\nexit status 4$']
+
+# A start below the oldest record is clamped to the oldest, here the probe.
+[[step]]
+name = "below-start"
+expect = ['^0\t\d+\tharness-probe$']

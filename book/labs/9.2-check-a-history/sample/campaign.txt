@@ -1,0 +1,6 @@
+running 1 test
+history campaign: seed 1592590337, 45s, process faults; rerun with FELIX_HISTORY_SEED=1592590337
+1985 ops: 1441 appends ok (median 4.3ms), 1 failed, 9 unknown; 534 reads (median 57.1ms); 1441 records in the final reads; 260 cache puts ok (median 110.1ms), 4 unknown, 272 cache gets (median 111.1ms); 1441 deliveries to 3 subscribers (0 dropped, 0 resumes); 15 fault events
+history is valid
+campaign took 59.543730541s
+test a_fault_campaign_keeps_quorum_histories_valid ... ok

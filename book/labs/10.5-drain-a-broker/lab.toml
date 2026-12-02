@@ -1,0 +1,60 @@
+title = "Drain a broker"
+chapter = "part10/scaling-and-moving-shards.md"
+brokers = 3
+cluster_args = ["--shards", "3", "--replication-factor", "2"]
+
+[[step]]
+name = "before"
+expect = [
+  '^broker-2\s+\S+\s+local\s+live\s+true\s+\d+$',
+  '^t1\s+ns\s+orders\s+stream\s+\d\s+broker-2\s+broker-\d\s',
+]
+
+# felix-cluster's admin token holds node.view, not node.manage.
+[[step]]
+name = "refused"
+expect = ['403 Forbidden: missing node\.manage on node:broker-2 or cluster:\*\nexit code \d+$']
+
+[[step]]
+name = "drain"
+expect = [
+  '^node broker-2: draining$',
+  '^broker-0\s+\S+\s+local\s+live\s+true\s',
+  '^broker-1\s+\S+\s+local\s+live\s+true\s',
+  '^broker-2\s+\S+\s+local\s+draining\s+false\s',
+]
+
+# What a placement pass would write: leaderships first.
+[[step]]
+name = "plan"
+expect = ['^t1/ns/\w+/\d\s+raft_leader\s+leader broker-[01]$']
+
+# Every shard still takes and serves records, broker-2's included.
+[[step]]
+name = "serving"
+timeout = 60
+expect = [
+  '^published 1 to orders at offset \d+$',
+  '\tduring-a$', '\tduring-b$', '\tduring-c$', '\tduring-d$', '\tduring-e$', '\tduring-f$',
+  '^0\t\d+\t', '^1\t\d+\t', '^2\t\d+\t',
+]
+
+# felix-cluster up runs no placement pass after it has started, so the drain
+# is still where it was: broker-2 leads, though the gauge reads zero.
+[[step]]
+name = "finished"
+timeout = 40
+expect = [
+  '^t1\s+ns\s+orders\s+stream\s+\d\s+broker-2\s',
+  '^orders/\d: leader broker-2, followers broker-[01]$',
+  '^no moves in progress$',
+  '^felix_broker_raft_shards_off_placement 0\nfelix_broker_raft_shards_off_placement 0\nfelix_broker_raft_shards_off_placement 0$',
+]
+
+[[step]]
+name = "undrain"
+expect = [
+  '^broker-2: live$',
+  '^broker-2\s+\S+\s+local\s+live\s+true\s',
+  '^nothing to do$',
+]

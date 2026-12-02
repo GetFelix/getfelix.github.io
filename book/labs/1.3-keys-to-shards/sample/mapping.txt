@@ -1,0 +1,1 @@
+stream t1/ns/orders: 4 shard(s), modulo routing

@@ -1,0 +1,4 @@
+set users/user/1 (8 bytes)
+deleted users/user/3
+set users/order/2 (6 bytes)
+set users/user/4 (6 bytes)

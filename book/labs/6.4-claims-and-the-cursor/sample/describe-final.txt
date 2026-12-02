@@ -1,0 +1,3 @@
+acked 0:8:2
+SHARD  COMMITTED  TAIL  LAG  IN_FLIGHT  OWED  DEAD_LETTERS
+0      9          10    1    0          0     0

@@ -76,6 +76,9 @@ What to do next:
      sentence, then the pin.
   3. Run: python3 book/run_breakits.py   (slow; it compiles felix) and
      correct any exercise whose predicted failure changed.
+     Then run: python3 book/run_labs.py   (slow; it builds felix and starts
+     local clusters) and fix any lab whose command or output changed: its
+     steps.sh, lab.toml patterns and sample/ files, then the chapter's prose.
   4. grep -rl "Revisit before" book/src   lists chapters with a
      coming-change box. If $new contains the change, rewrite the chapter
      and remove the box and the comment.

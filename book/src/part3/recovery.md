@@ -202,6 +202,156 @@ Two things follow from this.
 Recovery is also **idempotent**: a second open of a recovered log finds nothing left to repair.
 A crash during recovery is therefore safe, because the next open plans the same repair again.
 
+## Try it
+
+Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
+
+Publish five records to `orders`, so the shard's active segment has something to damage:
+
+```sh
+{{#include ../../labs/3.2-inspect-a-damaged-tail/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.2-inspect-a-damaged-tail/sample/publish.txt}}
+```
+
+Remember the second one, `order-2`.
+You will change it later.
+
+Copy the broker's data directory into the current directory, and ask what startup would do with it.
+The broker keeps running, and these commands only read its directory.
+All the damage that follows happens in copies.
+The `sleep` gives the broker time to sync your records: by default it syncs every 250 ms, and only then moves the [durable mark](#two-more-proofs).
+
+```sh
+{{#include ../../labs/3.2-inspect-a-damaged-tail/steps.sh:copy}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.2-inspect-a-damaged-tail/sample/copy.txt}}
+```
+
+There is one line for each shard: the stream `orders` and the cache `users`.
+Both are `clean`.
+This is the plan from [Plan, then apply](#plan-then-apply), run without applying it.
+The last line shows that the stream's durable mark covers its whole segment.
+That matters later: past the mark, startup cuts any damage.
+Names, counts and byte totals can differ in your run.
+
+Decode the stream shard's records:
+
+```sh
+{{#include ../../labs/3.2-inspect-a-damaged-tail/steps.sh:records}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.2-inspect-a-damaged-tail/sample/records.txt}}
+```
+
+The last five rows are your publishes, 7 payload bytes each.
+The rows before them were there already: records the shard wrote for itself, and the probe that `felix-cluster` published.
+The `BYTE` column says where each record starts in the segment.
+
+Now make a torn tail.
+Copy the clean copy, cut 3 bytes off the end of its active segment, and inspect it:
+
+```sh
+{{#include ../../labs/3.2-inspect-a-damaged-tail/steps.sh:tear}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.2-inspect-a-damaged-tail/sample/tear.txt}}
+```
+
+The verdict is `repair`, and the exit status is 6.
+The last record's header is intact and says the record is 43 bytes long, but only 40 are there.
+Startup would cut those 40 bytes.
+The cache shard is untouched and still `clean`.
+
+Look at the damage itself:
+
+```sh
+{{#include ../../labs/3.2-inspect-a-damaged-tail/steps.sh:tear-records}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.2-inspect-a-damaged-tail/sample/tear-records.txt}}
+```
+
+The last row is `TORN`.
+Every record before it reads `ok`, and nothing comes after it.
+
+Next, damage a record in the middle.
+In a fresh copy, find the payload `order-2`, overwrite its first byte with `X`, and inspect again:
+
+```sh
+{{#include ../../labs/3.2-inspect-a-damaged-tail/steps.sh:flip}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.2-inspect-a-damaged-tail/sample/flip.txt}}
+```
+
+The verdict is `refuse`, and the exit status is 7.
+The error names the segment and the byte where the damaged record starts.
+The file has the same length as before the change.
+The `RECORDS` count of 0 does not mean the records are gone: the report gives no count for a damaged segment.
+
+Centre the view on the record that fails:
+
+```sh
+{{#include ../../labs/3.2-inspect-a-damaged-tail/steps.sh:flip-records}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.2-inspect-a-damaged-tail/sample/flip-records.txt}}
+```
+
+The row marked `FAIL` is the record that held `order-2`.
+Its header still verifies, but its body no longer matches its checksum.
+The read stops there, although three more publishes follow it in the file.
+
+Ask what a broker with `FELIX_DURABLE_REPAIR_CHECKSUM_TAIL` turned on would do:
+
+```sh
+{{#include ../../labs/3.2-inspect-a-damaged-tail/steps.sh:opt-in}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/3.2-inspect-a-damaged-tail/sample/opt-in.txt}}
+```
+
+It still refuses.
+The opt-in only covers a damaged record that reaches the end of the file, and this one does not.
+
+Remove the three copies:
+
+```sh
+{{#include ../../labs/3.2-inspect-a-damaged-tail/steps.sh:remove}}
+```
+
+You damaged the same log twice and got two different answers.
+The 3 missing bytes left a record that was never finished, the first row of the table in [The length decides](#the-length-decides), while the changed byte left a complete record with intact records after it, which cutting would have thrown away.
+`inspect` only plans.
+This lab does not start a broker on a damaged copy, so it does not show startup making the repair, and it does not show the zero-filled tail or the durable-mark cases.
+
 ## The code
 
 ### The repair rules

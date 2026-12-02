@@ -1,0 +1,5 @@
+redriven 0:7
+SHARD  OFFSET  CLAIM
+0      8       0:8
+SHARD  COMMITTED  TAIL  LAG  IN_FLIGHT  OWED  DEAD_LETTERS
+0      9          9     0    0          1     1

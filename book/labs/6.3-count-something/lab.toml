@@ -1,0 +1,39 @@
+title = "Count something"
+chapter = "part6/counters.md"
+brokers = 1
+
+# A counter that was never added to is absent, which is not a sum of zero.
+[[step]]
+name = "absent"
+expect = ['^felixctl: counter users/page-views is not set\nexit status 5$']
+
+# Each add is answered with the sum including it.
+[[step]]
+name = "add"
+expect = ['\A1\n6\n16$']
+
+# A negative delta, then a read of the same sum.
+[[step]]
+name = "subtract"
+expect = ['\A13\n13$']
+
+# A sum of zero is a present counter: the read answers 0 and exits 0.
+[[step]]
+name = "zero"
+expect = ['\A0\n0$']
+
+# A value and a counter under one key. Neither changes the other: the put does
+# not reset the 3, and the add does not touch the value.
+[[step]]
+name = "value"
+expect = ['\A3\nset users/page-views \(5 bytes\)\n7\nhello\n7$']
+
+# Deleting the cache value leaves the counter.
+[[step]]
+name = "delete"
+expect = ['\Adeleted users/page-views\nfelixctl: users/page-views is not set\nexit status 5\n7$']
+
+# The sum stops at the largest 64-bit value and does not wrap.
+[[step]]
+name = "saturate"
+expect = ['\A9223372036854775807\n9223372036854775807\n9223372036854775806$']

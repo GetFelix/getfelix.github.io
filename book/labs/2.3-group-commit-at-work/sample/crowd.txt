@@ -1,0 +1,7 @@
+running ingest...
+ingest
+                           RATE        P50      P99
+published                  4678 msg/s  -        -
+acked (batch ack latency)  4653 msg/s  6667 us  13.4 ms
+felix_storage_sync_batch_appends_sum 6393
+felix_storage_sync_batch_appends_count 783

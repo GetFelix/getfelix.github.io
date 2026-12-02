@@ -1,0 +1,41 @@
+title = "From a key to a shard"
+chapter = "part1/keys-and-shards.md"
+brokers = 1
+# Four shards, so that keys have somewhere to spread.
+cluster_args = ["--shards", "4"]
+
+[[step]]
+name = "info"
+expect = ['^shards\s+4$', '^stream\s+orders$']
+
+# felix-cluster creates the stream with the mapping felixctl defaults to.
+[[step]]
+name = "mapping"
+expect = ['^stream t1/ns/orders: 4 shard\(s\), modulo routing$']
+
+# Twelve acknowledged publishes, two for each of six keys.
+[[step]]
+name = "publish-keyed"
+expect = ['^(published 1 to orders at offset \d+\n){11}published 1 to orders at offset \d+$']
+
+[[step]]
+name = "publish-unkeyed"
+expect = ['^published 1 to orders at offset \d+\npublished 1 to orders at offset \d+$']
+
+# Sorted by payload, so a key's two records are adjacent: each pair has the
+# same shard (the backreference). The unkeyed records are on shard 0.
+# felix-cluster's own probe record is on shard 0 too.
+[[step]]
+name = "read"
+expect = [
+  '^(\d)\t\d+\tdevice-1 first\n\1\t\d+\tdevice-1 second$',
+  '^(\d)\t\d+\tdevice-2 first\n\1\t\d+\tdevice-2 second$',
+  '^(\d)\t\d+\tdevice-3 first\n\1\t\d+\tdevice-3 second$',
+  '^(\d)\t\d+\tdevice-4 first\n\1\t\d+\tdevice-4 second$',
+  '^(\d)\t\d+\tdevice-5 first\n\1\t\d+\tdevice-5 second$',
+  '^(\d)\t\d+\tdevice-6 first\n\1\t\d+\tdevice-6 second$',
+  # The six ids do not all share one shard: some are on shard 0, some are not.
+  '^0\t\d+\tdevice-\d (?:first|second)$',
+  '^[123]\t\d+\tdevice-\d (?:first|second)$',
+  '^0\t\d+\tno key one\n0\t\d+\tno key two$',
+]

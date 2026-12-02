@@ -1,0 +1,2 @@
+felixctl: offset 1000000 is past the end of the stream; tail is 13
+exit status 4

@@ -36,6 +36,39 @@ note, each holding the same box, so the explanation is not interrupted.
 
 The mechanism, with one diagram where the shape matters (a flow, an order, a state machine).
 
+## Try it
+
+Optional: the chapter's lab, in which the reader runs a local cluster and sees
+the mechanism happen. It comes directly after "How it works", and only when a
+lab exists in `book/labs/<chapter id>-<slug>/` (book/labs/README.md says how to
+write one). `check_style.py` fails a chapter that a lab's `lab.toml` names but
+that has no "Try it" section, and one whose "Try it" is anywhere else.
+
+Open with one sentence that sends the reader to the setup:
+"Start a cluster and point `felixctl` at it as [Running the labs](../introduction.md#running-the-labs) shows."
+Then alternate a sentence or two of prose with an included step, and under
+"You should see something like:" its included sample:
+
+```sh
+{{#include ../../labs/1.1-first-stream/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/1.1-first-stream/sample/publish.txt}}
+```
+
+Include a step by its anchor name and a sample whole. Never retype a command
+or an output: `run_labs.py` runs the included lines against a real cluster
+and tests every `expect` pattern against both the real output and the sample,
+so neither can drift from what Felix prints. These includes need no expect
+comment and no "Listing:" line; they are not listings. `check_excerpts.py`
+fails an anchor that `steps.sh` does not have.
+
+Say what the output shows about the mechanism, in the chapter's terms: the
+offset, the leader, the shard. End with what to try next, if anything.
+
 ## The code
 
 Short excerpts pulled with an include, each followed by what to notice. Put an

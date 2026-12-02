@@ -1,0 +1,1 @@
+stopped broker-2, process 36024

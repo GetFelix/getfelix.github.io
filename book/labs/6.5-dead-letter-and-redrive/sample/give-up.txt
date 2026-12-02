@@ -1,0 +1,4 @@
+dead-lettered 0:8:1
+SHARD  OFFSET  CLAIM
+0      7       0:7
+0      8       0:8

@@ -234,6 +234,200 @@ sequenceDiagram
 
 <p class="figure-caption">A seek gives the group a new token. Anything decided for the old one is dropped when it applies.</p>
 
+## Try it
+
+Build the binaries and put them on `PATH` as [Running the labs](../introduction.md#running-the-labs) shows, but start a different cluster: the one `felix-cluster up` starts writes no token that may redrive.
+
+In the first terminal, export the segment settings from that section, and lower the attempt bound from 5 to 2:
+
+```sh
+export FELIX_DURABLE_SEGMENT_BYTES=1048576 FELIX_DURABLE_PREALLOCATE=false
+export FELIX_GROUP_MAX_ATTEMPTS=2
+```
+
+Then start the cluster Felix uses to test its clients, with one broker, and leave it running:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:cluster}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/cluster.txt}}
+```
+
+It writes `fixture.json`, which includes a client token and a group operator token.
+Your ports will differ.
+
+In a second terminal, in the same directory, make a `felixctl` context that uses the client token.
+This is your worker.
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:context}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/context.txt}}
+```
+
+The stream to use is `conformance-quorum`, which has one shard.
+Create the group `billing` by polling once and acknowledging the cluster's probe record:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:create}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/create.txt}}
+```
+
+Publish a poison record and a good one behind it:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:publish}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/publish.txt}}
+```
+
+Your offsets may differ.
+
+Poll for one record and hand it back:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:nack}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/nack.txt}}
+```
+
+A claim reads shard, offset, attempt.
+This was attempt 1.
+
+Poll again, with a claim of two seconds, and let it lapse:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:lapse}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/lapse.txt}}
+```
+
+This is attempt 2, the last the bound allows.
+Yet `DEAD_LETTERS` is still 0 and `OWED` is 1.
+As [Giving up](#giving-up) says, the bound is not checked when a claim ends.
+
+Poll once more, holding the claim for a minute, then list the dead letters:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:bound}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/bound.txt}}
+```
+
+The poll found `poison` owed at the bound, set it aside, and went on to `job-2`.
+The list holds one offset and nothing else about it.
+`COMMITTED`, the cursor, has moved past `poison` to `job-2`.
+
+Now play a worker that sees `job-2` can never work, and give up on it while you hold it:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:give-up}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/give-up.txt}}
+```
+
+That was its first attempt.
+An explicit give-up does not wait for the bound.
+
+Try to redrive `poison` as the worker:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:refused}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/refused.txt}}
+```
+
+The client token may poll, settle and list, but a redrive needs `group.manage`.
+The message says "dead letter refused" for a redrive too.
+
+Redrive it with the operator's token:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:redrive}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/redrive.txt}}
+```
+
+`poison` has left the list and `OWED` is 1.
+`COMMITTED` equals `TAIL` and stays there: the cursor did not move back.
+`DEAD_LETTERS` is 1, and the list holds `job-2`.
+
+Poll as the worker, and this time succeed:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:again}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/again.txt}}
+```
+
+The same offset comes out again, and its attempt count starts over at 1.
+
+Last, discard `job-2` as the operator, list what is left, and read the stream:
+
+```sh
+{{#include ../../labs/6.5-dead-letter-and-redrive/steps.sh:discard}}
+```
+
+You should see something like:
+
+```text
+{{#include ../../labs/6.5-dead-letter-and-redrive/sample/discard.txt}}
+```
+
+The list is empty, shown by its header alone.
+The log still holds both records at their offsets.
+
+Nothing was copied to another queue.
+A dead letter was an offset in the group table that let the cursor pass, a redrive made that offset owed again from below the cursor, and a discard dropped only the group's note.
+Each was an entry in the stream shard's log, which is why [a new leader would agree](#redrive); with one broker, you did not see that here.
+
+When you are done, press Ctrl-C in the first terminal, then run `felixctl context rm fixture` and `rm worker.jwt operator.jwt fixture-ca.pem*` in the second.
+
 ## The code
 
 ### The bound, at the moment a record is owed again

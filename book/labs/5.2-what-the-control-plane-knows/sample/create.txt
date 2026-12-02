@@ -1,0 +1,16 @@
+created stream t1/ns/audit
+consistency         Quorum
+delivery            AtLeastOnce
+durable             true
+incarnation         1796245086294267
+kind                Stream
+namespace           ns
+replication_factor  3
+retention           {"max_age_seconds":null,"max_size_bytes":null}
+routing             jump_hash
+shards              3
+stream              audit
+tenant_id           t1
+STREAM  SHARDS  RF  CONSISTENCY  DELIVERY     DURABLE
+audit   3       3   Quorum       AtLeastOnce  true
+orders  3       3   Quorum       AtLeastOnce  true

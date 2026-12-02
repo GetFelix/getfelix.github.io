@@ -1,0 +1,5 @@
+{"cache":"users","deleted":false,"key":"user/1","offset":3,"shard":0,"value":"ada"}
+{"cache":"users","deleted":false,"key":"user/2","offset":4,"shard":0,"value":"grace"}
+{"cache":"users","deleted":false,"key":"user/1","offset":6,"shard":0,"value":"lovelace"}
+{"cache":"users","deleted":true,"key":"user/2","offset":8,"shard":0}
+{"cache":"users","deleted":false,"key":"user/3","offset":9,"shard":0,"value":"hopper"}

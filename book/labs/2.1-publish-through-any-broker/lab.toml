@@ -1,0 +1,23 @@
+title = "Publishing through a broker that does not lead the shard"
+chapter = "part2/a-publish-arrives.md"
+brokers = 3
+cluster_args = ["--shards", "4", "--replication-factor", "3"]
+rust = "publish-through-any-broker"
+
+[[step]]
+name = "topology"
+expect = [
+  '^stream t1/ns/orders: 4 shard\(s\)',
+  '^2\s+broker-\d\s+127\.0\.0\.1:\d+\s+\S+\s+\d+\s+\w+$',
+]
+
+[[step]]
+name = "publish-each"
+expect = [
+  '\A(?:127\.0\.0\.1:\d+: acknowledged at offset \d+, forwarded: (?:true|false)\n){3}\Z',
+  '\A(?:(?!forwarded: false)[\s\S])*forwarded: false(?:(?!forwarded: false)[\s\S])*\Z',
+]
+
+[[step]]
+name = "read"
+expect = ['^2\t\d+\tvia 127\.0\.0\.1:\d+\n2\t\d+\tvia 127\.0\.0\.1:\d+\n2\t\d+\tvia 127\.0\.0\.1:\d+$']
