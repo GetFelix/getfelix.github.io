@@ -1,0 +1,91 @@
+# Facts stated in book/src/part5/reading-safely.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A read waits for its confirmation no longer than the longest election timeout, 2 seconds by default."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "election_max: Duration::from_secs(2),"
+
+[[pin]]
+claim = "A read waits for its confirmation no longer than the longest election timeout, 2 seconds by default."
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "let patience = Duration::from_millis(self.pace.timers.election_max);"
+
+[[pin]]
+claim = "One round waits about one lease, 1.5 seconds by default."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "lease: Duration::from_millis(1500),"
+
+[[pin]]
+claim = "One round waits about one lease, 1.5 seconds by default."
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "let round_limit = Duration::from_millis(timers.lease.max(timers.heartbeat)).min(patience);"
+
+[[pin]]
+claim = "a read below that trim's floor is held for up to 5 seconds, then refused."
+file = "crates/server/felix-broker/src/broker/subscribe.rs"
+pattern = "const PENDING_TRIM_WAIT: std::time::Duration = std::time::Duration::from_secs(5);"
+
+[[pin]]
+claim = "So it waits for the fleet feature `raft_follower_read`."
+file = "crates/server/felix-common/src/fleet.rs"
+pattern = "pub const RAFT_FOLLOWER_READ: FleetFeature = FleetFeature::new(\"raft_follower_read\");"
+
+[[pin]]
+claim = "A broker that runs alone has the feature from the start."
+file = "services/felix-broker-service/src/node/startup.rs"
+pattern = "broker.allow_raft_follower_reads_when(|| true);"
+
+[[pin]]
+claim = "`OnLeader` is the answer before `raft_follower_read` is finalized."
+file = "services/felix-broker-service/src/shards/raft.rs"
+pattern = "return Err(felix_broker::NotReadable::OnLeader);"
+
+[[pin]]
+claim = "It sends its leader a `ReadIndex` message."
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "body: Request::ReadIndex,"
+
+[[pin]]
+claim = "The larger of the two is what the reader waits for."
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "Ok(bound.max(self.answered_end(term)))"
+
+[[pin]]
+claim = "The same function answers a follower's `ReadIndex` message"
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "Some(term) => self.confirmed_index(term).await.ok(),"
+
+[[pin]]
+claim = "A stream read that fails this way is answered `not_ready`, which a client retries."
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "felix_broker::NotReadable::Settling | felix_broker::NotReadable::OnLeader => {"
+
+[[pin]]
+claim = "sends 64 reads during one round"
+file = "crates/server/felix-replication/src/raft/read_rounds/tests.rs"
+pattern = "let waiting: Vec<_> = (0..64)"
+
+[[pin]]
+claim = "states the property `NoStaleRead`"
+file = "docs/formal/FelixRaftReads.tla"
+pattern = "NoStaleRead == ~staleRead"
+
+[[pin]]
+claim = "`FelixRaftReadsSkipsAnswered` is the exercise above."
+file = "docs/formal/README.md"
+pattern = "| `FelixRaftReadsSkipsAnswered.cfg` |"
+
+[[pin]]
+claim = "`FelixHeadTrimFollowerNoReadIndex`, `FelixHeadTrimLeaderNoReadIndex` and `FelixHeadTrimTailNoReadIndex`"
+file = "docs/formal/README.md"
+pattern = "FelixHeadTrimFollowerNoReadIndex"
+
+[[pin]]
+claim = "only a cluster whose control plane logged that it gave up runs without it"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "new cluster: gave up finalizing fleet features; finalize them with"
+
+[[pin]]
+claim = "Every 0.8 cluster finalizes it by itself, and only a cluster whose control plane"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "    felix_common::fleet::RAFT_FOLLOWER_READ,"

@@ -1,8 +1,16 @@
 # Subscribing
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 8 lines here rest on the mechanism it replaces. Also felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 3 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. All are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > Why register before reading history, and how does a subscriber know it missed something?
 
 *Terms used here:* [replay ring](../appendices/glossary.md#replay-ring), [overflow policy](../appendices/glossary.md#overflow-policy), [delivery envelope](../appendices/glossary.md#delivery-envelope), [cluster client](../appendices/glossary.md#cluster-client).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -109,7 +117,7 @@ So a jump in offsets, less the skipped count, is exactly a drop.
 **A lag report.**
 A jump is only visible once a later record arrives.
 A subscriber that dropped the newest records, on a stream that then goes quiet, would never see one.
-So the broker does not leave it to the jump: it ends a durable-stream subscription at the first record its queue dropped.
+So the broker does not rely on the jump: it ends a durable-stream subscription at the first record its queue dropped.
 It delivers everything queued before the drop, then sends `subscription_lagged` with the offset to resume from.
 It does this even if nothing more is ever published.
 Nothing at or above the drop is delivered, so the report normally arrives before any jump could be seen.
@@ -242,7 +250,8 @@ It fails after about 30 seconds, with a message like `timed out after 210 of 276
 The exact numbers vary from run to run.
 The message blames a slow machine, but here it means lost records: the publisher had finished, so the missing ones were never coming.
 They were published inside the window, after the backlog was copied and before the subscriber registered.
-Without the sleep, the test usually still passes, which is why the lock matters more than any test of it.
+Without the sleep, the test usually still passes.
+The window is too short for a test to hit reliably, so only the lock rules the loss out.
 Revert the change when you are done.
 
 **What an operator would see.** Nothing on the broker: no drop is counted, because no queue was full. Only a subscriber that checks its offsets for jumps would notice, which is why this rule needs a lock and not a metric.
@@ -260,5 +269,5 @@ It then checks that the subscription ends after the first with `lagged() == Some
 
 ## What comes next
 
-This ends the record's life inside one broker.
-[The whole path](the-whole-path.md) puts the five stages back together, with the rules that keep them in order.
+This ends the record's life inside one broker, told as logic.
+[Tasks, threads and blocking](tasks-threads-and-blocking.md) walks the same path again, asking which task or thread runs each stage and where each one may wait.

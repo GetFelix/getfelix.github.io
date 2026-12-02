@@ -2,7 +2,7 @@
 
 > What travels between brokers, and how does a forwarded publish keep its guarantees?
 
-*Terms used here:* [broker](../appendices/glossary.md#broker), [frame](../appendices/glossary.md#frame), [leader](../appendices/glossary.md#leader), [term](../appendices/glossary.md#term), [Raft group](../appendices/glossary.md#raft-group), [committed](../appendices/glossary.md#committed), [unknown outcome](../appendices/glossary.md#unknown-outcome).
+*Terms used here:* [broker](../appendices/glossary.md#broker), [frame](../appendices/glossary.md#frame), [leader](../appendices/glossary.md#leader), [term](../appendices/glossary.md#term), [Raft group](../appendices/glossary.md#raft-group), [committed](../appendices/glossary.md#committed), [unknown outcome](../appendices/glossary.md#unknown-outcome), [internal listener](../appendices/glossary.md#internal-listener), [peer](../appendices/glossary.md#peer), [correlation id](../appendices/glossary.md#correlation-id), [capability](../appendices/glossary.md#capability), [entry broker](../appendices/glossary.md#entry-broker).
 
 ## The short answer
 
@@ -61,7 +61,7 @@ Here every message has a layout of its own, so the header carries a **kind**: a 
 The rule from the client protocol still holds.
 A broker never interprets a kind it does not know, because the kind says how to read the body.
 
-An unknown kind does not end the connection, though.
+An unknown kind does not end the connection.
 The header says how long the body is, so the reader steps over it.
 Every body starts with a **correlation id**, a number the requester chose, and every answer repeats it.
 So the reader can answer "unsupported kind" to the right request and carry on.
@@ -113,7 +113,7 @@ It tells Raft the member is unreachable, with a reason that names both ranges, l
 A peer that offers `RAFT` and states no layouts is read as reading layout 6, the layout every build had when the range was added.
 That reading is frozen.
 It is never read as "the same as me".
-[Negotiation, not versions](negotiation-not-versions.md) showed the same rule for a client that says nothing about its flags.
+[Negotiation, not versions](negotiation-not-versions.md) showed the same rule in `ORIGINAL_V1_FLAGS`.
 
 ### What travels
 
@@ -198,11 +198,11 @@ The entry broker sorts every outcome by one question: could the leader already h
 | `NotLeader` | No | Tries the broker it names |
 | `Unavailable`, `Overload`, `StaleRoute` | No, refused before writing | Tries again after a short pause |
 | `Unauthorized` | No | Tells the client it is forbidden |
-| `StorageFailed`: proposed, but not committed in time | Unknown | Tells the client the outcome is unknown |
+| `StorageFailed`: proposed, but its commit was not confirmed | Unknown | Tells the client the outcome is unknown |
 | The connection dropped, or no answer came in time | Unknown | Tells the client the outcome is unknown |
 
 It makes at most three attempts, inside a time budget shorter than the client's own wait.
-A redirect back to a broker it has already tried is a loop, and ends the attempts.
+A redirect back to a broker it has already tried, at the same term, is a loop, and ends the attempts.
 
 The last two rows are never retried.
 The batch may be in the leader's log, and a second copy sent from inside the cluster would be a duplicate the client could not see.
@@ -232,7 +232,7 @@ What to notice:
 - The check is in the read loop, ahead of every handler, so no kind of request can skip it.
 - The refusal is written, then the whole connection is closed with its own close code. A peer that skips the greeting is not one of Felix's, so it gets no second stream.
 
-### Silence is layout 6
+### A peer that states no layouts
 
 This is how a sender picks a Raft layout for a peer, in `crates/server/felix-replication/src/raft/wire.rs`:
 
@@ -345,11 +345,10 @@ Two fail.
 It counts the messages sent to a silent peer and expects none, and one was sent.
 Revert the change when you are done.
 
-**What an operator would see.** During an upgrade across a layout change, the older brokers would refuse every Raft message from the newer ones. Groups with members on both would lose those members, and `felix_broker_raft_peer_refusals_total` would stay at zero.
+**What an operator would see.** During an upgrade across a layout change, the older brokers would refuse every Raft message from the newer ones.
+Groups with members on both would lose those members, and `felix_broker_raft_peer_refusals_total` would stay at zero.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Renewing a broker's certificate
 
@@ -363,7 +362,7 @@ Felix's production advice on this chapter's topics, kept here so it does not int
 
 ## Further reading
 
-- [Broker-internal forwarding protocol](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/internal-protocol.md), "Framing", "Handshake", "Capabilities", "Retrying a forwarded publish" and "The transport".
+- [Broker-internal forwarding protocol](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/internal-protocol.md), "Framing", "Handshake", "Capabilities", "Retrying a forwarded publish" and "The transport". Parts of this page are out of date at this release.
 - [Threat model](https://docs.getfelix.dev/security/threat-model/), "Broker to broker": what a peer can and cannot do.
 - [Errors](https://docs.getfelix.dev/clients/errors/): `unacknowledged` and `storage`, and what each client calls an unknown outcome.
 

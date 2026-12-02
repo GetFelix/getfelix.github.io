@@ -1,0 +1,86 @@
+# Facts stated in book/src/part1/keys-and-shards.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Felix hashes the key's bytes with FNV-1a, then mixes the result with a finalizer"
+file = "crates/protocol/felix-wire/src/routing.rs"
+pattern = "// FNV-1a with a finalizer, written out rather than taken from a hasher"
+
+[[pin]]
+claim = "**No key means shard 0.**"
+file = "crates/protocol/felix-wire/src/routing.rs"
+pattern = "/// No key is shard 0 under either mapping"
+
+[[pin]]
+claim = "Felix has two: **modulo** and **jump hashing**."
+file = "crates/protocol/felix-wire/src/routing.rs"
+pattern = "pub enum ShardRouting {"
+
+[[pin]]
+claim = "A cache's keys always use modulo."
+file = "services/felix-broker-service/src/serving/cache_routing.rs"
+pattern = "let shard = shard_for(shards, Some(key.as_bytes()));"
+
+[[pin]]
+claim = "by finalizing the `jump_hash_routing` fleet feature when its first broker registers"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "felix_common::fleet::JUMP_HASH_ROUTING,"
+
+[[pin]]
+claim = "A new stream gets jump hashing once the `jump_hash_routing` fleet feature is finalized"
+file = "crates/server/felix-common/src/fleet.rs"
+pattern = "pub const JUMP_HASH_ROUTING: FleetFeature = FleetFeature::new(\"jump_hash_routing\");"
+
+[[pin]]
+claim = "do new streams use modulo, refusing a create request that asks for jump hashing"
+file = "services/felix-controlplane-service/src/api/streams.rs"
+pattern = "\"routing jump_hash needs the {} fleet feature to be finalized\","
+
+[[pin]]
+claim = "Afterwards a create request can still ask for modulo explicitly."
+file = "services/felix-controlplane-service/src/api/streams.rs"
+pattern = "(Some(StreamRouting::Modulo), _) => Ok(StreamRouting::Modulo),"
+
+[[pin]]
+claim = "At this release Felix cannot change a stream's shard count after creation"
+file = "docs-site/src/content/docs/features/sharding.md"
+pattern = "The shard count is set when the stream is created. Felix cannot reshard a"
+
+[[pin]]
+claim = "This is the modulo mapping, from `crates/protocol/felix-wire/src/routing.rs`:"
+file = "crates/protocol/felix-wire/src/routing.rs"
+pattern = "Some(key) => (finalize(fnv1a(key)) % u64::from(shards)) as u32,"
+
+[[pin]]
+claim = "The constants and the floating-point arithmetic are the paper's exactly, as the function's doc comment says."
+file = "crates/protocol/felix-wire/src/routing.rs"
+pattern = "/// Jump consistent hash, as published: the constants and the float arithmetic"
+
+[[pin]]
+claim = "The routing tests are in `crates/protocol/felix-wire/src/routing/tests.rs`:"
+file = "crates/protocol/felix-wire/src/routing/tests.rs"
+pattern = "fn jump_hash_moves_only_the_keys_a_new_shard_takes() {"
+
+[[pin]]
+claim = "`jump_hash_moves_only_the_keys_a_new_shard_takes` places 10,000 keys on 8 shards and then on 9."
+file = "crates/protocol/felix-wire/src/routing/tests.rs"
+pattern = "let keys: Vec<String> = (0..10_000).map(|i| format!(\"key-{i}\")).collect();"
+
+[[pin]]
+claim = "and modulo to move more than 8,000."
+file = "crates/protocol/felix-wire/src/routing/tests.rs"
+pattern = "assert!(moved(ShardRouting::Modulo) > 8_000);"
+
+[[pin]]
+claim = "the headline one reports `jump hash moved 8930 of 10000`"
+file = "crates/protocol/felix-wire/src/routing/tests.rs"
+pattern = "\"jump hash moved {jump_moved} of 10000\""
+
+[[pin]]
+claim = "`shard_for_routing`, in the same file, picks the function for a stream's mapping."
+file = "crates/protocol/felix-wire/src/routing.rs"
+pattern = "pub fn shard_for_routing(routing: ShardRouting, shards: u32, routing_key: Option<&[u8]>) -> u32 {"
+
+[[pin]]
+claim = "Jump hashing keeps most keys in place should a stream's shard count ever grow."
+file = "docs-site/src/content/docs/features/sharding.md"
+pattern = "most keys in place should a stream's shard count ever grow. Caches always"

@@ -1,8 +1,16 @@
 # The cluster client
 
+<!-- Revisit before v0.8.0. felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 2 lines here rest on an in-memory shard having no log and one placed owner, and on its generation not being a Raft term. The issue does not say whether such a stream gains offsets. Decided for 0.8 and not built at v0.8.0-preview.2. -->
+
 > How does a client find the right broker for every shard?
 
 *Terms used here:* [cluster client](../appendices/glossary.md#cluster-client), [routing key](../appendices/glossary.md#routing-key), [shard count](../appendices/glossary.md#shard-count), [leader](../appendices/glossary.md#leader), [entry broker](../appendices/glossary.md#entry-broker), [publish ack](../appendices/glossary.md#publish-ack), [retry class](../appendices/glossary.md#retry-class), [idempotent producer](../appendices/glossary.md#idempotent-producer).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -16,10 +24,9 @@ When a broker it was sent to says "not me", the client drops what it believed an
 
 ## How it works
 
-Felix's Rust client has two types.
-A `Connection` talks to one broker.
+The previous chapter's `Connection` talks to one broker.
 A `Client`, the **cluster client**, holds a `Connection` for each broker it reaches, and is what an application should use, on one broker or many.
-The Python, TypeScript and C clients wrap the Rust client, and the C# client wraps the C one, so they behave the same way.
+The Python, Node.js and C clients wrap the Rust client, and the C# client wraps the C one, so they behave the same way.
 
 A client has three things to find out, and it asks a broker for each.
 
@@ -46,8 +53,7 @@ That broker becomes its **entry broker**: the one it sends anything it has no be
 
 It then sends `topology`.
 The broker answers with the brokers a client may connect to, as the control plane last described them.
-A broker is listed only if it has been told where clients reach it, with `FELIX_CLIENT_ADVERTISE_ADDR`.
-One that has not is left out, because handing over an address that would refuse the connection is worse than handing over none.
+A broker is listed only if it has been told where clients reach it, with `FELIX_CLIENT_ADVERTISE_ADDR`, because handing over an address that would refuse the connection is worse than handing over none.
 
 The client keeps a list of every address worth trying, its **endpoints**.
 Each topology answer rebuilds that list, so a broker that has left the cluster stops being tried.
@@ -59,16 +65,14 @@ The client resolves it when it is handed one, and checks that broker's certifica
 
 ### One connection per broker
 
-The client keeps one `Connection` for each broker, whatever the broker is to it.
-The entry broker, a shard's leader and the target of a redirect are often the same broker, and they share it.
-Every stream to that broker is multiplexed on one QUIC connection: publishes, subscriptions, cache requests and the three questions above.
+The client keeps one `Connection` for each broker, whatever the broker is to it, so an entry broker that also leads a shard is connected to once.
+Every stream to that broker, the three questions above included, is multiplexed on one QUIC connection, in the shared layout [A connection](a-connection.md#how-many-quic-connections) described.
 A second connection opens only when the first is carrying all the streams it can, up to `cluster_conn_pool`, 8 by default.
 
 ### Working out the shard
 
-[Keys and shards](../part1/keys-and-shards.md) showed that the hash from a routing key to a shard is defined once, in felix-wire.
-The client is why.
-It links the same crate, so it computes the same shard as the broker for the same key.
+[Keys and shards](../part1/keys-and-shards.md) showed that the hash from a routing key to a shard is defined once, in felix-wire, so that clients can use it.
+The client links the same crate, so it computes the same shard as the broker for the same key.
 
 It needs two facts first: the stream's shard count, and whether the stream maps keys by modulo or by jump hashing.
 The client's code calls the pair the stream's **width**.
@@ -84,7 +88,7 @@ It also asks again every 5 seconds while it publishes to the stream.
 ### Finding the leader
 
 The shard number says which log a record belongs to.
-The client still has to find the broker that leads it, and it has two ways to learn.
+The client learns which broker leads that log in two ways.
 
 **It asks.**
 The first publish to a stream sends `shard_owners`, and waits up to a second for the answer.
@@ -127,7 +131,7 @@ The client needs to do nothing, and pays for it in throughput: the record is dec
 Or it can **redirect**: refuse with `not_leader`, name the leader and its address, and let the client go there.
 Its retry class is `redirect`, which says nothing was applied.
 A subscribe, a consumer-group request and an idempotent publish are redirected.
-A subscription has to be served by a broker that holds the shard.
+A subscription has to be served by a broker that holds a copy of the shard, its leader or a follower that knows the leader.
 An idempotent publish must reach the leader by one path only, as [Idempotent producers](../part4/idempotent-producers.md) explained.
 
 The cluster client follows a redirect by itself.
@@ -175,8 +179,7 @@ The client backs off and tries again, under its **reconnect policy**:
 | `deadline` | none | The whole call, across every attempt and wait |
 
 Each wait is a random time between zero and its ceiling.
-Every client of a cluster notices a failover at the same moment.
-Without the randomness they would all arrive together at the broker that was just elected.
+Every client of a cluster notices a failover at the same moment, and without the randomness they would all arrive together at the broker that was just elected.
 
 A broker that does not answer at all is a different case.
 The client replaces its entry broker with another endpoint, trying the one that just failed last, and asks `topology` again.
@@ -188,15 +191,14 @@ A rollout that restarts every broker at a new address leaves a client holding on
 
 ### What a single connection lacks
 
-A `Connection` is one broker's connections, and it is the building block the cluster client is made of.
-Used alone, it has three gaps:
+A `Connection` used alone, without the cluster client, has three gaps:
 
 - Its broker failing ends it for good, while every other broker could have served.
 - Every publish to a shard its broker does not lead is forwarded, for as long as it runs.
 - A `not_leader` reaches the caller as an error to act on, where the cluster client would have followed it.
 
 Felix's tools use it to talk to one named broker.
-An application should use the cluster client even against a single broker, where discovery simply finds nothing to add.
+An application should use the cluster client even against a single broker, where discovery finds nothing to add.
 
 ## The code
 
@@ -287,8 +289,7 @@ The record would still land in the right shard, since the broker decides.
 But every keyed publish would be forwarded, and two batches with one key could travel by two connections and arrive out of order.
 
 **Asking a deposed leader again.**
-A client that backed off and asked the same broker would spend its retry budget on a broker that will not lead that shard again.
-The publish would be late, or fail, although the cluster was healthy and another broker was ready to take it.
+A client that backed off and asked the same broker again would spend its retry budget there, and the publish would be late, or fail, while another broker was ready to take it.
 The exercise below removes the immediate re-route.
 
 **Following redirects without a bound.**
@@ -343,13 +344,11 @@ Revert the change when you are done.
 
 ## Operating notes
 
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
 ### Tell each broker where clients reach it
 
 <div class="in-production">
 
-**In production:** set `FELIX_CLIENT_ADVERTISE_ADDR` on every broker, to a DNS name where you can. See the [environment variable reference](https://docs.getfelix.dev/reference/environment-variables/).
+**In production:** set `FELIX_CLIENT_ADVERTISE_ADDR` on every broker, to a DNS name where you can. See the [environment variable reference](https://docs.getfelix.dev/reference/environment-variables/#node-identity-and-membership).
 
 **Why:** A broker with no advertised client address is left out of `topology`, and a redirect or an owner hint that names it carries no address. Clients then reach it only through a seed, and its shards only by forwarding. A name survives the broker moving to a new IP, and the client checks the broker's certificate against it.
 

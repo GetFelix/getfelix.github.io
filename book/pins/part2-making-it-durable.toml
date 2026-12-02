@@ -1,0 +1,81 @@
+# Facts stated in book/src/part2/making-it-durable.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The fsync mode, `FELIX_DURABLE_FSYNC_MODE`, sets when a broker's logs move records"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "\"FELIX_DURABLE_FSYNC_MODE must be one of none, periodic, on_commit (got {other:?})\""
+
+[[pin]]
+claim = "| `periodic` (the default) | On a timer, every 250 ms by default |"
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "interval: Duration::from_millis(250),"
+
+[[pin]]
+claim = "| `periodic` (the default) | On a timer, every 250 ms by default |"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "interval: interval.unwrap_or(Duration::from_millis(250)),"
+
+[[pin]]
+claim = "A shard's Raft log follows these modes only once the fleet feature `raft_written_commit` is finalized."
+file = "crates/server/felix-common/src/fleet.rs"
+pattern = "pub const RAFT_WRITTEN_COMMIT: FleetFeature = FleetFeature::new(\"raft_written_commit\");"
+
+[[pin]]
+claim = "Under `none`, a Raft log flushes once a second instead of only at a seal"
+file = "services/felix-broker-service/src/shards/raft.rs"
+pattern = "const NONE_RAFT_FLUSH: Duration = Duration::from_secs(1);"
+
+[[pin]]
+claim = "A broker with hundreds of idle shards therefore issues no fsyncs for them."
+file = "docs/durable-storage.md"
+pattern = "durable offset already at the tail. A broker with hundreds of idle shard logs"
+
+[[pin]]
+claim = "once 256 of its batches are waiting for their commits"
+file = "crates/server/felix-broker/src/stream/committed.rs"
+pattern = "pub const ANSWERED_AHEAD: usize = 256;"
+
+[[pin]]
+claim = "or the oldest has waited a quarter of the quorum timeout"
+file = "crates/server/felix-broker/src/stream/committed.rs"
+pattern = "const ANSWERED_LAG_SHARE: u32 = 4;"
+
+[[pin]]
+claim = "(`FELIX_PUBLISH_QUORUM_TIMEOUT_MS`, 5 s by default)"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_PUBLISH_QUORUM_TIMEOUT_MS: u64 = 5_000;"
+
+[[pin]]
+claim = "`felix_storage_sync_batch_appends` should be well above 1"
+file = "crates/server/felix-storage/src/metrics_names.rs"
+pattern = "pub const SYNC_BATCH_APPENDS: &str = \"felix_storage_sync_batch_appends\";"
+
+[[pin]]
+claim = "At one publisher, 253 durable appends a second."
+file = "docs/durable-storage.md"
+pattern = "253 durable appends/second at"
+
+[[pin]]
+claim = "At 64 concurrent publishers, 14,387 a second, on the same code path."
+file = "docs/durable-storage.md"
+pattern = "14,387 at concurrency 64, a 57× gain from the same code path."
+
+[[pin]]
+claim = "`acknowledges_before_sync` is true for every mode but `on_commit`."
+file = "crates/server/felix-storage/src/disk_log/sync.rs"
+pattern = "!matches!(self.mode, FsyncMode::OnCommit)"
+
+[[pin]]
+claim = "`concurrent_appends_share_one_flush` checks that 32 concurrent appends cost fewer than 32 flushes."
+file = "crates/server/felix-storage/src/disk_log/sync/tests.rs"
+pattern = "assert!(count < 32, \"expected group commit, got {count} flushes\");"
+
+[[pin]]
+claim = "`a_covered_waiter_returns_without_the_flush_lock` fails with `a covered waiter waited for the flush lock`."
+file = "crates/server/felix-storage/src/disk_log/sync/tests.rs"
+pattern = ".expect(\"a covered waiter waited for the flush lock\")"
+
+[[pin]]
+claim = "The Raft log's flush task has a test of its own, `one_flush_answers_every_waiting_append`."
+file = "crates/server/felix-storage/src/raft_log/tests/flush_queue.rs"
+pattern = "async fn one_flush_answers_every_waiting_append() {"

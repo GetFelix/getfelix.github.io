@@ -136,6 +136,30 @@ pre.mermaid {
     color: var(--sidebar-active);
 }
 
+/* "Changing before 0.8.0" boxes: a chapter that describes something felix has
+   decided to change before the release the book targets. Under the "Terms
+   used here" line. Remove the box when the chapter is rewritten. */
+.coming-change {
+    margin: 1.25em 0 1.5em;
+    padding: 0.75em 1.1em;
+    border-left: 3px solid #b7791f;
+    border-radius: 0 6px 6px 0;
+    background: rgba(183, 121, 31, 0.10);
+}
+.coming-change p {
+    margin: 0.4em 0;
+}
+.coming-change strong:first-child {
+    color: #b7791f;
+}
+.navy .coming-change {
+    border-left-color: #e0a44a;
+    background: rgba(224, 164, 74, 0.10);
+}
+.navy .coming-change strong:first-child {
+    color: #e0a44a;
+}
+
 /* Listing captions sit under a felix excerpt, as figure captions sit under a
    diagram. felix_book.py writes them from a "Listing:" line. */
 .listing-caption {

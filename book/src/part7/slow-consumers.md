@@ -1,14 +1,22 @@
 # Slow consumers
 
+<!-- Revisit before v0.8.0. felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 3 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. Decided for 0.8 and not built at v0.8.0-preview.2. -->
+
 > What happens to a subscription when the application reads slower than records arrive?
 
 *Terms used here:* [overflow policy](../appendices/glossary.md#overflow-policy), [lag report](../appendices/glossary.md#lag-report), [event stream](../appendices/glossary.md#event-stream), [event batch](../appendices/glossary.md#event-batch), [durable stream](../appendices/glossary.md#durable-stream), [in-memory stream](../appendices/glossary.md#in-memory-stream), [cluster client](../appendices/glossary.md#cluster-client).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
 A record passes through a chain of bounded queues between the broker's fanout and the application's handler.
 Some of them wait when they are full, and some drop.
-Every one that waits is private to one subscription, so its waiting costs nobody else.
+Every wait a slow reader can cause is private to its own subscription, so the waiting costs nobody else.
 The waiting backs up to the first queue that drops, and there the subscription loses records.
 
 On a durable stream a drop is never silent, wherever in the chain it happens.
@@ -73,7 +81,7 @@ It cannot wait for one of them, because the others share it.
 So it keeps a short queue of frames for each subscription, behind that subscription's write in progress.
 A frame that arrives when its subscription already has 64 waiting is dropped, and the others are written as before.
 
-That is a second place a broker can drop, and it is treated exactly as the first.
+That is a second place a broker can drop, and it is treated the same way as the first.
 The drop is recorded in the same account as the subscriber queue's drops.
 On a durable stream the writer then sheds every later frame for that subscription too.
 The client sees the drop as the point where its stream stops, never as a hole with later records after it.
@@ -99,7 +107,7 @@ The connection writer goes on writing the connection's other streams, and the st
 
 **In production:** give a reader with bursty processing more room, with `client_sub_queue_capacity`, and hand slow work to a task over a bounded channel instead of doing it in the read loop. See [Slow consumers](https://docs.getfelix.dev/clients/resilient-clients/#slow-consumers).
 
-**Why:** Work done in the read loop holds up the next record, so the client's queue fills while the handler runs. A larger queue makes drops rarer, and it does not change what a drop is. The Python, TypeScript, C# and C clients take the defaults and do not expose these settings.
+**Why:** Work done in the read loop holds up the next record, so the client's queue fills while the handler runs. A larger queue makes drops rarer, and it does not change what a drop is. The Python, Node.js, C and C# clients take the defaults and do not expose these settings.
 
 </div>
 
@@ -186,7 +194,7 @@ Client drops with no broker drops mean the application is the slow stage, and th
 Broker drops with a high `felix_sub_egress_bytes` mean frames are waiting behind flow control: the network, or a client that stopped reading.
 Broker drops with little waiting to be written mean the queue itself overflowed, from a burst or from records too large for its byte bound.
 
-### The trade
+### What Felix gives up
 
 A bounded chain has to give something up when the reader is slower than the writer, for long enough.
 Felix gives up the reader's place.
@@ -233,9 +241,10 @@ The three choices, from `crates/sdk/felix-client/src/config.rs`:
 
 Listing: The client's queue policy.
 
-The doc comment on `Block` states its cost: it stops reading the event stream.
-The one on `DropOld` is candid that it does not yet do what its name says.
-A bounded channel cannot evict what it holds, the same limit [Fanout](../part2/fanout.md#bounded-queues-and-who-pays-for-a-slow-subscriber) met on the broker.
+What to notice:
+
+- The doc comment on `Block` states its cost: it stops reading the event stream.
+- The one on `DropOld` says that it does not yet do what its name says. A bounded channel cannot evict what it holds, the same limit [Fanout](../part2/fanout.md#bounded-queues-and-who-pays-for-a-slow-subscriber) met on the broker.
 
 ### The broker's writer sheds for one subscription
 
@@ -310,7 +319,6 @@ In `run_subscription_io_task`, in `pipeline.rs`, let a dropped frame on a durabl
 ```
 
 Before you run it, predict what the application's second `next_event` call returns.
-
 Run the client's lag tests again.
 One fails, `the_clients_own_drop_ends_the_subscription`, after five seconds:
 
@@ -323,11 +331,9 @@ The records at 8 and 9 were dropped, the stream is still open, and no error was 
 The application waits for records that are not coming, and believes it is up to date.
 Revert the change when you are done.
 
-**What an operator would see.** `felix_client_sub_dispatch_dropped_total` would rise on the client, and nothing on the broker. The consumer would fall silent without an error, and would start again only when a later record happened to arrive.
+**What an operator would see.** `felix_client_sub_queue_dropped_total` would rise on the client, and nothing on the broker. The consumer would fall silent without an error, and would start again only when a later record happened to arrive.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Watch a subscription fall behind before it drops
 

@@ -1,8 +1,16 @@
 # Event and ack frames
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 7 lines here rest on the mechanism it replaces. Also felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 1 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. Also felix #3362 (a 0.8 baseline feature set; its remaining work removes the broker's JSON publish path): about 1 lines here rest on brokers accepting JSON publishes. All are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > What does each kind of frame carry, and where does a client's error come from?
 
-*Terms used here:* [frame](../appendices/glossary.md#frame), [flags](../appendices/glossary.md#flags), [control stream](../appendices/glossary.md#control-stream), [binary batch](../appendices/glossary.md#binary-batch), [offset](../appendices/glossary.md#offset), [frame shape](../appendices/glossary.md#frame-shape), [lag report](../appendices/glossary.md#lag-report), [unknown outcome](../appendices/glossary.md#unknown-outcome).
+*Terms used here:* [frame](../appendices/glossary.md#frame), [flags](../appendices/glossary.md#flags), [control stream](../appendices/glossary.md#control-stream), [binary batch](../appendices/glossary.md#binary-batch), [offset](../appendices/glossary.md#offset), [frame shape](../appendices/glossary.md#frame-shape), [lag report](../appendices/glossary.md#lag-report), [unknown outcome](../appendices/glossary.md#unknown-outcome), [event stream](../appendices/glossary.md#event-stream), [event batch](../appendices/glossary.md#event-batch), [base offset](../appendices/glossary.md#base-offset), [publish ack](../appendices/glossary.md#publish-ack), [request id](../appendices/glossary.md#request-id), [error code](../appendices/glossary.md#error-code), [retry class](../appendices/glossary.md#retry-class), [baseline](../appendices/glossary.md#baseline), [extension word](../appendices/glossary.md#extension-word), [golden vector](../appendices/glossary.md#golden-vector).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). Felix 0.8.0 is set to remove the broker's JSON publish path, as part of making a baseline set of features mandatory ([#3362](https://github.com/GetFelix/felix/issues/3362)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -12,7 +20,7 @@ A **publish ack** answers one acknowledged publish, by the request id the publis
 Every other answer is a JSON message.
 
 A failed request is answered with three things: a message for people, an **error code** that says what went wrong, and a **retry class** that says what the client may do next.
-The class travels apart from the code.
+The class is sent beside the code, not worked out from it.
 So a client that meets a code it has never seen still knows whether sending the request again is safe.
 
 ## How it works
@@ -82,7 +90,7 @@ The **skipped count** says how many offsets just below the base offset hold no e
 [Subscribing](../part2/subscribing.md) used it to tell a Raft entry of the log's own from a dropped record.
 It is written only when it is not zero, so nearly every batch is the offsets-only frame.
 
-Felix 0.8 has a **baseline**: a set of flags every client must offer when it authenticates, or the broker refuses it.
+The 0.8 **baseline**, from [Frames and flags](frames-and-flags.md), is the set of flags every client must offer when it authenticates, or the broker refuses it.
 Offsets and the skipped count are in the baseline.
 The publisher and the append times are not, and nor is the extension.
 A client asks for those when its application wants them.
@@ -90,8 +98,7 @@ A client asks for those when its application wants them.
 
 ### The extension word
 
-The flag word has 16 bits, and all of them are taken.
-The last one, `FLAG_EXTENDED`, opens a second word.
+[Frames and flags](frames-and-flags.md) showed that the last flag, `FLAG_EXTENDED`, opens a second word.
 A frame that sets it starts its body with a 32-bit **extension word**, ahead of every other field.
 Each bit of that word changes the layout, the way a flag does.
 
@@ -172,7 +179,8 @@ A **retry class** is one of five answers to the question "may I send this again?
 The two are separate on purpose.
 A newer broker may send a code an older client has never seen.
 The client keeps it as an unknown code, and follows its class.
-That is the opposite of the rule for flags, and for a reason: nothing about the frame's layout depends on a code, so not knowing one cannot misread the frame.
+That is the opposite of the rule for flags.
+Nothing about the frame's layout depends on a code, so not knowing one cannot make a client misread the frame.
 
 An unknown class has no such fallback.
 A client reads it as `fatal`.
@@ -340,11 +348,10 @@ The error with the class `someday` is now read as safe to send again.
 Its code was `internal`, which usually means the write may have been applied.
 Revert the change when you are done.
 
-**What an operator would see.** Nothing on the broker. After a broker upgrade that added a class, clients built this way would resend writes they should have reported, and some records would appear twice.
+**What an operator would see.** Nothing on the broker.
+After a broker upgrade that added a class, clients built this way would resend writes they should have reported, and some records would appear twice.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Branch on the retry class
 

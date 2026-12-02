@@ -1,8 +1,16 @@
 # One kind of log, many semantics
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 2 lines here rest on the mechanism it replaces. Also felix #3360 (a consumer group's claim becomes leader-held with a visibility lease, not an entry in the log; a failover redelivers claimed records): about 3 lines here rest on claim entries. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How can a stream, a cache and a queue all be built from the same kind of log?
 
 *Terms used here:* [offset](../appendices/glossary.md#offset), [shard](../appendices/glossary.md#shard), [durable stream](../appendices/glossary.md#durable-stream), [consumer group](../appendices/glossary.md#consumer-group).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will have a shard's leader hold a consumer group's claims itself, under a visibility lease, where today each claim is an entry in the log. A change of leader will then hand claimed records out again ([#3360](https://github.com/GetFelix/felix/issues/3360)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -49,9 +57,8 @@ A watcher is told every put and delete, in the order the log holds them.
 
 ### What logs share, and what they do not
 
-Every log, whatever reads it, is kept by the same log engine.
-That engine provides four things: durability, recovery after a crash, placement of shards on brokers, and replication.
-None of the semantics reimplements any of them, so a cache shard is as durable and as replicated as a stream shard.
+Every log, whatever reads it, is kept by the same log engine, as [What Felix is for](what-felix-is-for.md) said.
+The engine provides durability, recovery after a crash, placement of shards on brokers, and replication, so a cache shard is as durable and as replicated as a stream shard.
 
 What logs do not share is order.
 Each log is ordered on its own, and stream shards and cache shards are routed independently.
@@ -68,10 +75,7 @@ A stream is the plainest reading.
 The log holds the records as published.
 A subscriber holds an offset, and the broker keeps a bounded queue for it.
 Nothing needs rebuilding after a restart, because a subscriber's position comes from the client.
-
-Ordering is per shard.
-Two records in one shard arrive in the order they were written.
-Two records in different shards have no order between them, because they are different logs.
+Two records in one shard arrive in the order they were written, and records in different shards have no order between them.
 
 ### Caches: a log of their own, folded into a table
 
@@ -135,11 +139,10 @@ A consumer group is a position in a stream shard's log, shared by all the group'
 That shared position is the group's **cursor**.
 The records themselves are the stream's.
 
-The group's own state is small: its cursor, and the offsets it gave up on, called **dead letters**.
-In a cluster, each change to that state is itself an entry in the stream shard's log, beside the published records.
+The group's own state is small: its cursor, the offsets currently out with a consumer, the offsets finished out of order above the cursor, and the offsets it gave up on, called **dead letters**.
+Each change to that state is itself an entry in the stream shard's log, beside the published records.
 Every copy of the shard reads those entries in the same order and computes the same state, so a new leader knows where the group had got to.
 Subscribers are never shown these entries.
-A shard with no copies to keep in step stores the same state in a small store of its own beside the log.
 
 A consumer claims a record, works on it, and acknowledges it.
 A claim that is not answered within the group's visibility timeout lapses, and the record is handed out again.
@@ -240,7 +243,7 @@ The function returns the new position only if it moved, so the caller records a 
 
 ## What goes wrong if you get this wrong
 
-**Three storage systems instead of one log engine.**
+**A separate storage system for caches.**
 If the cache were a separate storage system, with a format and code of its own, it would need its own durability, recovery and replication.
 Each would be a second implementation of something the log engine already gets right, with its own bugs.
 Because a cache shard is a log of the same kind as a stream shard, it is replicated by the same machinery.
@@ -288,8 +291,6 @@ cargo test -p felix-replication --features raft --lib raft::cache::
 
 ## Operating notes
 
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
 ### Durable streams and retention
 
 <div class="in-production">
@@ -303,7 +304,7 @@ Felix's production advice on this chapter's topics, kept here so it does not int
 ## Further reading
 
 - Part 6, [Projections](../part6/index.md): each of these readings in depth, from the broker's side.
-- [One core log, many semantics](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/projections.md): what each reading promises, with the test for each claim. Its cache and counter sections are out of date at this release.
+- [One core log, many semantics](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/projections.md): what each reading promises, with the test for each claim. Parts of this page are out of date at this release.
 - [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Cache and counters": the cache's table, snapshots, expiry and the size bound.
 - [Cache](https://docs.getfelix.dev/features/cache/): TTLs, conditional writes and keyed watches.
 - [Queues](https://docs.getfelix.dev/features/queues/): claims, acknowledgements, redelivery and dead letters.

@@ -1,0 +1,131 @@
+# Facts stated in book/src/part8/tokens-and-rbac.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "| `iss` | Always `felix-auth` |"
+file = "services/felix-controlplane-service/src/auth/felix_token.rs"
+pattern = "pub const ISSUER: &str = \"felix-auth\";"
+
+[[pin]]
+claim = "`felix-broker` for a token shown to brokers"
+file = "services/felix-controlplane-service/src/auth/felix_token.rs"
+pattern = "pub const BROKER_AUDIENCE: &str = \"felix-broker\";"
+
+[[pin]]
+claim = "`felix-controlplane` for the control plane's own API"
+file = "services/felix-controlplane-service/src/auth/felix_token.rs"
+pattern = "pub const CONTROLPLANE_AUDIENCE: &str = \"felix-controlplane\";"
+
+[[pin]]
+claim = "An access token lives 900 seconds by default."
+file = "services/felix-controlplane-service/src/auth/exchange.rs"
+pattern = ".unwrap_or(900),"
+
+[[pin]]
+claim = "keep `FELIX_EXCHANGE_TOKEN_TTL_SECONDS` short"
+file = "services/felix-controlplane-service/src/auth/exchange.rs"
+pattern = "std::env::var(\"FELIX_EXCHANGE_TOKEN_TTL_SECONDS\")"
+
+[[pin]]
+claim = "served at `/v1/tenants/{tenant_id}/.well-known/jwks.json`"
+file = "services/felix-controlplane-service/src/auth/jwks.rs"
+pattern = "path = \"/v1/tenants/{tenant_id}/.well-known/jwks.json\","
+
+[[pin]]
+claim = "fetches each cached tenant's keys again 10 minutes after the last successful fetch"
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const JWKS_RENEW_EVERY: Duration = Duration::from_secs(10 * 60);"
+
+[[pin]]
+claim = "A failed renewal is retried after 15 seconds"
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const JWKS_RETRY_MIN: Duration = Duration::from_secs(15);"
+
+[[pin]]
+claim = "doubling up to 5 minutes"
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const JWKS_RETRY_MAX: Duration = Duration::from_secs(5 * 60);"
+
+[[pin]]
+claim = "Keys with no successful fetch for 24 hours are no longer used."
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const JWKS_MAX_STALENESS: Duration = Duration::from_secs(24 * 60 * 60);"
+
+[[pin]]
+claim = "spending at most 5 seconds"
+file = "services/felix-broker-service/src/node/sync.rs"
+pattern = "const JWKS_WARM_BUDGET: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "a failed fetch is remembered for 5 seconds"
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const JWKS_MISS_TTL: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "at most 8 fetches run at once"
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const JWKS_FETCH_CONCURRENCY: usize = 8;"
+
+[[pin]]
+claim = "one request<br/>per tenant, 5 second limit"
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const JWKS_FETCH_TIMEOUT: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "at most once every 10 seconds for a tenant"
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const JWKS_KID_REFETCH_GAP: Duration = Duration::from_secs(10);"
+
+[[pin]]
+claim = "`exp` has not passed, with 60 seconds of leeway for clock difference."
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const TOKEN_LEEWAY_SECS: i64 = 60;"
+
+[[pin]]
+claim = "with 2 seconds of leeway"
+file = "services/felix-broker-service/src/serving/lease.rs"
+pattern = "pub(crate) const LEEWAY_SECS: i64 = 2;"
+
+[[pin]]
+claim = "| `cluster:*` | The cluster itself, outside every tenant |"
+file = "crates/server/felix-authz/src/resource.rs"
+pattern = "pub const CLUSTER_RESOURCE: &str = \"cluster:*\";"
+
+[[pin]]
+claim = "`stream.subscribe` grants `group.consume`."
+file = "crates/server/felix-authz/src/action.rs"
+pattern = "(Action::GroupConsume, Action::StreamSubscribe)"
+
+[[pin]]
+claim = "keeps a memo of the last 4 streams its matcher allowed publishing to"
+file = "services/felix-broker-service/src/serving/auth/scope.rs"
+pattern = "const PUBLISH_GRANTS: usize = 4;"
+
+[[pin]]
+claim = "The principal `*` stands for every principal of the tenant."
+file = "services/felix-broker-service/src/serving/revocation.rs"
+pattern = "pub const ALL_PRINCIPALS: &str = \"*\";"
+
+[[pin]]
+claim = "on the catalog sync interval, 2 seconds by default"
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = ".unwrap_or(2000);"
+
+[[pin]]
+claim = "The token file is also read again every 30 seconds"
+file = "services/felix-broker-service/src/cluster/credential/rotate.rs"
+pattern = "pub const POLL_INTERVAL: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "renews it two thirds of the way through its remaining life"
+file = "services/felix-broker-service/src/cluster/credential.rs"
+pattern = "Duration::from_secs((remaining as u64) * 2 / 3).max(FLOOR)"
+
+[[pin]]
+claim = "alert on `felix_jwks_oldest_age_seconds` growing well past 600"
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const OLDEST_AGE_GAUGE: &str = \"felix_jwks_oldest_age_seconds\";"
+
+[[pin]]
+claim = "A forwarded request that carries one is refused by the leader as `Unauthorized`."
+file = "services/felix-broker-service/src/serving/forward/owner.rs"
+pattern = "|| err.is::<crate::serving::revocation::Revoked>()),"

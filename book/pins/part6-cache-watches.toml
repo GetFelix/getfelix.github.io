@@ -1,0 +1,76 @@
+# Facts stated in book/src/part6/cache-watches.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Each watch may queue 1,024 changes and 64 MiB of keys and values (`FELIX_CACHE_WATCH_MAX_BYTES`)"
+file = "services/felix-broker-service/src/serving/quic/handlers/cache_watch.rs"
+pattern = "const WATCH_QUEUE_CAPACITY: usize = 1024;"
+
+[[pin]]
+claim = "Each watch may queue 1,024 changes and 64 MiB of keys and values (`FELIX_CACHE_WATCH_MAX_BYTES`)"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_CACHE_WATCH_MAX_BYTES: usize = 64 * 1024 * 1024;"
+
+[[pin]]
+claim = "The total is unset by default."
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "let cache_watch_max_bytes_total = bytes(\"FELIX_CACHE_WATCH_MAX_BYTES_TOTAL\", 0);"
+
+[[pin]]
+claim = "up to 4,096 of them, or 1 MiB counting each change's key, value and slot."
+file = "crates/server/felix-replication/src/raft/cache/recent.rs"
+pattern = "const MAX_CHANGES: usize = 4096;"
+
+[[pin]]
+claim = "up to 4,096 of them, or 1 MiB counting each change's key, value and slot."
+file = "crates/server/felix-replication/src/raft/cache/recent.rs"
+pattern = "const MAX_BYTES: usize = 1 << 20;"
+
+[[pin]]
+claim = "At most two such replays run on a group at once, and the rest queue."
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "pub(super) const LOG_REPLAYS: usize = 2;"
+
+[[pin]]
+claim = "It keeps going for five minutes after the last of those."
+file = "crates/server/felix-replication/src/raft/cache/recent.rs"
+pattern = "pub(crate) const WINDOW_MICROS: u64 = 5 * 60 * 1_000_000;"
+
+[[pin]]
+claim = "Every member that applies it keeps changes from that entry on, until ten minutes past the time the leader stamped on it."
+file = "crates/server/felix-replication/src/raft/cache/recent.rs"
+pattern = "pub(crate) const MARK_MICROS: u64 = 2 * WINDOW_MICROS;"
+
+[[pin]]
+claim = "again every 10 seconds until one is applied."
+file = "crates/server/felix-replication/src/raft/cache/recent.rs"
+pattern = "pub(crate) const MARK_RETRY_MICROS: u64 = 10 * 1_000_000;"
+
+[[pin]]
+claim = "The leader appends another only when the last has less than five minutes left."
+file = "crates/server/felix-replication/src/raft/cache/state.rs"
+pattern = "self.marked_until < now.saturating_add(WINDOW_MICROS)"
+
+[[pin]]
+claim = "then sends `cache_watch_lagged` with that offset."
+file = "services/felix-broker-service/src/serving/quic/handlers/cache_watch.rs"
+pattern = "write_message(&mut event_send, Message::CacheWatchLagged { resume_from })"
+
+[[pin]]
+claim = "| Its credential was revoked or expired | An `error` with the code `revoked` | Under a new token |"
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "Self::new(ErrorCode::Revoked, \"credential revoked\")"
+
+[[pin]]
+claim = "**In production:** chart `felix_cache_watch_lagged_total` and `felix_cache_watch_queue_bytes`."
+file = "crates/server/felix-broker/src/cache/watch.rs"
+pattern = "metrics::counter!(\"felix_cache_watch_lagged_total\").increment(1);"
+
+[[pin]]
+claim = "**In production:** chart `felix_cache_watch_lagged_total` and `felix_cache_watch_queue_bytes`."
+file = "crates/server/felix-broker/src/cache/watch.rs"
+pattern = "\"felix_cache_watch_queue_bytes\","
+
+[[pin]]
+claim = "One fails, `a_replay_from_below_the_floor_is_refused`."
+file = "crates/server/felix-replication/src/raft/cache/recent/tests.rs"
+pattern = "fn a_replay_from_below_the_floor_is_refused() {"

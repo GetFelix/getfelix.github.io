@@ -1,0 +1,76 @@
+# Facts stated in book/src/part7/subscribing-across-brokers.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "- **At most three redirects per attempt.**"
+file = "crates/sdk/felix-client/src/cluster.rs"
+pattern = "const MAX_REDIRECTS: usize = 3;"
+
+[[pin]]
+claim = "The client keeps a list of the brokers it has asked, and a redirect back to one of them ends the attempt."
+file = "crates/sdk/felix-client/src/cluster/subscribe.rs"
+pattern = "if visited.iter().any(|seen| seen == &redirect.node_id) {"
+
+[[pin]]
+claim = "so the client asks it one more time."
+file = "crates/sdk/felix-client/src/cluster/subscribe.rs"
+pattern = "if !visited.is_empty() && !went_back && super::route_went_stale(&error) {"
+
+[[pin]]
+claim = "The channel is bounded at 64 items per shard."
+file = "crates/sdk/felix-client/src/cluster/sharded/subscription.rs"
+pattern = "let (tx, rx) = mpsc::channel(64 * shards as usize);"
+
+[[pin]]
+claim = "It retries until one serves the shard, for up to 30 seconds unless its policy says otherwise."
+file = "crates/sdk/felix-client/src/cluster/follow.rs"
+pattern = "const FOLLOW_DEADLINE: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "After a move that names a `resume_from`, the client resumes at the larger of the first two."
+file = "crates/sdk/felix-client/src/cluster/follow.rs"
+pattern = "(Some(next), Some(from)) => StartPosition::Offset(next.max(from)),"
+
+[[pin]]
+claim = "If it had delivered nothing, it resumes where the subscription started."
+file = "crates/sdk/felix-client/src/cluster/follow.rs"
+pattern = "(None, None) => started.map_or(StartPosition::Latest, StartPosition::Offset),"
+
+[[pin]]
+claim = "Each listed shard starts at its offset plus one."
+file = "crates/sdk/felix-client/src/cluster/sharded/subscription.rs"
+pattern = "Some(offset) => Some(StartPosition::Offset(offset.saturating_add(1))),"
+
+[[pin]]
+claim = "Its task reports the loss as an item, `ShardLost`, and keeps trying to re-establish that one shard."
+file = "crates/sdk/felix-client/src/cluster/sharded/subscription.rs"
+pattern = "ShardLost { shard: u32, error: String },"
+
+[[pin]]
+claim = "When it succeeds it reports `ShardRecovered`, and the records written meanwhile are read then."
+file = "crates/sdk/felix-client/src/cluster/sharded/subscription.rs"
+pattern = "ShardRecovered { shard: u32 },"
+
+[[pin]]
+claim = "That question is a message an older build does not know, so it waits for the fleet feature `raft_follower_read`."
+file = "crates/server/felix-replication/src/raft/wire.rs"
+pattern = "/// Sent only once the fleet finalized `raft_follower_read`, so a peer that"
+
+[[pin]]
+claim = "does a follower redirect such a subscribe to its leader"
+file = "services/felix-broker-service/src/shards/raft.rs"
+pattern = "return Err(felix_broker::NotReadable::OnLeader);"
+
+[[pin]]
+claim = "It refuses with `shard_unavailable` and the reason `not_ready`, which is retryable."
+file = "services/felix-broker-service/src/serving/quic/handlers/redirect.rs"
+pattern = "crate::shards::routing::Dispatch::Unavailable(crate::shards::routing::Reason::NotReady)"
+
+[[pin]]
+claim = "If the cluster reports that broker down, it refuses with a retryable error"
+file = "services/felix-broker-service/src/serving/quic/handlers/redirect.rs"
+pattern = "if ingress.is_some_and(|ingress| ingress.node_live(&node_id) == Some(false)) =>"
+
+[[pin]]
+claim = "**In production:** set `FELIX_CLIENT_ADVERTISE_ADDR` on every broker"
+file = "docs-site/src/content/docs/reference/environment-variables.md"
+pattern = "| `FELIX_CLIENT_ADVERTISE_ADDR` | unset |"

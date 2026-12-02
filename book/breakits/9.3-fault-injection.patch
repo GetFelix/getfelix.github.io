@@ -1,0 +1,11 @@
+--- a/crates/server/felix-storage/src/fault.rs
++++ b/crates/server/felix-storage/src/fault.rs
+@@ -374,7 +374,7 @@
+ /// otherwise every edit would fail one more flush.
+ fn rearms(applied: Option<&FileSetting>, next: &FileSetting) -> bool {
+     applied.is_none_or(|applied| {
+-        (applied.failure, applied.generation) != (next.failure, next.generation)
++        applied.failure != next.failure
+     })
+ }
+ 

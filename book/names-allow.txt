@@ -1,0 +1,5 @@
+# Names the book uses that are intentionally not in felix, for check_names.py.
+# One per line: the name exactly as check_names.py prints it, then a comment
+# saying why it is allowed. An entry nothing uses any more is reported.
+#
+#   FELIX_EXAMPLE_SETTING   # a made-up name in the chapter template

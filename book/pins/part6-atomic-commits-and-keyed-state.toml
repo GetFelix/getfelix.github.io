@@ -1,0 +1,91 @@
+# Facts stated in book/src/part6/atomic-commits-and-keyed-state.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "a commit is bit 28"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "const FLAG_COMMIT: u32 = 1 << 28;"
+
+[[pin]]
+claim = "A client refuses a commit with no event, or with two, before it sends anything."
+file = "crates/sdk/felix-client/src/commit.rs"
+pattern = "#[error(\"a commit carries exactly one event (publish or enqueue); this one has {0}\")]"
+
+[[pin]]
+claim = "A client refuses a commit whose operations name different streams before it sends anything."
+file = "crates/sdk/felix-client/src/commit.rs"
+pattern = "a commit writes one shard's log, and a different stream is a different log"
+
+[[pin]]
+claim = "A put sets the key's value and stamps it with the commit's offset as its **version**."
+file = "crates/server/felix-broker/src/commit/view.rs"
+pattern = "version: offset,"
+
+[[pin]]
+claim = "Otherwise it has missed a commit, and the read builds it again, up to eight times."
+file = "crates/server/felix-broker/src/broker/commit.rs"
+pattern = "const MAX_REBUILDS: usize = 8;"
+
+[[pin]]
+claim = "A read that waits past the publish timeout is refused as not ready."
+file = "services/felix-broker-service/src/serving/commit_ops.rs"
+pattern = ".await_state_view(&handle, publish_ctx.quorum_timeout)"
+
+[[pin]]
+claim = "A broker that does not lead the shard answers `not_leader`"
+file = "services/felix-broker-service/src/serving/commit_ops.rs"
+pattern = "//! publish does: the shard dispatched here, a place in its write fence, and on"
+
+[[pin]]
+claim = "A client's `trim_before` on it is refused with `stream_has_commits`."
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "E::TrimOnCommitStream => Self::new(ErrorCode::StreamHasCommits, message),"
+
+[[pin]]
+claim = "A client's `trim_before` on it is refused with `stream_has_commits`."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::StreamHasCommits => \"stream_has_commits\","
+
+[[pin]]
+claim = "A commit needs the shard's log, so a stream without one refuses it."
+file = "crates/server/felix-broker/src/broker/commit.rs"
+pattern = "return Err(BrokerError::CommitNeedsDurableStream);"
+
+[[pin]]
+claim = "two fleet features, `atomic_commit` and `raft_atomic_commit`."
+file = "services/felix-broker-service/src/serving/commit_ops.rs"
+pattern = "\"atomic commits are not enabled for this fleet (finalize `atomic_commit`)\","
+
+[[pin]]
+claim = "two fleet features, `atomic_commit` and `raft_atomic_commit`."
+file = "services/felix-broker-service/src/serving/commit_ops.rs"
+pattern = "\"atomic commits on Raft shards are not enabled for this fleet (finalize `raft_atomic_commit`)\","
+
+[[pin]]
+claim = "A `Quorum` commit is answered when Raft commits its entry, under every fsync mode."
+file = "crates/server/felix-replication/src/raft/deliver.rs"
+pattern = "(None, None) => (AckAt::Written, Heard::Applied),"
+
+[[pin]]
+claim = "The client can be answered before that step: its answer waits for the commit, and for the batch to be queued behind earlier ones."
+file = "crates/server/felix-broker/src/broker/publish/proposed.rs"
+pattern = "/// Wait until the batch is committed and queued for delivery behind"
+
+[[pin]]
+claim = "Felix has a written design for it, `docs/cross-shard-commit.md`, and none of it is built."
+file = "docs/cross-shard-commit.md"
+pattern = "#"
+
+[[pin]]
+claim = "The design has a TLA+ model, `docs/formal/FelixAtomicCommit.tla`."
+file = "docs/formal/FelixAtomicCommit.tla"
+pattern = "MODULE FelixAtomicCommit"
+
+[[pin]]
+claim = "If the control plane logs \"new cluster: gave up finalizing fleet features\" instead"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "new cluster: gave up finalizing fleet features; finalize them with"
+
+[[pin]]
+claim = "Every 0.8 cluster starts as a new cluster and finalizes"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "    felix_common::fleet::RAFT_ATOMIC_COMMIT,"

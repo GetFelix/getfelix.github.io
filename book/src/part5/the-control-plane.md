@@ -1,8 +1,16 @@
 # The control plane
 
+<!-- Revisit before v0.8.0. felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 2 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. Decided for 0.8 and not built at v0.8.0-preview.2. -->
+
 > What does the control plane decide, and what does it leave to each shard's group?
 
 *Terms used here:* [broker](../appendices/glossary.md#broker), [control plane](../appendices/glossary.md#control-plane), [placement](../appendices/glossary.md#placement), [replica set](../appendices/glossary.md#replica-set), [Raft group](../appendices/glossary.md#raft-group), [leader](../appendices/glossary.md#leader), [copy id](../appendices/glossary.md#copy-id), [membership change](../appendices/glossary.md#membership-change), [fleet feature](../appendices/glossary.md#fleet-feature), [finalize](../appendices/glossary.md#finalize).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -17,13 +25,8 @@ So when the control plane is down, nothing new is decided, and everything alread
 
 ## How it works
 
-Parts 2 to 4 followed one record through one broker, and then the bytes on the wire.
-This part is about many brokers.
-Several of them hold a copy of each shard, and they have to agree which copy leads and what the log contains.
-[The kind of system Felix is](../part1/distributed-systems-primer.md) gave the outline: one Raft group per shard.
-The chapters that follow build that group up from the storage engine of Part 3.
-
-This chapter starts one level above the groups, with the service that says which brokers each group is made of.
+The control plane is the service that says which brokers each shard's Raft group is made of.
+It sits one level above the groups, and the figure shows the one rule that shapes the rest: every conversation with it starts at a broker.
 
 ```mermaid
 flowchart LR
@@ -116,8 +119,7 @@ Because any member may answer, an answer can come from one that is behind.
 The broker's position never moves backwards, so it ignores such an answer and asks again.
 
 The control plane opens no connection to a broker, for any purpose.
-Even an operator's request that needs something from brokers is left for them to collect on their next poll.
-The consequence is the subject of the next section: nothing a broker is doing depends on the control plane reaching it.
+Even an operator's request that needs something from brokers waits for them to collect it on their next poll.
 
 ### While the control plane is away
 
@@ -131,7 +133,7 @@ Brokers carry on with the catalog they already hold.
 | Brokers forwarding to the leaders they know | Replacing a broker that is gone for good |
 | Tokens already issued, until they expire | Issuing a token, and finalizing a fleet feature |
 
-One more thing waits, and it is easy to miss.
+One more thing waits.
 A broker that **restarts** while the control plane is away opens none of its Raft members until the control plane has answered.
 The control plane keeps a record that lets a broker tell a data directory restored from an old copy from the one it last ran with, and a restored copy must not vote.
 [Storage and copy identity](storage-and-copy-identity.md) covers that check.
@@ -186,7 +188,7 @@ sequenceDiagram
     participant L as The group's leader
     P->>S: write the set: A, B, D (D replaces C)
     B->>S: each reports the copy id it holds for this shard
-    Note over S: every broker in the set has reported:<br/>store the target, counter + 1
+    Note over S: every broker in the set has reported:<br/>store the target, version + 1
     L->>S: reads the target
     Note over L: newer than my membership:<br/>change the group's members to match
     L->>S: reports the voters the group committed
@@ -196,11 +198,11 @@ sequenceDiagram
 <p class="figure-caption">How a placement decision reaches a group. The control plane states what it wants, and the group's leader makes the change and says when it is done.</p>
 
 Each broker in a shard's set reports the copy id it holds for that shard.
-When every one of them has reported, the control plane stores the shard's **Raft target**: the copy id for each broker in the set, and a counter that rises by one with every change.
+When every one of them has reported, the control plane stores the shard's **Raft target**: the copy id for each broker in the set, and a **version** that rises by one with every change.
 A target is never stored with a member missing.
 To the group, a target that leaves a member out is an instruction to remove it.
 
-The group's leader reads the target and compares its counter with the one its current membership was made from.
+The group's leader reads the target and compares its version with the one its current membership was made from.
 A newer target is a request, and the leader carries it out as a membership change.
 [Leadership, membership and moves](leadership-membership-and-moves.md) covers how: a new copy joins as a learner, catches up, and only then becomes a voter.
 
@@ -233,7 +235,7 @@ flowchart LR
 
 - **Reported.** A broker's registration lists every feature its build implements. A new build means a new process and a new registration, so the list is replaced each time.
 - **Supported.** The control plane intersects the lists of every broker that is live or draining. A broker that is down or has left does not count. Support changes nothing: a feature every broker supports is still off.
-- **Enabled.** An operator **finalizes** the feature. The control plane refuses unless at least one broker is serving and every serving broker reported it, and it refuses a feature whose prerequisites are not enabled yet.
+- **Enabled.** The feature is **finalized**: on a new cluster by the control plane itself, and otherwise by an operator. The control plane refuses unless at least one broker is serving and every serving broker reported it, and it refuses a feature whose prerequisites are not enabled yet.
 
 Brokers learn the enabled set from the answer to their registration and to every heartbeat, and act on that set alone.
 So a finalize takes effect on each broker within one heartbeat.
@@ -241,12 +243,13 @@ So a finalize takes effect on each broker within one heartbeat.
 Finalizing is one-way.
 Once a feature is enabled, a broker that registers without it is refused and exits.
 Otherwise one older broker joining late would silently take the feature away from a fleet that is already using it.
-The other side of the rule is just as useful: until the finalize, old and new builds mix freely, and any broker can be rolled back.
+Until the finalize, old and new builds mix freely, and any broker can be rolled back.
 
 A new cluster has no older build to roll back to.
-So when its first broker registers, the control plane finalizes the features that broker reports, by itself and through the same checks.
+So when its first broker registers, the control plane finalizes this release's features, by itself and through the same checks.
 It leaves two to the operator, because each has a lasting cost: recording every record's publisher, and a storage format older builds cannot read.
-A cluster counts as new only if no shard was ever placed on a broker, the metadata was never restored from a backup, and the control plane's group did not form over a catalog that already existed.
+A cluster counts as new only if no shard was ever placed on a broker, the metadata was never restored from a backup, the control plane's group did not form over a catalog that already existed, and no broker has registered twice.
+Every 0.8 cluster starts new, so an operator finalizes by hand only when the control plane logged that it gave up, as [Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself) explains.
 
 The control plane does not know what any feature means.
 The names are plain strings to it, so it can gate a feature it has never heard of.
@@ -276,16 +279,16 @@ This is the Raft target, in `services/felix-controlplane-service/src/model/shard
 {{#include ../../../felix-src/services/felix-controlplane-service/src/model/shard/raft_target.rs:19:24}}
 ```
 
-Listing: The Raft target: a counter, and a copy id for each broker in the set.
+Listing: The Raft target: its version, kept in the field `counter`, and a copy id for each broker in the set.
 
-That is all the control plane ever says to a group about its members.
+That is all the control plane says to a group about its members.
 It names no leader, no term and no log position.
 The map's keys are node ids and its values are copy ids, so the target names copies, and a broker that comes back with a new copy is a different member.
 
 ### No target until every member has reported
 
 This is `ShardAssignment::settle_raft_target`, in the same file.
-The store calls it on every write to a Raft shard's assignment:
+The store calls it each time a broker reports the copy id it holds for a Raft shard:
 
 <!-- expect-end: } -->
 <!-- expect: pub(crate) fn settle_raft_target( -->
@@ -293,14 +296,14 @@ The store calls it on every write to a Raft shard's assignment:
 {{#include ../../../felix-src/services/felix-controlplane-service/src/model/shard/raft_target.rs:70:99}}
 ```
 
-Listing: When a shard's Raft target is stored, and when its counter rises.
+Listing: When a shard's Raft target is stored, and when its version rises.
 
 What to notice:
 
 - `retain` drops the copy id of a broker that left the set. The next target cannot name it.
 - `complete` is the rule from above: every broker in the set has reported a copy id. Without it the function returns before it touches the target.
-- A target equal to the one already stored changes nothing, so the counter rises only when the members really differ.
-- `last` falls back to `raft_target_counter`, the highest counter this shard ever reached. A set change drops the old target, and the new one still has to be newer than any membership the group already made.
+- A target equal to the one already stored changes nothing, so the version rises only when the members really differ.
+- `last` falls back to `raft_target_counter`, the version of the target a set change dropped. A set change drops the old target and every copy id, and the new one still has to be newer than any membership the group already made.
 
 ### Finalizing needs a broker to ask
 
@@ -352,8 +355,8 @@ cargo test -p felix-controlplane-service --lib model::shard::raft_target::
 ```
 
 `no_target_until_every_broker_in_the_set_reported` gives a three-broker set two copy ids, and checks that no target is stored.
-It adds the third, and checks for a target with counter 1 and all three copies.
-`a_set_change_takes_the_next_counter_and_drops_the_leavers_id` swaps one broker and checks the counter moves to 2.
+It adds the third, and checks for a target at version 1 with all three copies.
+`a_set_change_takes_the_next_counter_and_drops_the_leavers_id` swaps one broker and checks the version moves to 2.
 
 The fleet feature rules are tested beside them, in `services/felix-controlplane-service/src/cluster/fleet/tests.rs`:
 
@@ -390,20 +393,6 @@ Revert the change when you are done.
 
 The control plane's own group has tests of a different kind, in `services/felix-controlplane-service/tests/`.
 `raft_chaos.rs` runs three members through rolling restarts, a killed leader and a wiped volume, and checks that no acknowledged write is lost.
-
-## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
-### Finalizing a fleet feature after an upgrade
-
-<div class="in-production">
-
-**In production:** after a release that adds a fleet feature, roll every broker, run the new build for as long as you want the option to roll back, then check with `felixctl features finalize <feature> --dry-run` before you finalize. See [Fleet features](https://docs.getfelix.dev/deployment/upgrades/#fleet-features-on-only-when-an-operator-finalizes-them).
-
-**Why:** A rolling upgrade is safe to stop or reverse at any point before the finalize, and not after it. The dry run names every live or draining broker that lacks the feature. A broker that is down is not counted, and is refused if it returns on the old build, so replace or retire it first.
-
-</div>
 
 ## Further reading
 

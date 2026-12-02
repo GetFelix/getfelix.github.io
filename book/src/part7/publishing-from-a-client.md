@@ -17,8 +17,7 @@ A batch is what the application passes in one call.
 ## How it works
 
 [A publish arrives](../part2/a-publish-arrives.md) followed a publish from the broker's socket inward.
-This chapter is the other side of that socket.
-It describes the Rust client, which the other bindings are built on.
+This chapter is the other side of that socket, in the Rust client.
 
 ```mermaid
 flowchart LR
@@ -44,7 +43,7 @@ Every publish call says three things: where the records go, what goes with them,
 | --- | --- |
 | `publish`, `publish_batch` | One record, or a batch, with no routing key. It goes to shard 0. |
 | `publish_keyed`, `publish_batch_keyed` | The same, under one routing key. The key picks the shard, so the whole batch lands on one shard. |
-| `publish_with_headers`, `publish_batch_with_headers` | Records that each carry their own key and headers. |
+| `publish_with_headers`, `publish_batch_with_headers` | Records that each carry their own key and headers. That key stays with the record and does not route, so the batch goes to shard 0. |
 | `publish_on_shard`, `publish_batch_on_shard` | Records for a shard the caller names. |
 
 A single publish is a batch of one.
@@ -63,8 +62,7 @@ The one exception is a publish that names its shard: the binary layout has no fi
 
 Record headers ride an extension, as [Event and ack frames](../part4/event-and-ack-frames.md#the-extension-word) showed.
 A stream whose broker did not agree to the extension cannot carry them.
-The client then fails the call before anything is queued.
-It never sends the records with their headers left off, because that would lose data the caller asked to keep.
+The client then fails the call before anything is queued, rather than send the records with their headers left off.
 It also refuses an empty header name, and any name starting with `felix.`, which the broker keeps for itself.
 
 ### No batching behind your back
@@ -73,12 +71,9 @@ Some clients collect single publishes for a few milliseconds and send them toget
 Felix's client does not.
 There is no linger time and no batch size setting: one call is one frame, written as soon as its writer reaches it.
 
-That keeps two things simple.
-A record is never waiting in the client for a timer.
-And a batch is acknowledged as one unit, so the application always knows which records an answer covers, because it chose them.
-
-Batching is still the largest throughput lever on the publish path.
-It is the application's to pull, by passing many records in one call.
+So a record never waits in the client for a timer.
+And a batch is acknowledged as one unit, so the application knows which records an answer covers, because it chose them.
+Batching is left to the application, as the operating notes below advise.
 
 ### One writer per stream
 
@@ -120,18 +115,9 @@ The first time it publishes to a shard, it opens a publish stream for that shard
 The shard keeps that stream for as long as its writer lives.
 
 To do that, the client has to know the shard before it picks the writer.
-A publish with no key is shard 0.
-For a keyed publish the client needs the stream's shard count and mapping, which its code calls the stream's **width**.
-It asks the broker once per stream, on the first keyed publish, and keeps the answer.
-It then computes the shard with the same routing function the broker uses, from [Keys and shards](../part1/keys-and-shards.md).
-
-Every keyed publish through one client is routed by that one kept width, whoever made it.
-Two callers that disagreed about a stream's width could otherwise put one key on two writers.
-
-A kept width can go stale: a stream can be deleted and created again with another shard count.
-So the client tells the broker which width it routed by, in a small `publish_width` message written ahead of the batch.
+It computes the shard from the stream's kept **width**, as [The cluster client](the-cluster-client.md#working-out-the-shard) described, and every keyed publish through one client is routed by that one width, so two callers cannot put one key on two writers.
+The client states the width it routed by in a small `publish_width` message written ahead of the batch.
 A broker refuses a batch routed by a width the stream no longer has, with the error code `stale_width`, and writes none of it.
-The client then forgets the width and asks again.
 
 The streams are capped, at 4 per broker by default.
 Shards past the cap share the hashed pool, permanently.
@@ -148,7 +134,7 @@ An acknowledged one keeps them until the broker's ack arrives.
 A call that finds no room waits for it.
 
 This is the client's whole answer to a slow broker.
-Nothing is dropped and nothing is refused: the publish call simply takes longer to return, and the application slows to the broker's pace.
+Nothing is dropped and nothing is refused: the publish call takes longer to return, and the application slows to the broker's pace.
 The budget is shared by every publisher made from one client, so they slow together.
 
 A publish larger than the whole budget is not refused either.
@@ -167,7 +153,6 @@ The cluster client retries it, which [Unknown outcomes and retries](unknown-outc
 A writer does not wait for one answer before writing the next frame.
 While frames are waiting in its queue it writes them back to back, and remembers each one's request id.
 This is **pipelining**.
-Without it, concurrent callers sharing a stream would each pay a full round trip in turn.
 
 ```mermaid
 sequenceDiagram
@@ -191,7 +176,7 @@ sequenceDiagram
 The same task that writes also reads the answers.
 An ack names a request id, and the writer hands it to the call that is waiting on that id.
 An ack that names no outstanding request means the stream cannot be trusted.
-The writer then fails everything it holds, and exits.
+The writer then fails everything it holds and exits.
 
 The broker bounds the pipeline.
 When a publish stream authenticates, the broker grants it a **publish window**, 256 by default: the most acknowledged publishes the stream may have unanswered.
@@ -217,11 +202,8 @@ The client cannot tell a caller that is no longer there, so it counts these in `
 
 ### What the cluster client adds
 
-Everything so far is one publisher talking to one broker.
 [The cluster client](the-cluster-client.md) holds one such publisher per broker, and decides which one a publish goes to.
-
-It adds one call a single broker has no need for.
-`publish_records` takes records that each carry their own routing key.
+It adds one call: `publish_records` takes records that each carry their own routing key.
 The cluster client splits them by shard, and sends each shard's records as one batch to the broker that leads the shard.
 The pieces go out at the same time, each on its shard's own stream while there is one.
 
@@ -229,9 +211,7 @@ Within a shard, records keep the order they were passed in.
 Between shards there is no order.
 Each piece is acknowledged or fails as a unit, and the call's report names which records each piece held, so a failure in one shard does not hide the success of another.
 
-One more thing belongs here, though it is not this chapter's subject.
-An **idempotent producer** numbers its batches so that a resend lands once.
-It publishes through the same writers and the same budget.
+An **idempotent producer**, which numbers its batches so that a resend lands once, publishes through the same writers and the same budget.
 [Idempotent producers](../part4/idempotent-producers.md) covers the broker's side, and [Unknown outcomes and retries](unknown-outcomes.md) the client's.
 
 ## The code
@@ -270,7 +250,7 @@ What to notice:
 
 - `filter(|_| needs_ack)` leaves fire-and-forget frames out. They are never answered, so they take no slot.
 - With no slot free and answers outstanding, the writer runs `resolve_one!`, which reads one answer. Those answers are what hold the slots, so waiting without reading them would wait for ever.
-- The last arm is for a window that other streams share. There the writer has nothing of its own to read, and simply waits.
+- The last arm is for a full window with no answers of this writer's own outstanding. There it has nothing to read, and waits. Each stream gets a window of its own at this release, so this arm is a fallback.
 
 ### One shard, one slot
 
@@ -303,15 +283,16 @@ This is the split in `Client::send_pieces`, in `crates/sdk/felix-client/src/clus
 
 Listing: Each record goes into its shard's piece, in the order the caller passed it.
 
-`shard_for_routing` is felix-wire's routing function, the one the broker runs.
-`width` was fetched once, just above, so every record in the call is split by the same mapping.
-A piece holds positions in the caller's list, which is how the report can say which records a failed piece held.
+What to notice:
+
+- `shard_for_routing` is felix-wire's routing function, the one the broker runs.
+- `width` was fetched once, just above, so every record in the call is split by the same mapping.
+- A piece holds positions in the caller's list, which is how the report can say which records a failed piece held.
 
 ## What goes wrong if you get this wrong
 
 **Two writers for one shard.**
-Suppose a shard's publishes were spread over two streams.
-Two QUIC streams have no order between them, so the broker could read the second publish first.
+If a shard's publishes were spread over two streams, the broker could read the second publish first, because two QUIC streams have no order between them.
 Records with one key would be in the log in an order no caller chose.
 Every rule in this chapter that says "stays on one writer" exists to prevent that.
 
@@ -369,15 +350,12 @@ Both fail.
 the oversized publish did not wait for the one in flight
 ```
 
-The budget still exists, and it now counts publishes instead of bytes.
-A client built this way would let four million publishes of any size be in flight at once.
+The budget now counts publishes instead of bytes, so a client built this way would let four million publishes of any size be in flight at once.
 Revert the change when you are done.
 
 **What an operator would see.** Nothing on the broker. A client publishing large batches to a slow broker would grow in memory until the process was killed.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Batch in the application
 

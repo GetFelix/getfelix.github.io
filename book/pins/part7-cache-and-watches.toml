@@ -1,0 +1,76 @@
+# Facts stated in book/src/part7/cache-and-watches.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A cache always uses the modulo mapping, whatever a stream on the same cluster uses."
+file = "services/felix-broker-service/src/serving/cache_routing.rs"
+pattern = "let shard = shard_for(shards, Some(key.as_bytes()));"
+
+[[pin]]
+claim = "The first time it meets a cache, it sends a `shard_owners` request to the broker it is using."
+file = "crates/sdk/felix-client/src/cluster/cache.rs"
+pattern = ".shard_owners(tenant_id, namespace, cache, crate::ShardKind::Cache)"
+
+[[pin]]
+claim = "The value expires that long after the time the leader stamped on the put's record."
+file = "crates/server/felix-replication/src/raft/propose.rs"
+pattern = "*expires_at = at.saturating_add(self.ttl);"
+
+[[pin]]
+claim = "The leader also writes a delete for it, so a watcher sees the expiry as a delete."
+file = "crates/server/felix-replication/src/raft/cache/record.rs"
+pattern = "Expire { key: String, version: u64 },"
+
+[[pin]]
+claim = "A cache stream carries one request at a time"
+file = "crates/sdk/felix-client/src/cache/worker.rs"
+pattern = "//! one request/response round trip at a time on it."
+
+[[pin]]
+claim = "This is `CacheConditionResult`, in `crates/sdk/felix-client/src/cache/versioned.rs`:"
+file = "crates/sdk/felix-client/src/cache/versioned.rs"
+pattern = "pub struct CacheConditionResult {"
+
+[[pin]]
+claim = "a watch does not report counter changes"
+file = "crates/server/felix-replication/src/raft/cache/state.rs"
+pattern = "CacheCommand::Add { .. } | CacheCommand::Retire { .. } => {"
+
+[[pin]]
+claim = "The shard's leader writes it under an id of the broker's own"
+file = "crates/server/felix-replication/src/raft/engine/cache.rs"
+pattern = "/// The producer a broker writes as when a write names none."
+
+[[pin]]
+claim = "The cluster client follows that answer, up to three times, and refuses to visit the same broker twice."
+file = "crates/sdk/felix-client/src/cluster.rs"
+pattern = "const MAX_REDIRECTS: usize = 3;"
+
+[[pin]]
+claim = "The broker queues 1,024 changes for each watcher"
+file = "services/felix-broker-service/src/serving/quic/handlers/cache_watch.rs"
+pattern = "const WATCH_QUEUE_CAPACITY: usize = 1024;"
+
+[[pin]]
+claim = "The broker refuses a prefix watch that names no shard on such a cache"
+file = "services/felix-broker-service/src/serving/quic/handlers/cache_watch.rs"
+pattern = "shards and a prefix watch reads one; name the"
+
+[[pin]]
+claim = "A get is answered by the shard's leader, after a round with a majority has confirmed that it still leads."
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "let bound = self.read_index(term).await?;"
+
+[[pin]]
+claim = "`offset >= self.live_from || self.in_log_order` is the guard for a resnapshot."
+file = "crates/sdk/felix-client/src/cluster/follow/cache_watch.rs"
+pattern = "if offset >= self.live_from || self.in_log_order {"
+
+[[pin]]
+claim = "`a_cache_write_with_an_unknown_outcome_is_sent_once` refuses a put with `quorum_timeout`, allows five attempts"
+file = "crates/sdk/felix-client/src/cluster/tests/policy_bounds.rs"
+pattern = "refused_by(ErrorCode::QuorumTimeout, limited(5))"
+
+[[pin]]
+claim = "hands the watch two resnapshot values, at offsets 90 and 40"
+file = "crates/sdk/felix-client/src/cluster/follow/cache_watch/tests.rs"
+pattern = "let mut watch = WatchProgress::new(100, Some(5), None, true);"

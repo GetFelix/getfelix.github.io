@@ -1,0 +1,11 @@
+--- a/services/felix-controlplane-service/src/cluster/placement/plan.rs
++++ b/services/felix-controlplane-service/src/cluster/placement/plan.rs
+@@ -213,7 +213,7 @@
+             None => true,
+             Some(node) => {
+                 !node.status.lifecycle.is_serving()
+-                    && now.saturating_sub(node.status.last_heartbeat_at_millis) >= after
++                    && now.saturating_sub(node.status.last_heartbeat_at_millis) > 0
+             }
+         }
+     };

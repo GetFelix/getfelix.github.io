@@ -1,0 +1,96 @@
+# Facts stated in book/src/part4/event-and-ack-frames.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Its first frame is a JSON `event_stream_hello` that names the subscription."
+file = "crates/protocol/felix-wire/src/client/message.rs"
+pattern = "EventStreamHello { subscription_id: u64 },"
+
+[[pin]]
+claim = "| Publisher, 1-byte length and bytes | `FLAG_EVENT_BATCH_PUBLISHER` | After the offsets | A client that asked |"
+file = "crates/protocol/felix-wire/src/client/binary/event_batch.rs"
+pattern = "pub const MAX_PUBLISHER_BYTES: usize = u8::MAX as usize;"
+
+[[pin]]
+claim = "| Skipped count, 8 bytes | `FLAG_EVENT_BATCH_SKIPPED` | After the base offset | Every client, only when it is not zero |"
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const FLAG_EVENT_BATCH_SKIPPED: u16 = 0x0800;"
+
+[[pin]]
+claim = "Offsets and the skipped count are in the baseline."
+file = "crates/protocol/felix-wire/src/client/baseline.rs"
+pattern = "    | FLAG_EVENT_BATCH_SKIPPED"
+
+[[pin]]
+claim = "One bit is defined, `EXT_RECORD_HEADERS`."
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const KNOWN_EXT_FLAGS: u32 = EXT_RECORD_HEADERS;"
+
+[[pin]]
+claim = "A word of zero is refused, and so is a word with a bit the reader does not know."
+file = "crates/protocol/felix-wire/src/client/binary.rs"
+pattern = "if ext == 0 || ext & !KNOWN_EXT_FLAGS != 0 {"
+
+[[pin]]
+claim = "Status is 0 for success and 1 for failure, and a success has an empty message."
+file = "crates/protocol/felix-wire/src/client/binary/publish_ack.rs"
+pattern = "const ACK_STATUS_ERROR: u8 = 1;"
+
+[[pin]]
+claim = "02 10                        flags: PUBLISH_ACK | PUBLISH_ACK_CODE"
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const FLAG_BINARY_PUBLISH_ACK_CODE: u16 = 0x0200;"
+
+[[pin]]
+claim = "00 07                        code: 7, quorum_timeout"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::QuorumTimeout => 7,"
+
+[[pin]]
+claim = "Felix 0.8 defines twenty."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "pub const ALL: [ErrorCode; 20] = ["
+
+[[pin]]
+claim = "In JSON a code travels as its name, and in a binary ack as a number from 1 to 20."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::BelowBaseline => 20,"
+
+[[pin]]
+claim = "A **retry class** is one of five answers"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "pub const ALL: [RetryClass; 5] = ["
+
+[[pin]]
+claim = "| `outcome_unknown` | 4 | It may have been applied."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "RetryClass::OutcomeUnknown => 4,"
+
+[[pin]]
+claim = "| `fatal` | 5 | Sending it again fails the same way. |"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "RetryClass::Fatal => 5,"
+
+[[pin]]
+claim = "A client reads it as `fatal`."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = ".unwrap_or(RetryClass::Fatal)"
+
+[[pin]]
+claim = "`internal` is usually `outcome_unknown`, and the broker sends it as `retry` for a failure before any write."
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = ") => Self::internal(message).with_retry(RetryClass::Retry),"
+
+[[pin]]
+claim = "`shard_unavailable` uses the reason to say why, with values such as `not_ready`, `fenced` and `moving`."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "pub const MOVING: &str = \"moving\";"
+
+[[pin]]
+claim = "`an_unknown_binary_code_keeps_its_retry_class` does the same for code number 999 in a binary ack."
+file = "crates/protocol/felix-wire/src/client/binary/publish_ack/tests.rs"
+pattern = "buf.put_u16(999);"
+
+[[pin]]
+claim = "`an_event_batch_with_offsets_timestamps_and_headers_is_these_bytes` pins an event batch byte for byte."
+file = "crates/protocol/felix-wire/src/client/binary/event_batch/tests.rs"
+pattern = "fn an_event_batch_with_offsets_timestamps_and_headers_is_these_bytes() {"

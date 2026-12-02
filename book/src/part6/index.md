@@ -5,6 +5,7 @@ This part shows each one from the broker's side: what is written to the log, wha
 
 Chapters 6.1 to 6.3 are the cache shard's log: values, watches and counters.
 Chapters 6.4 and 6.5 are consumer groups, which keep their state in a stream shard's own log.
+Felix has decided that in 0.8.0 a group's claims will be held by the shard's leader instead of written to that log ([#3360](https://github.com/GetFelix/felix/issues/3360)), and both chapters say what that changes.
 Chapter 6.6 is the atomic commit, which writes an event and the state it changes as one record.
 The last two chapters are Kafka and MQTT, two protocols that are not Felix's own and read and write the same streams.
 

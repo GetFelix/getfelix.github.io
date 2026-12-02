@@ -1,0 +1,131 @@
+# Facts in book/src/part9/fault-injection.md, each with the felix line that proves it.
+
+[[pin]]
+claim = "50 ms for the storage and clock files"
+file = "crates/server/felix-storage/src/fault.rs"
+pattern = "const REREAD_AFTER: Duration = Duration::from_millis(50);"
+
+[[pin]]
+claim = "50 ms for the storage and clock files"
+file = "crates/server/felix-common/src/clock/fault.rs"
+pattern = "const REREAD_AFTER: Duration = Duration::from_millis(50);"
+
+[[pin]]
+claim = "100 ms for the partition file"
+file = "crates/server/felix-replication/src/peer/partition.rs"
+pattern = "const REREAD_AFTER: Duration = Duration::from_millis(100);"
+
+[[pin]]
+claim = "so `inject` waits 400 ms after writing it"
+file = "crates/testing/felix-cluster/src/cluster/faults.rs"
+pattern = "const PARTITION_REREAD: Duration = Duration::from_millis(400);"
+
+[[pin]]
+claim = "It waits 250 ms after a clock file"
+file = "crates/testing/felix-cluster/src/cluster/faults.rs"
+pattern = "const CLOCK_SETTLE: Duration = Duration::from_millis(250);"
+
+[[pin]]
+claim = "and 150 ms after a storage file"
+file = "crates/testing/felix-cluster/src/cluster/faults.rs"
+pattern = "const STORAGE_SETTLE: Duration = Duration::from_millis(150);"
+
+[[pin]]
+claim = "reads a gap of more than 10 ms as a suspend"
+file = "crates/server/felix-replication/src/raft/lease.rs"
+pattern = "const WAKE_SLACK: Duration = Duration::from_millis(10);"
+
+[[pin]]
+claim = "A broker arms it at start when `FELIX_STORAGE_POWER_LOSS_ROOT` is set."
+file = "crates/server/felix-storage/src/fault.rs"
+pattern = "pub const POWER_LOSS_ROOT_VAR: &str = \"FELIX_STORAGE_POWER_LOSS_ROOT\";"
+
+[[pin]]
+claim = "The broker service makes that call only in a debug build."
+file = "services/felix-broker-service/src/node/storage.rs"
+pattern = "felix_storage::fault::arm_power_loss_from_env().context(\"arm the simulated power loss\")?;"
+
+[[pin]]
+claim = "the refusal text `partitioned from this broker (fault injection)`"
+file = "scripts/check_no_fault_injection.sh"
+pattern = "\"partitioned from this broker (fault injection)\""
+
+[[pin]]
+claim = "against a broker built with the `no-debug-assertions` profile"
+file = "Taskfile.yml"
+pattern = "cargo build --locked --profile no-debug-assertions -p felix-broker-service --bin felix-broker"
+
+[[pin]]
+claim = "the release workflow runs it on `target/release/felix-broker`"
+file = ".github/workflows/release.yml"
+pattern = "run: scripts/check_no_fault_injection.sh target/release/felix-broker"
+
+[[pin]]
+claim = "`task test:cluster` passes `--features fault-injection`."
+file = "Taskfile.yml"
+pattern = "cargo build -p felix-broker-service --bin felix-broker --features fault-injection"
+
+[[pin]]
+claim = "felix-broker-service's `fault-injection` feature turns on all three."
+file = "services/felix-broker-service/Cargo.toml"
+pattern = "fault-injection = [\"felix-replication/fault-injection\", \"felix-storage/fault-injection\", \"felix-common/fault-injection\"]"
+
+[[pin]]
+claim = "lists 75% of the time"
+file = "crates/testing/felix-cluster/src/history/nemesis.rs"
+pattern = "leader_bias: 75,"
+
+[[pin]]
+claim = "The campaign waits a quiet spell of 1 to 4 seconds"
+file = "crates/testing/felix-cluster/src/history/campaign.rs"
+pattern = "quiet: (Duration::from_secs(1), Duration::from_secs(4)),"
+
+[[pin]]
+claim = "holds the fault for 2 to 6 seconds"
+file = "crates/testing/felix-cluster/src/history/campaign.rs"
+pattern = "hold: (Duration::from_secs(2), Duration::from_secs(6)),"
+
+[[pin]]
+claim = "a broker clock at half speed or twenty times"
+file = "crates/testing/felix-cluster/src/history/nemesis.rs"
+pattern = "const CLOCK_RATES_PERMILLE: [u32; 2] = [500, 20_000];"
+
+[[pin]]
+claim = "a control-plane clock 15 seconds ahead"
+file = "crates/testing/felix-cluster/src/history/nemesis.rs"
+pattern = "const CONTROL_PLANE_STEP: Duration = Duration::from_secs(15);"
+
+[[pin]]
+claim = "a 200 ms fsync"
+file = "crates/testing/felix-cluster/src/history/nemesis.rs"
+pattern = "const FSYNC_DELAY: Duration = Duration::from_millis(200);"
+
+[[pin]]
+claim = "`FELIX_STORAGE_FAULT_FILE`, `FELIX_CLOCK_FAULT_FILE` and `FELIX_PEER_PARTITION_FILE`"
+file = "crates/testing/felix-cluster/src/node/spawn.rs"
+pattern = ".env(\"FELIX_PEER_PARTITION_FILE\", partition_file(&data_dir))"
+
+[[pin]]
+claim = "| `fsync=fail_once` | The next flush fails with `EIO`, and later ones succeed |"
+file = "crates/server/felix-storage/src/fault.rs"
+pattern = "\"fail_once\" => FsyncFailure::Once,"
+
+[[pin]]
+claim = "(`generation=<n>` for flushes, `write_generation=<n>` for writes)"
+file = "crates/server/felix-storage/src/fault.rs"
+pattern = "\"write_generation\" => setting.write_generation = value.parse().unwrap_or(0),"
+
+[[pin]]
+claim = "`offset_ms=<n>` is added to every reading, so changing it is a step."
+file = "crates/server/felix-common/src/clock/fault.rs"
+pattern = "//! - `offset_ms=<i64>` is added to every reading. Changing it is a step,"
+
+[[pin]]
+claim = "`TornWrite` is a `Write` fault of `IoOnce`"
+file = "crates/testing/felix-cluster/src/history/nemesis.rs"
+pattern = "fault: WriteFault::IoOnce,"
+
+[[pin]]
+claim = "A release broker's list of known environment variables does not contain `FELIX_PEER_PARTITION_FILE`"
+file = "crates/server/felix-common/src/env_registry.rs"
+pattern = "// `peer/partition.rs`), so a release broker warns that it ignores it."

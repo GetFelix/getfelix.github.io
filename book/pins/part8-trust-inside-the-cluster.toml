@@ -1,0 +1,101 @@
+# Facts stated in book/src/part8/trust-inside-the-cluster.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "felix:principal:raft-member:<cluster_id>:<member_id>"
+file = "services/felix-controlplane-service/src/raft/peer.rs"
+pattern = "pub const MEMBER_URI_PREFIX: &str = \"felix:principal:raft-member:\";"
+
+[[pin]]
+claim = "The header `x-felix-raft-cluster-id` must name this cluster."
+file = "services/felix-controlplane-service/src/raft/peer.rs"
+pattern = "pub const CLUSTER_ID_HEADER: &str = \"x-felix-raft-cluster-id\";"
+
+[[pin]]
+claim = "The header `x-felix-raft-target` must name this member."
+file = "services/felix-controlplane-service/src/raft/peer.rs"
+pattern = "pub const TARGET_HEADER: &str = \"x-felix-raft-target\";"
+
+[[pin]]
+claim = "It must be at least 32 characters."
+file = "services/felix-controlplane-service/src/config/storage.rs"
+pattern = "const MIN_PEER_TOKEN_LEN: usize = 32;"
+
+[[pin]]
+claim = "unless `FELIX_RAFT_INSECURE_PEERS=true` is set."
+file = "services/felix-controlplane-service/src/config/storage.rs"
+pattern = "std::env::var(\"FELIX_RAFT_INSECURE_PEERS\")"
+
+[[pin]]
+claim = "`FELIX_RAFT_TLS_REVOKED_FILE` names a file of more fingerprints, re-read every 30 seconds with the certificates."
+file = "crates/server/felix-common/src/tls.rs"
+pattern = "pub const RELOAD_INTERVAL: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "with the reason `revoked` or `revoked_server`."
+file = "services/felix-controlplane-service/src/raft/peer.rs"
+pattern = "\"reason\" => \"revoked_server\")"
+
+[[pin]]
+claim = "take the **operator token**, in `X-Felix-Operator-Token`."
+file = "services/felix-controlplane-service/src/api/bootstrap.rs"
+pattern = "pub const OPERATOR_TOKEN_HEADER: &str = \"X-Felix-Operator-Token\";"
+
+[[pin]]
+claim = "take the **bootstrap token** in the `X-Felix-Bootstrap-Token` header."
+file = "services/felix-controlplane-service/src/api/bootstrap.rs"
+pattern = "headers.get(\"X-Felix-Bootstrap-Token\")"
+
+[[pin]]
+claim = "| `POST /internal/bootstrap/import-state` | Replaces the whole metadata store | Operator token |"
+file = "services/felix-controlplane-service/src/api/router.rs"
+pattern = "\"/internal/bootstrap/import-state\","
+
+[[pin]]
+claim = "| `POST /internal/bootstrap/raft/waive-lost` | Accepts that members lost their volumes | Operator token |"
+file = "services/felix-controlplane-service/src/api/router.rs"
+pattern = "\"/internal/bootstrap/raft/waive-lost\","
+
+[[pin]]
+claim = "The node token's permission is `node.manage` scoped to `node:<its own id>`."
+file = "services/felix-controlplane-service/src/auth/rbac/authorize.rs"
+pattern = "pub const ACTION_NODE_MANAGE: &str = \"node.manage\";"
+
+[[pin]]
+claim = "They stand for two held polls after the feed's last answer, 60 seconds."
+file = "services/felix-broker-service/src/shards/raft.rs"
+pattern = "2 * (super::watch::LONG_POLL_WAIT.as_secs() + super::watch::LONG_POLL_SLACK.as_secs()),"
+
+[[pin]]
+claim = "They stand for two held polls after the feed's last answer, 60 seconds."
+file = "services/felix-broker-service/src/shards/watch.rs"
+pattern = "pub(super) const LONG_POLL_WAIT: Duration = Duration::from_secs(20);"
+
+[[pin]]
+claim = "They stand for two held polls after the feed's last answer, 60 seconds."
+file = "services/felix-broker-service/src/shards/watch.rs"
+pattern = "pub(super) const LONG_POLL_SLACK: Duration = Duration::from_secs(10);"
+
+[[pin]]
+claim = "Members are configured with only its SHA-256 digest, in `FELIX_OPERATOR_TOKEN_SHA256`"
+file = "services/felix-controlplane-service/src/config/env.rs"
+pattern = "std::env::var(\"FELIX_OPERATOR_TOKEN_SHA256\")"
+
+[[pin]]
+claim = "`FELIX_RAFT_TLS_REVOKED` adds one: a comma-separated list of SHA-256 fingerprints"
+file = "services/felix-controlplane-service/src/config/storage.rs"
+pattern = "&std::env::var(\"FELIX_RAFT_TLS_REVOKED\").unwrap_or_default(),"
+
+[[pin]]
+claim = "`felix_meta_raft_peer_rejected_total{reason=\"member\"}` would stay at zero"
+file = "services/felix-controlplane-service/src/raft/peer.rs"
+pattern = "metrics::counter!(\"felix_meta_raft_peer_rejected_total\", \"reason\" => \"member\")"
+
+[[pin]]
+claim = "Every member holds that token in `FELIX_BOOTSTRAP_TOKEN`."
+file = "services/felix-controlplane-service/src/config/env.rs"
+pattern = "token: std::env::var(\"FELIX_BOOTSTRAP_TOKEN\").ok(),"
+
+[[pin]]
+claim = "roll in the new token with `FELIX_RAFT_PEER_TOKEN_NEXT`"
+file = "services/felix-controlplane-service/src/config/storage.rs"
+pattern = "next_token: non_empty_env(\"FELIX_RAFT_PEER_TOKEN_NEXT\"),"

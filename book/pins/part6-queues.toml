@@ -1,0 +1,81 @@
+# Facts stated in book/src/part6/queues.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A poll hands out at most 1,000 records"
+file = "crates/server/felix-broker/src/queue/tracker.rs"
+pattern = "pub(crate) const MAX_CLAIM: usize = 1_000;"
+
+[[pin]]
+claim = "stops reading after about 4 MiB of payload"
+file = "crates/server/felix-broker/src/queue/reader.rs"
+pattern = "pub(crate) const MAX_POLL_BYTES: usize = 4 * 1024 * 1024;"
+
+[[pin]]
+claim = "A group has at most 10,000 records out at once on a shard"
+file = "crates/server/felix-broker/src/queue/reader.rs"
+pattern = "pub(crate) const DEFAULT_MAX_IN_FLIGHT: usize = 10_000;"
+
+[[pin]]
+claim = "`RaftGroups` takes the built-in default and does not read `FELIX_GROUP_MAX_IN_FLIGHT`"
+file = "crates/server/felix-broker/src/queue/raft.rs"
+pattern = "max_in_flight: super::reader::DEFAULT_MAX_IN_FLIGHT,"
+
+[[pin]]
+claim = "a capped poll there is not counted"
+file = "crates/server/felix-broker/src/queue/reader.rs"
+pattern = "metrics::counter!(\"felix_group_polls_capped_total\").increment(1);"
+
+[[pin]]
+claim = "the request is refused with `stale_claim`"
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "E::GroupClaimLapsed { .. } => {"
+
+[[pin]]
+claim = "the request is refused with `stale_claim`"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::StaleClaim => \"stale_claim\","
+
+[[pin]]
+claim = "Claims rebuilt this way do not count against the in-flight limit."
+file = "crates/server/felix-broker/src/queue/tracker.rs"
+pattern = "let counted = self.in_flight.len() - self.restored.len();"
+
+[[pin]]
+claim = "`lapses` is `now` plus the granted length."
+file = "crates/server/felix-broker/src/queue/raft.rs"
+pattern = "let lapses = now + Duration::from_millis(claim.visibility_ms);"
+
+[[pin]]
+claim = "Owed records go first, lowest offset first"
+file = "crates/server/felix-broker/src/queue/tracker.rs"
+pattern = "&& let Some(offset) = self.redeliver.iter().next().copied()"
+
+[[pin]]
+claim = "once the fleet feature `raft_consumer_groups` is finalized"
+file = "crates/server/felix-common/src/fleet.rs"
+pattern = "pub const RAFT_CONSUMER_GROUPS: FleetFeature = FleetFeature::new(\"raft_consumer_groups\");"
+
+[[pin]]
+claim = "which every 0.8 cluster does by itself when its first broker registers"
+file = "docs/per-shard-raft.md"
+pattern = "`raft_consumer_groups` (a new cluster starts with it); until then a group"
+
+[[pin]]
+claim = "Felix's upgrade notes for `raft_consumer_groups` still say claims are held by the leader only."
+file = "docs-site/src/content/docs/deployment/upgrades.md"
+pattern = "would stop at the entry. Claims are held by the shard's leader only, so after"
+
+[[pin]]
+claim = "So a stream shard's snapshot carries the group table as of its last entry."
+file = "crates/server/felix-replication/src/raft/stream_snapshot.rs"
+pattern = "body.put_slice(&self.groups.encode());"
+
+[[pin]]
+claim = "A member that installs the snapshot replaces its table with that one, forgets its trackers"
+file = "crates/server/felix-broker/src/queue/table.rs"
+pattern = "self.trackers.clear();"
+
+[[pin]]
+claim = "The rules the fold follows have a TLA+ model, `docs/formal/FelixRaftGroups.tla`."
+file = "crates/server/felix-broker/src/queue/table.rs"
+pattern = "//! The fold is `Step` in `docs/formal/FelixRaftGroups.tla`, for every group"

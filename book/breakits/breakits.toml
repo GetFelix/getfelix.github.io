@@ -138,6 +138,18 @@ failing = ["the_backlog_to_live_handoff_loses_nothing_under_concurrent_publishes
 matches = ['timed out after \d+ of \d+ records']
 
 [[breakit]]
+id = "2.6"
+chapter = "part2/tasks-threads-and-blocking.md"
+patch = "2.6-tasks-threads-and-blocking.patch"
+build = "cargo test -p felix-broker-service --lib --no-run"
+command = "cargo test -p felix-broker-service --lib publish::worker::"
+expect = "fail"
+failing = [
+  "subscribers_drain_between_an_executors_queued_publishes",
+]
+contains = ["a subscriber that keeps up lost records to the executor's backlog", "right: 32"]
+
+[[breakit]]
 id = "3.1"
 chapter = "part3/segments-and-the-byte-format.md"
 patch = "3.1-header-crc-ignored.patch"
@@ -159,19 +171,6 @@ expect = "fail"
 fail_count = 12
 failing = ["interior_payload_corruption_is_a_hard_error"]
 contains = ["torn_tail: Some(TornTail { position: 32, discarded_bytes: 148, cause: RecordChecksum {"]
-
-[[breakit]]
-id = "4.1"
-chapter = "part4/frames-and-flags.md"
-patch = "4.1-extended-flag-unchecked.patch"
-build = "cargo test -p felix-broker-service --lib --no-run"
-command = "cargo test -p felix-broker-service --lib codec::"
-expect = "fail"
-fail_count = 2
-failing = [
-  "the_extended_flag_is_refused_until_an_extension_is_negotiated",
-  "the_extended_flag_is_refused_off_a_binary_publish_batch",
-]
 
 [[breakit]]
 id = "3.3"
@@ -209,6 +208,19 @@ expect = "fail"
 fail_count = 1
 failing = ["a_copy_whose_flush_failed_rotates"]
 contains = ["holds a Raft copy whose log was poisoned"]
+
+[[breakit]]
+id = "4.1"
+chapter = "part4/frames-and-flags.md"
+patch = "4.1-extended-flag-unchecked.patch"
+build = "cargo test -p felix-broker-service --lib --no-run"
+command = "cargo test -p felix-broker-service --lib codec::"
+expect = "fail"
+fail_count = 2
+failing = [
+  "the_extended_flag_is_refused_until_an_extension_is_negotiated",
+  "the_extended_flag_is_refused_off_a_binary_publish_batch",
+]
 
 [[breakit]]
 id = "4.2"
@@ -261,6 +273,227 @@ failing = [
   "a_batch_sent_again_is_answered_and_not_written_again",
   "a_batch_resent_to_the_next_leader_is_not_written_again",
 ]
+
+[[breakit]]
+id = "5.1"
+chapter = "part5/why-per-shard-raft.md"
+patch = "5.1-why-per-shard-raft.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::tests::commit::"
+expect = "fail"
+fail_count = 3
+failing = [
+  "a_commit_wait_is_answered_by_the_apply_that_reaches_it",
+  "a_write_whose_index_commits_under_another_term_is_refused",
+]
+contains = ["not an unknown outcome: Ok(())"]
+
+[[breakit]]
+id = "5.2"
+chapter = "part5/the-control-plane.md"
+patch = "5.2-the-control-plane.patch"
+build = "cargo test -p felix-controlplane-service --lib --no-run"
+command = "cargo test -p felix-controlplane-service --lib model::shard::raft_target::"
+expect = "fail"
+fail_count = 1
+failing = ["no_target_until_every_broker_in_the_set_reported"]
+contains = ["left: Ok(true)", "right: Ok(false)"]
+
+[[breakit]]
+id = "5.3"
+chapter = "part5/a-raft-group-on-the-segment-store.md"
+patch = "5.3-a-raft-group-on-the-segment-store.patch"
+build = "cargo test -p felix-storage --features raft --lib --no-run"
+command = "cargo test -p felix-storage --features raft --lib raft_log::"
+expect = "fail"
+fail_count = 1
+failing = ["an_unknown_writer_is_never_a_term_zero_entry"]
+contains = ["state: LogState"]
+
+[[breakit]]
+id = "5.4"
+chapter = "part5/terms-leases-and-fences.md"
+patch = "5.4-terms-leases-and-fences.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::tests::lease::"
+expect = "fail"
+fail_count = 2
+failing = [
+  "a_suspend_while_openraft_answers_refuses",
+  "the_first_check_after_a_suspend_refuses",
+]
+contains = ["left: Ok(())", "this broker was suspended less than one lease ago"]
+
+[[breakit]]
+id = "5.5"
+chapter = "part5/reading-safely.md"
+patch = "5.5-reading-safely.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::tests::deliver::a_read_"
+expect = "fail"
+fail_count = 2
+failing = [
+  "a_read_confirmed_after_a_majority_answer_sees_the_write_or_is_refused",
+  "a_read_is_refused_if_the_shard_closes_while_it_waits_for_the_apply",
+]
+contains = ["a read confirmed below an answered write"]
+
+[[breakit]]
+id = "5.6"
+chapter = "part5/snapshots-and-catching-up.md"
+patch = "5.6-snapshots-and-catching-up.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::tests::purge::"
+expect = "fail"
+fail_count = 1
+failing = ["a_snapshot_at_or_above_its_own_floor_is_refused"]
+contains = ["stream_installable(&meta(4), &snapshot(4), None).is_err()"]
+
+[[breakit]]
+id = "5.7"
+chapter = "part5/storage-and-copy-identity.md"
+patch = "5.7-storage-and-copy-identity.patch"
+build = "cargo test -p felix-storage --lib --no-run"
+command = "cargo test -p felix-storage --lib run_state::"
+expect = "fail"
+fail_count = 15
+failing = ["a_crash_in_another_boot_rotates_the_id"]
+contains = ["assertion failed: second.rotated"]
+
+[[breakit]]
+id = "5.8"
+chapter = "part5/re-forming-a-group.md"
+patch = "5.8-re-forming-a-group.patch"
+build = "cargo test -p felix-storage --lib --no-run"
+command = "cargo test -p felix-storage --lib raft_copy::tests::start::"
+expect = "fail"
+fail_count = 1
+failing = ["accept_loss_needs_the_operator_for_a_lossy_plan"]
+contains = ["right: Err(LossNotAccepted)"]
+
+[[breakit]]
+id = "5.9"
+chapter = "part5/leadership-membership-and-moves.md"
+patch = "5.9-leadership-membership-and-moves.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::tests::membership::"
+expect = "fail"
+fail_count = 4
+failing = [
+  "a_leader_the_target_leaves_out_grows_then_transfers",
+  "a_group_of_one_moves_by_growing_first",
+  "a_transfer_goes_only_to_a_voter_holding_the_whole_log",
+  "no_change_ever_leaves_the_leader_out",
+]
+
+[[breakit]]
+id = "5.10"
+chapter = "part5/thousands-of-groups.md"
+patch = "5.10-thousands-of-groups.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::ticker::"
+expect = "fail"
+fail_count = 8
+failing = [
+  "at_most_the_limit_stand_at_once",
+  "two_thousand_groups_elect_once_each_after_a_broker_dies",
+]
+contains = ["right: [2, 1, 0]"]
+
+[[breakit]]
+id = "6.1"
+chapter = "part6/caches.md"
+patch = "6.1-caches.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::cache::tests::"
+expect = "fail"
+fail_count = 1
+failing = ["a_refreshed_key_survives_its_expiry_delete"]
+contains = ["left: None"]
+
+[[breakit]]
+id = "6.2"
+chapter = "part6/cache-watches.md"
+patch = "6.2-cache-watches.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::cache::recent::"
+expect = "fail"
+fail_count = 1
+failing = ["a_replay_from_below_the_floor_is_refused"]
+contains = ["left: Some([30, 40, 50])", "right: None"]
+
+[[breakit]]
+id = "6.3"
+chapter = "part6/counters.md"
+patch = "6.3-counters.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::cache::"
+expect = "fail"
+fail_count = 1
+failing = ["a_full_group_takes_deletes_and_expiries"]
+contains = ["left: Some(Full)", "right: Some(Sum(2))"]
+
+[[breakit]]
+id = "6.4"
+chapter = "part6/queues.md"
+patch = "6.4-queues.patch"
+build = "cargo test -p felix-broker --lib --no-run"
+command = "cargo test -p felix-broker --lib queue::raft::"
+expect = "fail"
+fail_count = 10
+failing = [
+  "a_claim_survives_a_change_of_leader",
+  "an_extension_survives_a_change_of_leader",
+  "a_reclaim_on_the_new_leader_takes_the_claims_back",
+]
+contains = ["a standing claim went to someone else", "left: [0, 1, 2]"]
+
+[[breakit]]
+id = "6.5"
+chapter = "part6/dead-letters.md"
+patch = "6.5-dead-letters.patch"
+build = "cargo test -p felix-broker --lib --no-run"
+command = "cargo test -p felix-broker --lib queue::table::"
+expect = "fail"
+fail_count = 1
+failing = ["keep_redriven_a_redriven_record_stays_owed_until_finished"]
+contains = ["left: ({}, {})", "right: ({}, {2})"]
+
+[[breakit]]
+id = "6.6"
+chapter = "part6/atomic-commits-and-keyed-state.md"
+patch = "6.6-atomic-commits-and-keyed-state.patch"
+build = "cargo test -p felix-broker --lib --no-run"
+command = "cargo test -p felix-broker --lib commit::tests::"
+expect = "fail"
+fail_count = 1
+failing = ["a_rebuild_waits_for_the_mark_to_cover_the_log"]
+contains = ["assertion failed: matches!"]
+
+[[breakit]]
+id = "6.7"
+chapter = "part6/kafka.md"
+patch = "6.7-kafka.patch"
+build = "cargo test -p felix-kafka --lib --no-run"
+command = "cargo test -p felix-kafka --lib records::"
+expect = "fail"
+fail_count = 1
+failing = ["a_page_leaves_out_membership_and_counter_records"]
+contains = ["left: 1", "right: 2"]
+
+[[breakit]]
+id = "6.8"
+chapter = "part6/mqtt.md"
+patch = "6.8-mqtt.patch"
+build = "cargo test -p felix-mqtt --lib --no-run"
+command = "cargo test -p felix-mqtt --lib filter::"
+expect = "fail"
+fail_count = 2
+failing = [
+  "the_specifications_examples",
+  "matches_agree_with_the_rules_over_every_small_filter_and_topic",
+]
+contains = ["filter \"a/#\" topic \"a\""]
 
 [[breakit]]
 id = "7.1"
@@ -383,222 +616,216 @@ failing = ["outcome_unknown_wins_over_the_code"]
 contains = ["left: 22", "right: 27"]
 
 [[breakit]]
-id = "5.1"
-chapter = "part5/the-control-plane.md"
-patch = "5.1-the-control-plane.patch"
-build = "cargo test -p felix-controlplane-service --lib --no-run"
-command = "cargo test -p felix-controlplane-service --lib model::shard::raft_target::"
+id = "8.1"
+chapter = "part8/tokens-and-rbac.md"
+patch = "8.1-tokens-and-rbac.patch"
+build = "cargo test -p felix-authz --lib --no-run"
+command = "cargo test -p felix-authz --lib matcher::"
 expect = "fail"
 fail_count = 1
-failing = ["no_target_until_every_broker_in_the_set_reported"]
-contains = ["left: Ok(true)", "right: Ok(false)"]
+failing = ["only_an_exact_cluster_grant_allows_cluster_actions"]
+contains = ["node.view:*"]
 
 [[breakit]]
-id = "5.2"
-chapter = "part5/a-raft-group-on-the-segment-store.md"
-patch = "5.2-a-raft-group-on-the-segment-store.patch"
-build = "cargo test -p felix-storage --features raft --lib --no-run"
-command = "cargo test -p felix-storage --features raft --lib raft_log::"
-expect = "fail"
-fail_count = 1
-failing = ["an_unknown_writer_is_never_a_term_zero_entry"]
-contains = ["state: LogState"]
-
-[[breakit]]
-id = "5.3"
-chapter = "part5/terms-leases-and-fences.md"
-patch = "5.3-terms-leases-and-fences.patch"
-build = "cargo test -p felix-replication --features raft --lib --no-run"
-command = "cargo test -p felix-replication --features raft --lib raft::tests::lease::"
-expect = "fail"
-fail_count = 2
-failing = [
-  "a_suspend_while_openraft_answers_refuses",
-  "the_first_check_after_a_suspend_refuses",
-]
-contains = ["left: Ok(())", "this broker was suspended less than one lease ago"]
-
-[[breakit]]
-id = "5.4"
-chapter = "part5/reading-safely.md"
-patch = "5.4-reading-safely.patch"
-build = "cargo test -p felix-replication --features raft --lib --no-run"
-command = "cargo test -p felix-replication --features raft --lib raft::tests::deliver::a_read_"
-expect = "fail"
-fail_count = 2
-failing = [
-  "a_read_confirmed_after_a_majority_answer_sees_the_write_or_is_refused",
-  "a_read_is_refused_if_the_shard_closes_while_it_waits_for_the_apply",
-]
-contains = ["a read confirmed below an answered write"]
-
-[[breakit]]
-id = "5.5"
-chapter = "part5/snapshots-and-catching-up.md"
-patch = "5.5-snapshots-and-catching-up.patch"
-build = "cargo test -p felix-replication --features raft --lib --no-run"
-command = "cargo test -p felix-replication --features raft --lib raft::tests::purge::"
-expect = "fail"
-fail_count = 1
-failing = ["a_snapshot_at_or_above_its_own_floor_is_refused"]
-contains = ["stream_installable(&meta(4), &snapshot(4), None).is_err()"]
-
-[[breakit]]
-id = "5.6"
-chapter = "part5/storage-and-copy-identity.md"
-patch = "5.6-storage-and-copy-identity.patch"
-build = "cargo test -p felix-storage --lib --no-run"
-command = "cargo test -p felix-storage --lib run_state::"
-expect = "fail"
-fail_count = 15
-failing = ["a_crash_in_another_boot_rotates_the_id"]
-contains = ["assertion failed: second.rotated"]
-
-[[breakit]]
-id = "5.7"
-chapter = "part5/re-forming-a-group.md"
-patch = "5.7-re-forming-a-group.patch"
-build = "cargo test -p felix-storage --lib --no-run"
-command = "cargo test -p felix-storage --lib raft_copy::tests::start::"
-expect = "fail"
-fail_count = 1
-failing = ["accept_loss_needs_the_operator_for_a_lossy_plan"]
-contains = ["right: Err(LossNotAccepted)"]
-
-[[breakit]]
-id = "5.8"
-chapter = "part5/leadership-membership-and-moves.md"
-patch = "5.8-leadership-membership-and-moves.patch"
-build = "cargo test -p felix-replication --features raft --lib --no-run"
-command = "cargo test -p felix-replication --features raft --lib raft::tests::membership::"
-expect = "fail"
-fail_count = 4
-failing = [
-  "a_leader_the_target_leaves_out_grows_then_transfers",
-  "a_group_of_one_moves_by_growing_first",
-  "a_transfer_goes_only_to_a_voter_holding_the_whole_log",
-  "no_change_ever_leaves_the_leader_out",
-]
-
-[[breakit]]
-id = "5.9"
-chapter = "part5/thousands-of-groups.md"
-patch = "5.9-thousands-of-groups.patch"
-build = "cargo test -p felix-replication --features raft --lib --no-run"
-command = "cargo test -p felix-replication --features raft --lib raft::ticker::"
-expect = "fail"
-fail_count = 8
-failing = [
-  "at_most_the_limit_stand_at_once",
-  "two_thousand_groups_elect_once_each_after_a_broker_dies",
-]
-contains = ["right: [2, 1, 0]"]
-
-[[breakit]]
-id = "5.10"
-chapter = "part5/why-per-shard-raft.md"
-patch = "5.10-why-per-shard-raft.patch"
-build = "cargo test -p felix-replication --features raft --lib --no-run"
-command = "cargo test -p felix-replication --features raft --lib raft::tests::commit::"
+id = "8.2"
+chapter = "part8/tenant-isolation.md"
+patch = "8.2-tenant-isolation.patch"
+build = "cargo test -p felix-broker-service --lib --no-run"
+command = "cargo test -p felix-broker-service --lib -- tenant_rate:: a_produce_is_charged_to_the_tenants_quota"
 expect = "fail"
 fail_count = 3
 failing = [
-  "a_commit_wait_is_answered_by_the_apply_that_reaches_it",
-  "a_write_whose_index_commits_under_another_term_is_refused",
+  "tenants_are_limited_separately_and_overrides_win",
+  "idle_tenants_are_swept_once_many_are_tracked",
+  "a_produce_is_charged_to_the_tenants_quota",
 ]
-contains = ["not an unknown outcome: Ok(())"]
+contains = ["b has its own bucket"]
 
 [[breakit]]
-id = "6.1"
-chapter = "part6/caches.md"
-patch = "6.1-caches.patch"
-build = "cargo test -p felix-replication --features raft --lib --no-run"
-command = "cargo test -p felix-replication --features raft --lib raft::cache::tests::"
+id = "8.3"
+chapter = "part8/trust-inside-the-cluster.md"
+patch = "8.3-trust-inside-the-cluster.patch"
+build = "cargo test -p felix-controlplane-service --lib --no-run"
+command = "cargo test -p felix-controlplane-service --lib raft::http::tests::identity::"
+expect = "fail"
+failing = ["a_member_presenting_another_members_id_is_refused"]
+contains = ["left: 200", "right: 403"]
+
+[[breakit]]
+id = "8.4"
+chapter = "part8/encryption-and-keys.md"
+patch = "8.4-encryption-and-keys.patch"
+build = "cargo test -p felix-common --features tls --lib --no-run"
+command = "cargo test -p felix-common --features tls --lib tls::"
 expect = "fail"
 fail_count = 1
-failing = ["a_refreshed_key_survives_its_expiry_delete"]
-contains = ["left: None"]
+failing = ["a_rotated_certificate_that_is_expired_or_drops_a_name_is_refused"]
+contains = ["refused: true"]
 
 [[breakit]]
-id = "6.2"
-chapter = "part6/cache-watches.md"
-patch = "6.2-cache-watches.patch"
-build = "cargo test -p felix-replication --features raft --lib --no-run"
-command = "cargo test -p felix-replication --features raft --lib raft::cache::recent::"
+id = "8.5"
+chapter = "part8/trusting-a-release.md"
+patch = "8.5-trusting-a-release.patch"
+command = "python3 scripts/check_vendored.py"
+expect = "fail"
+contains = [
+  "Vendored-crate check FAILED:",
+  "kafka-protocol: patched in from vendor/kafka-protocol but not listed in vendor/VENDORED.toml, so no advisory can match it.",
+]
+
+[[breakit]]
+id = "9.1"
+chapter = "part9/deterministic-simulation.md"
+patch = "9.1-deterministic-simulation.patch"
+build = "cargo test -p felix-sim --features raft --lib --no-run"
+command = "cargo test -p felix-sim --features raft --lib raft::deliveries::"
 expect = "fail"
 fail_count = 1
-failing = ["a_replay_from_below_the_floor_is_refused"]
-contains = ["left: Some([30, 40, 50])", "right: None"]
+failing = ["a_delivery_at_a_blank_entrys_offset_is_a_finding"]
+contains = ["left: 0", "right: 1"]
 
 [[breakit]]
-id = "6.3"
-chapter = "part6/counters.md"
-patch = "6.3-counters.patch"
-build = "cargo test -p felix-replication --features raft --lib --no-run"
-command = "cargo test -p felix-replication --features raft --lib raft::cache::"
+id = "9.2"
+chapter = "part9/history-checking.md"
+patch = "9.2-history-checking.patch"
+build = "cargo test -p felix-cluster --lib --no-run"
+command = "cargo test -p felix-cluster --lib history::checker::"
 expect = "fail"
-fail_count = 1
-failing = ["a_full_group_takes_deletes_and_expiries"]
-contains = ["left: Some(Full)", "right: Some(Sum(2))"]
-
-[[breakit]]
-id = "6.4"
-chapter = "part6/queues.md"
-patch = "6.4-queues.patch"
-build = "cargo test -p felix-broker --lib --no-run"
-command = "cargo test -p felix-broker --lib queue::raft::"
-expect = "fail"
-fail_count = 10
 failing = [
-  "a_claim_survives_a_change_of_leader",
-  "an_extension_survives_a_change_of_leader",
-  "a_reclaim_on_the_new_leader_takes_the_claims_back",
+  "a_concurrent_history_with_unknown_outcomes_is_valid",
+  "random_linearizable_histories_are_valid",
+  "random_correct_histories_have_no_cycle",
+  "an_unknown_append_may_be_absent_and_may_land_late",
 ]
-contains = ["a standing claim went to someone else", "left: [0, 1, 2]"]
+contains = ["a valid history was rejected", "1 lost-write"]
 
 [[breakit]]
-id = "6.5"
-chapter = "part6/dead-letters.md"
-patch = "6.5-dead-letters.patch"
-build = "cargo test -p felix-broker --lib --no-run"
-command = "cargo test -p felix-broker --lib queue::table::"
+id = "9.3"
+chapter = "part9/fault-injection.md"
+patch = "9.3-fault-injection.patch"
+build = "cargo test -p felix-storage --lib --no-run"
+command = "cargo test -p felix-storage --lib fault::tests::"
 expect = "fail"
 fail_count = 1
-failing = ["keep_redriven_a_redriven_record_stays_owed_until_finished"]
-contains = ["left: ({}, {})", "right: ({}, {2})"]
+failing = ["a_new_generation_rearms"]
+contains = ["assertion failed: rearms(Some(&fail_once(1)), &fail_once(2))"]
 
 [[breakit]]
-id = "6.6"
-chapter = "part6/atomic-commits-and-keyed-state.md"
-patch = "6.6-atomic-commits-and-keyed-state.patch"
-build = "cargo test -p felix-broker --lib --no-run"
-command = "cargo test -p felix-broker --lib commit::tests::"
+id = "9.4"
+chapter = "part9/tla-models.md"
+patch = "9.4-tla-models.patch"
+build = "cargo test -p felix-replication --features raft --lib --no-run"
+command = "cargo test -p felix-replication --features raft --lib raft::tests::lease::"
+expect = "fail"
+failing = [
+  "a_restarted_member_holds_its_vote_after_a_leaders_term",
+  "a_restarted_leader_grants_no_other_candidate",
+  "a_restarted_learner_beside_a_sole_voter_is_held",
+]
+contains = ["took a vote request just after it started", "the old leader took", "the learner took a vote request"]
+
+[[breakit]]
+id = "9.5"
+chapter = "part9/fuzzing-and-conformance.md"
+patch = "9.5-fuzzing-and-conformance.patch"
+build = "cargo test -p felix-kafka --test decode_bounds --no-run"
+command = "cargo test -p felix-kafka --test decode_bounds"
 expect = "fail"
 fail_count = 1
-failing = ["a_rebuild_waits_for_the_mark_to_cover_the_log"]
-contains = ["assertion failed: matches!"]
+failing = ["a_record_delta_that_overflows_its_batch_base_is_refused"]
+contains = ["attempt to add with overflow"]
 
 [[breakit]]
-id = "6.7"
-chapter = "part6/kafka.md"
-patch = "6.7-kafka.patch"
-build = "cargo test -p felix-kafka --lib --no-run"
-command = "cargo test -p felix-kafka --lib records::"
-expect = "fail"
-fail_count = 1
-failing = ["a_page_leaves_out_membership_and_counter_records"]
-contains = ["left: 1", "right: 2"]
-
-[[breakit]]
-id = "6.8"
-chapter = "part6/mqtt.md"
-patch = "6.8-mqtt.patch"
-build = "cargo test -p felix-mqtt --lib --no-run"
-command = "cargo test -p felix-mqtt --lib filter::"
+id = "9.6"
+chapter = "part9/measuring-performance.md"
+patch = "9.6-measuring-performance.patch"
+build = "cargo test -p felix-loadgen --lib --no-run"
+command = "cargo test -p felix-loadgen --lib scenarios::failover::"
 expect = "fail"
 fail_count = 2
 failing = [
-  "the_specifications_examples",
-  "matches_agree_with_the_rules_over_every_small_filter_and_topic",
+  "measures_from_the_kill_and_not_the_last_ack",
+  "a_stall_before_the_kill_is_not_the_outage",
 ]
-contains = ["filter \"a/#\" topic \"a\""]
+contains = ["left: 300.0", "right: 299.5"]
+
+[[breakit]]
+id = "10.1"
+chapter = "part10/configuration-and-lifecycle.md"
+patch = "10.1-configuration-and-lifecycle.patch"
+build = "cargo test -p felix-broker-service --lib --no-run"
+command = "cargo test -p felix-broker-service --lib node::shutdown::"
+expect = "fail"
+fail_count = 1
+failing = ["only_a_full_flush_with_no_writer_cut_short_is_clean"]
+contains = ["a step still running may write after the flush"]
+
+[[breakit]]
+id = "10.2"
+chapter = "part10/observability.md"
+patch = "10.2-observability.patch"
+build = "cargo test -p felix-broker-service --lib --no-run"
+command = "cargo test -p felix-broker-service --lib observability::tenants::"
+expect = "fail"
+failing = [
+  "tenants_past_the_cap_share_the_overflow_label",
+  "overflow_tenants_are_counted_on_every_publish_through_a_cached_handle",
+  "a_cached_overflow_tenant_is_labelled_once_the_cap_has_room",
+]
+contains = ["right: \"_overflow\""]
+
+[[breakit]]
+id = "10.3"
+chapter = "part10/diagnosing.md"
+patch = "10.3-diagnosing.patch"
+build = "cargo test -p felix-broker-service --lib --no-run"
+command = "cargo test -p felix-broker-service --lib serving::inspect::"
+expect = "fail"
+failing = ["a_raft_member_reports_the_role_its_group_gave_it"]
+contains = ["Some(\"opening\")"]
+
+[[breakit]]
+id = "10.4"
+chapter = "part10/upgrades.md"
+patch = "10.4-upgrades.patch"
+build = "cargo test -p felix-common --lib --no-run"
+command = "cargo test -p felix-common --lib fleet::"
+expect = "fail"
+fail_count = 1
+failing = ["a_lower_heartbeat_answer_does_not_turn_a_feature_off"]
+contains = ["assertion failed: gate.supports(ROUTING)"]
+
+[[breakit]]
+id = "10.5"
+chapter = "part10/scaling-and-moving-shards.md"
+patch = "10.5-scaling-and-moving-shards.patch"
+build = "cargo test -p felix-controlplane-service --lib --no-run"
+command = "cargo test -p felix-controlplane-service --lib cluster::placement::tests::raft_leaders::"
+expect = "fail"
+failing = ["a_raft_follower_lost_past_the_delay_is_replaced"]
+contains = ["left: 1", "right: 0"]
+
+[[breakit]]
+id = "10.6"
+chapter = "part10/backup-and-restore.md"
+patch = "10.6-backup-and-restore.patch"
+build = "cargo test -p felix-storage --lib --no-run"
+command = "cargo test -p felix-storage --lib raft_copy::tests::vouch::"
+expect = "fail"
+failing = [
+  "a_restore_starts_its_epoch_past_the_point_plus_the_gap",
+  "two_drills_of_one_backup_never_share_an_offset",
+  "an_older_backup_restored_after_a_newer_one_starts_past_it",
+  "a_leader_that_moved_after_the_point_is_below_the_time_line",
+]
+contains = ["left: 1099511627782", "right: 1099511627776"]
+
+[[breakit]]
+id = "10.7"
+chapter = "part10/sizing.md"
+patch = "10.7-sizing.patch"
+build = "cargo test -p felix-broker-service --lib --no-run"
+command = "cargo test -p felix-broker-service --lib node::open_files::"
+expect = "fail"
+failing = ["the_configured_cache_comes_off_the_shard_estimate"]
+contains = ["left: 2400", "right: 2000"]

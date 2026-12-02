@@ -1,0 +1,121 @@
+# Facts chapter 8.2, Tenant isolation, states. See book/check_pins.py.
+
+[[pin]]
+claim = "That name is built from the storage layer's `ShardKey`, which has four parts: `tenant`, `namespace`, `stream` and `shard`."
+file = "crates/server/felix-storage/src/log.rs"
+pattern = "pub struct ShardKey {"
+
+[[pin]]
+claim = "and a fifth field, `kind`, that says whether the shard belongs to a stream or a cache"
+file = "crates/server/felix-replication/src/shard.rs"
+pattern = "pub kind: ShardKind,"
+
+[[pin]]
+claim = "turns everything else into `_`, and keeps at most 32 characters of each"
+file = "crates/server/felix-storage/src/disk_log/layout.rs"
+pattern = "const MAX_COMPONENT_CHARS: usize = 32;"
+
+[[pin]]
+claim = "The hash is FNV-1a, chosen because it never changes between Rust releases."
+file = "crates/server/felix-storage/src/disk_log/layout.rs"
+pattern = "fn fnv1a(bytes: &[u8]) -> u64 {"
+
+[[pin]]
+claim = "`/` is not kept, and neither is `.`"
+file = "crates/server/felix-storage/src/disk_log/layout.rs"
+pattern = "c.is_ascii_alphanumeric() || c == '-'"
+
+[[pin]]
+claim = "with the detail `tenant mismatch`"
+file = "services/felix-broker-service/src/serving/quic/streams/control/authz.rs"
+pattern = "ClientError::forbidden(\"tenant mismatch\")"
+
+[[pin]]
+claim = "| Publish bytes in flight | A byte budget | Identity on a connection | 16 MiB | Below |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "const DEFAULT_PUB_CONN_INFLIGHT_BYTES: usize = 16 * 1024 * 1024;"
+
+[[pin]]
+claim = "| The same, for a connection | Four identities' worth, at most the broker's budget | Connection | 64 MiB | Below |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "const IDENTITIES_PER_CONN: usize = 4;"
+
+[[pin]]
+claim = "| The same, for a connection | Four identities' worth, at most the broker's budget | Connection | 64 MiB | Below |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "const DEFAULT_PUB_INFLIGHT_BYTES: usize = 64 * 1024 * 1024;"
+
+[[pin]]
+claim = "| Subscriptions | A count | Identity on a connection | 4096 | Below |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "const DEFAULT_MAX_SUBSCRIPTIONS_PER_CONN: usize = 4096;"
+
+[[pin]]
+claim = "| Frames built and not yet written | The egress budget, shared out | Connection | 256 MiB |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "const DEFAULT_SUBSCRIBER_EGRESS_MAX_BYTES: usize = 256 * 1024 * 1024;"
+
+[[pin]]
+claim = "| Connections | A count | Source IP address | 512 | Below |"
+file = "services/felix-broker-service/src/config/limits.rs"
+pattern = "const DEFAULT_MAX_CONNECTIONS_PER_IP: usize = 512;"
+
+[[pin]]
+claim = "up to a burst of `FELIX_TENANT_PUBLISH_BURST_MS` worth of that rate, 1,000 ms by default"
+file = "services/felix-broker-service/src/config/limits.rs"
+pattern = "const DEFAULT_TENANT_PUBLISH_BURST_MS: u64 = 1_000;"
+
+[[pin]]
+claim = "The debt is capped at 5 seconds of the tenant's rate"
+file = "services/felix-broker-service/src/serving/limits/tenant_rate.rs"
+pattern = "pub(crate) const MAX_DEBT: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "with the reason `tenant_quota` and the wait in `retry_after_ms`"
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "pub(crate) const TENANT_QUOTA_REASON: &str = \"tenant_quota\";"
+
+[[pin]]
+claim = "Once 4,096 tenants are tracked, buckets untouched for 60 seconds are swept"
+file = "services/felix-broker-service/src/serving/limits/tenant_rate.rs"
+pattern = "const SWEEP_ABOVE: usize = 4_096;"
+
+[[pin]]
+claim = "Once 4,096 tenants are tracked, buckets untouched for 60 seconds are swept"
+file = "services/felix-broker-service/src/serving/limits/tenant_rate.rs"
+pattern = "const IDLE: Duration = Duration::from_secs(60);"
+
+[[pin]]
+claim = "The first `FELIX_TENANT_METRICS_MAX` tenants a broker sees, 100 by default, get a label of their own."
+file = "services/felix-broker-service/src/config/limits.rs"
+pattern = "const DEFAULT_TENANT_METRICS_MAX: usize = 100;"
+
+[[pin]]
+claim = "The rest are counted together under `tenant=\"_overflow\"`"
+file = "services/felix-broker-service/src/observability/tenants.rs"
+pattern = "pub(crate) const OVERFLOW_LABEL: &str = \"_overflow\";"
+
+[[pin]]
+claim = "| `felix_tenant_publish_throttled_total` | Publishes held back by the quota, by `action`: `refused`, `dropped` or `delayed` |"
+file = "services/felix-broker-service/src/observability/tenants.rs"
+pattern = "pub(crate) const THROTTLED_TOTAL: &str = \"felix_tenant_publish_throttled_total\";"
+
+[[pin]]
+claim = "| `felix_tenant_publish_queue_full_total` | Publishes the queue had no room for, by `action` |"
+file = "services/felix-broker-service/src/observability/tenants.rs"
+pattern = "pub(crate) const QUEUE_FULL_TOTAL: &str = \"felix_tenant_publish_queue_full_total\";"
+
+[[pin]]
+claim = "let only Prometheus and operators reach the broker metrics port, TCP 8080"
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = ".unwrap_or_else(|_| \"0.0.0.0:8080\".to_string())"
+
+[[pin]]
+claim = "on brokers that report that region, in `FELIX_REGION_ID`"
+file = "services/felix-broker-service/src/config/membership.rs"
+pattern = "std::env::var(\"FELIX_REGION_ID\")"
+
+[[pin]]
+claim = "A client authenticates with the tenant id as its username and a Felix token as its password"
+file = "crates/server/felix-kafka/src/api/sasl.rs"
+pattern = "SASL/PLAIN: the username is the tenant, the password is a Felix token."

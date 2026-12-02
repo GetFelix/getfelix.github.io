@@ -1,0 +1,81 @@
+# Facts stated in book/src/part6/caches.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A cache shard's log holds six kinds of command."
+file = "crates/server/felix-replication/src/raft/cache/record.rs"
+pattern = "const WATCHED: u8 = 5;"
+
+[[pin]]
+claim = "The entry's payload is a version byte, a kind byte, then the command's fields at fixed widths, with the value last."
+file = "crates/server/felix-replication/src/raft/cache/record.rs"
+pattern = "const VERSION: u8 = 1;"
+
+[[pin]]
+claim = "A member that meets a version or a kind it does not know stops with an error."
+file = "crates/server/felix-replication/src/raft/cache/record.rs"
+pattern = "found => return Err(invalid(format!(\"a cache entry has kind {found}\"))),"
+
+[[pin]]
+claim = "It then proposes an `Expire` command for each value that is due, up to 256 at a time."
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "const EXPIRE_AT_ONCE: usize = 256;"
+
+[[pin]]
+claim = "A member takes no snapshot over 1 GiB, so a shard's values and counters are held under that."
+file = "crates/server/felix-replication/src/raft/install.rs"
+pattern = "pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 1 << 30;"
+
+[[pin]]
+claim = "A sixteenth of the cap is left for the producers' floors and kept answers."
+file = "crates/server/felix-replication/src/raft/cache/size.rs"
+pattern = "Self(cap - HEADER - cap / 16)"
+
+[[pin]]
+claim = "The bound is a constant, not a setting."
+file = "crates/server/felix-replication/src/raft/cache/size.rs"
+pattern = "Self::under(MAX_SNAPSHOT_BYTES)"
+
+[[pin]]
+claim = "Nothing frees a counter at 0.8, so a shard filled with counters stays full."
+file = "crates/server/felix-replication/src/raft/cache/state.rs"
+pattern = "counter bytes are never freed (#3243)."
+
+[[pin]]
+claim = "The broker writes as one producer per start, with an id drawn at random and marked so that it can never collide with a client's."
+file = "crates/server/felix-replication/src/raft/engine/cache.rs"
+pattern = "id: rand::random::<u64>() | ANONYMOUS,"
+
+[[pin]]
+claim = "The broker writes as one producer per start, with an id drawn at random and marked so that it can never collide with a client's."
+file = "crates/server/felix-replication/src/raft/engine/cache.rs"
+pattern = "const ANONYMOUS: u64 = 1 << 63;"
+
+[[pin]]
+claim = "At 0.8 a client's cache request carries no producer id."
+file = "services/felix-broker-service/src/serving/cache_routing/raft.rs"
+pattern = "match raft.write_cache(shard, op, None, timeout).await? {"
+
+[[pin]]
+claim = "A request served locally must have been routed at the term the broker has open now, or it is refused as not ready."
+file = "services/felix-broker-service/src/serving/cache_routing/raft.rs"
+pattern = "if engine.raft_term(shard) != Some(term) {"
+
+[[pin]]
+claim = "The leader judges a read at the later of its own clock and the log's time."
+file = "crates/server/felix-replication/src/raft/cache/state.rs"
+pattern = "if entry.live(clock.max(self.time)) {"
+
+[[pin]]
+claim = "`at` starts from the later of the last stamp issued and the log's time."
+file = "crates/server/felix-replication/src/raft/propose.rs"
+pattern = "let mut at = self.last.max(self.cache.read().time());"
+
+[[pin]]
+claim = "The model has a configuration for exactly this mistake, `FelixRaftCacheExpiryUnconditional.cfg`."
+file = "docs/formal/FelixRaftCacheExpiryUnconditional.cfg"
+pattern = "ExpiryUnconditional"
+
+[[pin]]
+claim = "`a_refreshed_key_survives_its_expiry_delete` fails."
+file = "crates/server/felix-replication/src/raft/cache/tests.rs"
+pattern = "fn a_refreshed_key_survives_its_expiry_delete() {"

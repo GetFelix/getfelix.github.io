@@ -1,0 +1,81 @@
+# Facts stated in book/src/part7/the-cluster-client.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "with `FELIX_CLIENT_ADVERTISE_ADDR`, because"
+file = "services/felix-broker-service/src/config/membership.rs"
+pattern = "std::env::var(\"FELIX_CLIENT_ADVERTISE_ADDR\")"
+
+[[pin]]
+claim = "up to `cluster_conn_pool`, 8 by default."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_CLUSTER_CONN_POOL: usize = 8;"
+
+[[pin]]
+claim = "with the error code `stale_width`."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "StaleWidth,"
+
+[[pin]]
+claim = "It also asks again every 5 seconds while it publishes to the stream."
+file = "crates/sdk/felix-client/src/publish/widths.rs"
+pattern = "pub(crate) const REVALIDATE_AFTER: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "and waits up to a second for the answer."
+file = "crates/sdk/felix-client/src/cluster/discovery.rs"
+pattern = "pub(super) const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(1);"
+
+[[pin]]
+claim = "A snapshot is trusted for 5 seconds"
+file = "crates/sdk/felix-client/src/cluster/discovery.rs"
+pattern = "const OWNER_TTL: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "On a durable shard it is the leader's Raft term."
+file = "crates/protocol/felix-wire/src/client/message/fields.rs"
+pattern = "/// The ownership epoch this describes: the leader's term on a Raft shard"
+
+[[pin]]
+claim = "it follows at most three in a row"
+file = "crates/sdk/felix-client/src/cluster.rs"
+pattern = "const MAX_REDIRECTS: usize = 3;"
+
+[[pin]]
+claim = "| `attempts` | 5 | How many times one call tries |"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "attempts: 5,"
+
+[[pin]]
+claim = "| `backoff` | 200 ms |"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "backoff: Duration::from_millis(200),"
+
+[[pin]]
+claim = "| `max_backoff` | 2 s |"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "max_backoff: Duration::from_secs(2),"
+
+[[pin]]
+claim = "| `deadline` | none |"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "deadline: None,"
+
+[[pin]]
+claim = "Each wait is a random time between zero and its ceiling."
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "ceiling.mul_f64(jitter_fraction())"
+
+[[pin]]
+claim = "`stale_width` and `stale_claim` are excluded from the re-route."
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "&& !matches!(broker.code, ErrorCode::StaleClaim | ErrorCode::StaleWidth) =>"
+
+[[pin]]
+claim = "each of the twenty error codes"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "BelowBaseline,"
+
+[[pin]]
+claim = "A publish with no key needs no width, because it always goes to shard 0."
+file = "crates/sdk/felix-client/src/publish/routing.rs"
+pattern = "return (Some(0), None);"

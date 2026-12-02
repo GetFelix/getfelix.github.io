@@ -18,6 +18,9 @@ A client certificate has no provider: when it expires, the broker closes the con
 
 ## How it works
 
+Every request in the previous chapters was made on a stream that a token opened.
+This chapter is about what happens when that token runs out.
+
 ### What a client presents
 
 A client proves who it is in up to two ways.
@@ -26,17 +29,16 @@ A **token** is a signed statement, issued by the control plane, that names a ten
 Each fact in it is a **claim**.
 One claim, `exp`, is the time the token stops being valid: its **expiry**.
 A token lasts 900 seconds by default.
-*Part 8* covers what the other claims mean and how a broker authorizes with them.
+[Tokens and RBAC](../part8/tokens-and-rbac.md) covers what the other claims mean and how a broker authorizes with them.
 
 [Negotiation, not versions](../part4/negotiation-not-versions.md) showed that `Auth` is the first message on every control stream, and that it carries the token.
 The broker checks the token there, once for that stream.
 So a token is bound to a stream, not to a connection, and a client that opens streams all day presents a token all day.
 
 A **client certificate** is the second way, and it is optional.
-A broker started with `FELIX_TLS_CLIENT_CA` asks every client for one in the TLS handshake, on top of the token.
+A broker started with `FELIX_TLS_CLIENT_CA` requires one from every client in the TLS handshake, on top of the token.
 It is checked once, when the connection opens.
 
-The client has nothing else.
 A token is short-lived on purpose, so that a leaked one is useless within minutes.
 The cost is that a long-running process needs a new one every few minutes, for as long as it runs.
 
@@ -64,17 +66,13 @@ The client ships one provider, `RefreshingToken`, which wraps a fetch function a
 | A failed fetch returns the held token, if that is still valid, and tries again five seconds later | An outage of the token source shorter than the last third costs nothing |
 | A fetch that takes longer than 30 seconds fails its callers, and keeps running | A late answer is still used, and the fetch is not started twice |
 
-The client reads `exp` from the token to time the refresh, without verifying anything.
-The broker does the real check.
+The client reads `exp` from the token to time the refresh, without verifying anything, and leaves the real check to the broker.
 A token with no readable `exp` is kept until a broker refuses it.
-
-There is no timer.
-`RefreshingToken` checks the clock when it is asked, and it is asked when a stream is about to authenticate.
+There is no timer: `RefreshingToken` checks the clock when it is asked, and it is asked when a stream is about to authenticate.
 
 ### A broker ends what a token opened
 
-A broker checks a token when a stream authenticates.
-It also remembers when that token ends.
+A broker checks a token when a stream authenticates, and remembers when that token ends.
 
 ```mermaid
 flowchart LR
@@ -100,14 +98,12 @@ The control plane records a cutoff time, and brokers learn it from a feed they p
 From then on a token of that principal issued at or before the cutoff is refused, and every stream such a token opened ends with `revoked`.
 A token minted after the cutoff is accepted, if the control plane will still mint one.
 
-The broker's own clock decides when a credential has ended.
-It waits on the wall clock, and checks again when it wakes, so a suspended host or a stepped clock moves the end with it.
+The broker's own clock decides when a credential has ended, and it checks the wall clock again when it wakes, so a suspended host or a stepped clock moves the end with it.
 
 ### Moving a stream to a new token
 
 A stream authenticates once.
-The broker refuses a second `Auth` on it, so a stream cannot be given a new token.
-A long-lived stream has to be replaced.
+The broker refuses a second `Auth` on it, so a long-lived stream has to be replaced to take a new token.
 
 For the streams that carry writes, the client does this itself.
 A publish stream and a cache stream are pooled and reused for as long as the client runs.
@@ -137,7 +133,7 @@ Three details keep the move safe.
 
 - **Order.** The writer settles every publish in flight on the old stream first. It then waits, for up to five seconds, for the broker to end the old stream. A write sent without an acknowledgement is therefore applied before anything on the new one.
 - **Failure.** A move never fails the stream. If the new stream cannot be opened, or the broker refuses the new token, the old stream stays in use and the next check tries again.
-- **Cost.** A check waits at most one second for the provider. A provider that is down is not asked again for about half a minute.
+- **Cost.** A check waits at most one second for a `RefreshingToken`. A provider that is down is not asked again for about half a minute.
 
 The move also protects a forwarded write.
 [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md#a-forwarded-publish) showed that an entry broker forwards the client's own token, and that the leader verifies it again.
@@ -148,14 +144,13 @@ An idle stream asks nothing, and the broker ends it at its token's end like any 
 
 ### Subscriptions end, and are opened again
 
-A subscription has no request path to hang a check on.
-Its event stream only receives.
-So a subscription lives no longer than the token it was opened with: until that token's `exp` plus the leeway.
+A subscription's event stream only receives, so it has no request to hang a check on.
+A subscription therefore lives no longer than the token it was opened with: until that token's `exp` plus the leeway.
 
-When that moment comes, the broker delivers what it has queued and ends the event stream with `revoked`.
+When that moment comes, the broker stops handing the subscription records, even ones already queued for it, and ends the event stream with `revoked`.
 The Rust client returns that error from the subscription's next read.
 It does not resubscribe by itself.
-[Subscribing across brokers](subscribing-across-brokers.md) covers the endings the cluster client does follow, a lag report and a lost connection, and `revoked` is not one of them: its retry class is `fatal`.
+[Subscribing across brokers](subscribing-across-brokers.md) covers the endings the cluster client does follow, a shard that moved, a lag report and a lost connection, and `revoked` is not one of them: its retry class is `fatal`.
 
 So an application that reads for longer than a token lasts handles this ending itself.
 It subscribes again from the offset after the last record it handled.
@@ -169,9 +164,8 @@ After a revocation the control plane refuses the refresh, or the broker refuses 
 
 ### When a broker refuses a token
 
-A token can be refused at `Auth` although the client thought it valid.
-The usual cause is clock difference: the client's clock says the token has a minute left, and the broker's says it ended.
-The 60 seconds of leeway covers most of that, and one retry covers the rest.
+[A connection](a-connection.md#the-handshake-on-each-stream) showed that a refused token gets one more try, for a token the client thought valid when the broker's clock disagreed.
+The 60 seconds of leeway covers most clock difference, and that retry covers the rest.
 
 ```mermaid
 flowchart TD
@@ -187,12 +181,9 @@ flowchart TD
 
 <p class="figure-caption">A refused token is one retry, not a loop.</p>
 
-The retry needs a new stream, because the broker closes a stream after a failed `Auth`.
-If the provider returns the same token, there is nothing new to try, and the refusal is returned.
-A fixed `auth_token` is always that case.
+A fixed `auth_token` never has a different token to offer, so its refusal is returned at once.
 
-The failure reaches the application as an `AuthError`, which says which side failed.
-Either the broker refused the credential, or the provider could not produce one.
+The failure reaches the application as an `AuthError`, which says whether the broker refused the credential or the provider could not produce one.
 The cluster client's retry loop treats both as final for that call, on every broker.
 The reason is the refresh token: each provider call can spend one, so a loop of retries would be a loop of rotations.
 The next operation asks the provider again.
@@ -200,11 +191,8 @@ The next operation asks the provider again.
 
 ### Many connections, one provider
 
-[The cluster client](the-cluster-client.md) keeps a connection to each broker it uses, and each connection has several streams.
-All of them share one set of credentials, and so one provider.
-A token fetched for one stream is the token every other stream opens with, until it is due.
-After a broker restart, a client reopens many streams at once.
-They wait on a single fetch and share its answer.
+Every stream on every connection of a [cluster client](the-cluster-client.md) shares one provider, so a token fetched for one stream is the token the others open with, until it is due.
+After a broker restart, the many streams a client reopens at once wait on a single fetch.
 
 ### The certificate
 
@@ -286,27 +274,25 @@ From the broker's `authenticate`, in `services/felix-broker-service/src/serving/
 
 Listing: Every verified token carries the time at which what it opened must end.
 
-`revocable` travels with the stream's authenticated context.
-Each long-lived piece of work on the stream waits on it beside its own work: the control stream's read loop, a subscription's feeder, a cache watch.
-`TOKEN_LEEWAY_SECS` is 60.
-The other branch is for a lease token, a much shorter-lived token that a cache hands out, with a leeway of its own.
+What to notice:
+
+- `revocable` travels with the stream's authenticated context. Each long-lived piece of work on the stream waits on it beside its own work: the control stream's read loop, a subscription's feeder, a cache watch.
+- `TOKEN_LEEWAY_SECS` is 60.
+- The other branch is for a lease token, a much shorter-lived token that a broker mints for whoever wins a lease key in a cache, with a leeway of 2 seconds.
 
 ## What goes wrong if you get this wrong
 
 **Holding the token the client connected with.**
 The connect succeeds, and everything works for fifteen minutes.
-Then each new stream is refused: the next subscription, the next cache request, and every stream the client reopens after a broker restart.
-The failure arrives long after the mistake, usually during an incident that restarted a broker.
+Then each new stream is refused, including every stream the client reopens after a broker restart, so the failure arrives long after the mistake, often during an incident.
 
 **Refreshing at the last moment.**
-A refresh at `exp` leaves no room.
-One slow answer from the control plane, and streams open with a token the broker has already stopped accepting.
+A refresh at `exp` leaves no room: after one slow answer from the control plane, streams open with a token the broker has already stopped accepting.
 The exercise below removes the margin.
 
 **Two refreshes at once.**
-A refresh token works once.
-Two streams that each refreshed would spend the same one, and the control plane treats a spent token presented again, outside a short grace window, as theft.
-It then ends the whole chain, and the application has to sign in again.
+Two streams that each refreshed would spend the same refresh token, and the control plane treats a spent token presented again, outside a short grace window, as theft.
+It ends the whole chain, and the application has to sign in again.
 
 **Streams that outlive their token.**
 If a stream opened under a token lived on after the token ended, revoking a principal would stop nothing that was already running.
@@ -364,8 +350,6 @@ Revert the change when you are done.
 
 ## Operating notes
 
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
 ### Give a long-running client a token provider
 
 <div class="in-production">
@@ -406,4 +390,4 @@ Felix's production advice on this chapter's topics, kept here so it does not int
 ## What comes next
 
 Everything in this part so far described the Rust client.
-[One implementation, several bindings](bindings.md) shows how the Python, TypeScript, C# and C clients get the same behaviour, the token provider included.
+[One implementation, several bindings](bindings.md) shows how the Python, Node.js, C and C# clients get the same behaviour, the token provider included.

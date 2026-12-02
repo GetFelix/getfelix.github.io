@@ -1,8 +1,16 @@
 # Cache watches
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 2 lines here rest on the mechanism it replaces. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How does a broker deliver every change to a key, in order, to a watcher that may reconnect anywhere?
 
 *Terms used here:* [watch](../appendices/glossary.md#watch), [retained watch](../appendices/glossary.md#retained-watch), [resnapshot](../appendices/glossary.md#resnapshot), [cache](../appendices/glossary.md#cache), [member](../appendices/glossary.md#member), [snapshot](../appendices/glossary.md#snapshot), [read barrier](../appendices/glossary.md#read-barrier), [overflow policy](../appendices/glossary.md#overflow-policy).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -18,8 +26,8 @@ When neither reaches back far enough, it is handed every current value again.
 ## How it works
 
 [Caches](caches.md) covered the table a cache shard's members keep, and the commands that change it.
-[Caches and watches from a client](../part7/cache-and-watches.md) covered what a client does with a watch.
-This chapter is the broker between them.
+This chapter is the broker's side of a watch.
+[Caches and watches from a client](../part7/cache-and-watches.md), in Part 7, covers what a client does with one.
 
 ### A change is an applied entry
 
@@ -27,10 +35,10 @@ A member applies a cache shard's log one entry at a time.
 Applying a put, a delete or an expiry may change one key, and that is a **change**: the key, its new value or nothing for a removal, when the value expires, and an offset.
 
 The offset is the index of the entry.
-It is also the version the put wrote, as [One kind of log, many semantics](../part1/one-log.md) showed.
+It is also the version the put wrote, as [Caches](caches.md) showed.
 Two things follow.
 
-- **Offsets are sparse.** A watch on one key sees offsets 12, 40 and 41, because other keys, counter adds and Raft's own entries took the ones between. A jump means nothing, which is why a watch can never read a drop out of its offsets the way a stream subscriber can.
+- **Offsets are sparse.** A watch on one key sees offsets 12, 40 and 41, because other keys, counter adds and Raft's own entries took the ones between. A jump in a watch's offsets means nothing.
 - **Offsets are the same everywhere.** Applying is deterministic, so a follower makes the change at offset 40 that the leader made. A watch can stop on one member and carry on from the same offset on another.
 
 Not every entry makes a change.
@@ -62,7 +70,7 @@ A filter is one exact key or one prefix.
 Watchers of an exact key are indexed by that key, so a write is offered to the watchers of its own key and to the prefix watchers, and to nobody else.
 
 A watch belongs to one shard.
-A prefix can span every shard of a cache, so a client that watches a prefix opens one watch per shard, as chapter 7.8 showed.
+A prefix can span every shard of a cache, so a client that watches a prefix opens one watch per shard, as [Caches and watches from a client](../part7/cache-and-watches.md) explains.
 
 The member reports with the table's write lock still held.
 That is the property the join depends on, and it puts a duty on the hub: it must never wait.
@@ -79,16 +87,15 @@ Every enqueue is a try, as in [Fanout](../part2/fanout.md).
 </div>
 
 A watcher's queue is bounded twice: by 1,024 changes, and by the bytes of the keys and values it holds.
-When a change does not fit, the stream overflow policy would drop it and move on.
+When a change does not fit, a stream's overflow policy would drop it and move on.
 A watch cannot do that.
-Its offsets are sparse, so the watcher could not tell a dropped change from another key's traffic.
+Its offsets are sparse, so a watcher could not tell a dropped change from another key's traffic.
 
 So the hub ends the watch.
 It records the offset of the first change it could not queue, and closes the queue.
 The task that writes the watch's event stream drains what was queued, then sends `cache_watch_lagged` with that offset.
 The client watches again from there, and the resume below fills the gap.
 The writer that applied the entry never waited, and the other watchers got their change.
-
 
 ### Joining without a gap
 
@@ -141,7 +148,7 @@ A change it has not seen yet is committed, and will arrive.
 
 A member that hears no leader cannot say its table is current, and a watch on it would go quiet.
 A quiet watch looks exactly like a quiet key.
-So the broker ends every watch of that shard at the member's edge, as moved with no broker named.
+So the broker ends every watch of that shard at the member's edge, reporting the shard as moved with no broker named.
 The client carries on from that offset on whichever member answers.
 
 ### Resuming from an offset
@@ -161,7 +168,7 @@ flowchart TD
 <p class="figure-caption">The three answers to a resume. Each ends at the edge the join read, where live changes take over.</p>
 
 **The kept changes.**
-While a shard is watched, each member keeps its latest changes in memory: up to 4,096 of them, or 1 MiB of keys and values.
+While a shard is watched, each member keeps its latest changes in memory: up to 4,096 of them, or 1 MiB counting each change's key, value and slot.
 The oldest is dropped to make room, and the offset just past the last one dropped is the **floor**.
 Every change from the floor on is held, so a replay from there is exact.
 A resume at or above the floor is answered from memory.
@@ -179,7 +186,7 @@ A resume from at or below the snapshot's entry asks for changes that no longer e
 The member hands out every matching current value, flagged as a resnapshot, and then live changes.
 The client loses the intermediate values and the deletes, and ends with the right state.
 
-Two edges of this are worth knowing.
+Two further cases.
 A value bigger than the 1 MiB bound is never kept.
 It still reaches live watches, and the floor moves past it.
 And a resume from past the member's edge names an offset another member gave out, so this one is behind.
@@ -198,7 +205,8 @@ It changes no key, no answer and no version.
 Every member that applies it keeps changes from that entry on, until ten minutes past the time the leader stamped on it.
 
 A member serving a watch has the leader append one.
-The leader appends it itself, and a follower asks its leader with a peer message, again every 10 seconds until one is applied.
+A leader appends it itself.
+A follower asks its leader with a peer message, and asks again every 10 seconds until one is applied.
 The leader appends another only when the last has less than five minutes left.
 So a watched shard costs about one extra entry every five minutes, and an unwatched shard costs none.
 
@@ -216,9 +224,9 @@ A member that restarts, or installs a snapshot, inside that time keeps changes a
 | Its credential was revoked or expired | An `error` with the code `revoked` | Under a new token |
 
 A restart is not in the table, because it closes the connection.
-The restarted member kept nothing in memory, so its first resumes come from its log.
+The restarted member lost the changes it kept, so a resume from below where it starts keeping again comes from its log.
 
-An unwatched shard pays one check per applied entry: the hub counts its watchers, and a broker with none builds no change at all.
+An unwatched shard pays one check per applied entry: the hub counts the broker's watchers, and while there are none and the member is not keeping changes, apply builds no change at all.
 
 ## The code
 
@@ -240,7 +248,7 @@ What to notice:
 - The change is read from the table after the entry was applied, not from the command. `entry.version == index` says this entry wrote the value, so a refused put and a retry fall to the last arm and report nothing.
 - `None if was` is a removal: the key had a value and now has none. A delete of an absent key had no `was`.
 - `report` is the hub, and its answer says whether a watch of this shard was there. That answer is what starts the member keeping changes, with its floor at this entry.
-- Nothing here reads a clock. `stamp` is the leader's time on the entry, so every member stops keeping at the same point in the log.
+- Nothing here reads a clock. `stamp` is the leader's time on the entry, so the five minutes a change opens are measured in the log's time.
 
 ### Never waiting on a watcher
 
@@ -286,9 +294,8 @@ A put applied between the read and the registration is in neither the values nor
 The watcher holds a stale value for a key that will not change again, and nothing tells it.
 
 **Dropping from a full queue.**
-A stream subscriber sees a drop as a jump in offsets.
-A watcher sees jumps all the time.
-A dropped change would be a silent miss, so a full queue has to end the watch and say where.
+A watcher sees jumps in its offsets all the time, so a dropped change would be a miss with no sign of it.
+A full queue has to end the watch and say where.
 
 **A floor that stays behind.**
 If the kept changes forgot a change and still claimed to reach back past it, a resume would be replayed with a hole.
@@ -316,8 +323,8 @@ cargo test -p felix-replication --features raft --lib raft::tests::cache::watch:
 `a_resume_on_a_new_leader_after_a_failover_is_replayed` checks that the watched entry made the new leader keep changes.
 `a_resume_from_below_the_snapshot_is_resnapshotted` covers the last answer.
 
-The watched entry is in Felix's TLA+ model of the cache, `docs/formal/FelixRaftCache.tla`, which checks that it changes nothing a read or a write sees.
-*TLA+ models*, in Part 9, explains what such a model checks.
+`a_mark_records_from_its_entry_for_its_life`, in the same file, checks that a watched entry starts a member keeping changes at its own index, for its whole life.
+The watched entry is not in Felix's TLA+ model of the cache, `docs/formal/FelixRaftCache.tla`, so these tests are what check it.
 
 **Try breaking it.**
 In `Recent::drop_oldest`, delete the line that moves the floor:
@@ -352,8 +359,6 @@ Revert the change when you are done.
 
 ## Operating notes
 
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
 ### Watch for lagged watches
 
 <div class="in-production">
@@ -366,7 +371,7 @@ Felix's production advice on this chapter's topics, kept here so it does not int
 
 ## Further reading
 
-- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Serving a cache shard from its group": the watch rules in full, with what each member keeps and when.
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Serving a cache shard from its group": the watch rules in full, with what each member keeps and when. Parts of this page are out of date at this release.
 - [Keyed Watch](https://docs.getfelix.dev/features/cache/#7-keyed-watch): the watch from an application's side.
 
 ## What comes next

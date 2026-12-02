@@ -1,8 +1,16 @@
 # Atomic commits and keyed state
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 2 lines here rest on the mechanism it replaces. Also felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 2 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. All are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How do an event and the state it changes land together or not at all?
 
 *Terms used here:* [atomic commit](../appendices/glossary.md#atomic-commit), [projection](../appendices/glossary.md#projection), [shard](../appendices/glossary.md#shard), [routing key](../appendices/glossary.md#routing-key), [offset](../appendices/glossary.md#offset), [commit hold](../appendices/glossary.md#commit-hold), [replay ring](../appendices/glossary.md#replay-ring), [read index](../appendices/glossary.md#read-index), [conditional publish](../appendices/glossary.md#conditional-publish), [head trim](../appendices/glossary.md#head-trim), [fleet feature](../appendices/glossary.md#fleet-feature), [unknown outcome](../appendices/glossary.md#unknown-outcome).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -28,10 +36,8 @@ Either one can fail after the other succeeded.
 If the event is published and the status write fails, consumers act on an order the service has no record of.
 If the status is written and the publish fails, the order exists and nobody downstream ever hears about it.
 
-The usual repairs move the problem.
-An **outbox** writes the event into the database beside the state, and a second process publishes it later.
-**Change data capture** publishes from the database's own log.
-Both work, and both add a moving part whose lag and failures are now yours.
+The usual repairs, an outbox table or change data capture, publish the event from the database by a second process.
+That works, and adds a moving part whose lag and failures are now yours.
 
 [What Felix is for](../part1/what-felix-is-for.md) listed the atomic commit among Felix's projections.
 It removes the second place.
@@ -68,8 +74,7 @@ One record is the whole design, because every layer below already promises all-o
 A commit has exactly one event because a record has exactly one offset.
 A client refuses a commit with no event, or with two, before it sends anything.
 
-A queue is a stream read through a consumer group, so "publish an event" and "enqueue a job" are the same record.
-A commit can do either with a state change.
+A queue is a stream read through a consumer group, so a commit can enqueue a job with its state change as well as publish an event.
 
 ### The keyed state
 
@@ -90,16 +95,17 @@ A stream shard's state has no time to live, no watches and no conditional writes
 
 ### Both parts become visible in one step
 
-Writing one record makes the commit atomic in the log.
+One record makes the commit atomic in the log.
 Readers do not read the log directly, though, and two reading paths could still drift apart.
-The broker closes that gap in three places.
+The broker keeps them together in three places.
 
 **On the leader.**
 A commit joins the shard's commit hold like a publish, and waits for Raft to commit its entry.
 When it is released, its event is appended to the replay ring, and its changes are applied to the state table under the same lock.
 [Subscribing](../part2/subscribing.md#register-first-then-read) showed that every subscriber registers under that lock.
 So a reader sees the ring and the table both before the commit, or both after it.
-The client is answered only after that step, so a writer's next state read finds what it just wrote.
+The client can be answered before that step: its answer waits for the commit, and for the batch to be queued behind earlier ones.
+A writer's next state read still finds what it just wrote, because a state read waits for the table, as [Reading state](#reading-state) shows.
 
 **On a follower.**
 A follower delivers from its own log.
@@ -142,8 +148,7 @@ sequenceDiagram
 
 <p class="figure-caption">A state read. The leader confirms its term, then waits for its own table before it answers.</p>
 
-The leader does two things before it takes the value.
-It confirms that it still leads, with the read-index round of [Reading safely](../part5/reading-safely.md#the-read-index).
+Before it takes the value, the leader confirms that it still leads, with the read-index round of [Reading safely](../part5/reading-safely.md#the-read-index).
 A deposed leader that has not noticed yet therefore cannot answer from an old table.
 
 It then waits until the table holds every record committed at that point.
@@ -212,7 +217,7 @@ A commit needs the shard's log, so a stream without one refuses it.
 ### State lives as long as its records
 
 The table is rebuilt from the retained log, and nothing else holds it.
-A trim that hid a commit record would silently remove the state that record wrote.
+A trim that hid a commit record would remove the state that record wrote, with no error.
 
 So a stream that holds any commit takes no head trim.
 A client's `trim_before` on it is refused with `stream_has_commits`.
@@ -282,8 +287,8 @@ This is `client_record`, in `crates/server/felix-broker/src/commit.rs`:
 
 Listing: A commit record is handed to a stream reader as its event.
 
-The broker's reading paths pass a record through this function before a client sees it.
-A commit record's payload is swapped for the event inside it, and any other record is returned as it was.
+Every reading path passes a record through this function before a client sees it.
+A record that is not a commit is returned as it was.
 A commit record that does not decode is returned unchanged, never dropped: its checksums passed, and hiding its offset would read to a subscriber as a lost record.
 
 ### A rebuild reads only what is committed
@@ -299,7 +304,7 @@ This is the check in `Broker::state_get`, in `crates/server/felix-broker/src/bro
 Listing: A state table is built only when the read bound covers everything it would read.
 
 `end` is how far the rebuild would read, and `read_bound` is how far this member may serve.
-If the bound does not cover `end`, the read is refused as `Settling`, and the client tries again.
+If the bound does not cover `end`, the read is refused as `Settling`, or as `Refused` when this member may serve nothing, and the client tries again.
 After the rebuild, the table is installed only if nothing reached the ring meanwhile.
 Otherwise it has missed a commit, and the read builds it again, up to eight times.
 
@@ -330,7 +335,7 @@ cargo test -p felix-broker --lib commit::tests::
 
 `a_commit_is_one_offset_seen_by_every_reader` makes two commits, then checks a subscriber, a history read and a state read.
 The subscriber and the history get the events, and the state carries the second commit's offset as its version.
-`a_held_commit_releases_its_state_with_its_event` holds a commit below the read bound, and checks that a state read shows nothing of it until the event is released.
+`a_held_commit_releases_its_state_with_its_event` holds a commit past the read bound, and checks that a state read shows nothing of it until the event is released.
 `state_survives_a_restart_by_replaying_the_log` reopens the broker and reads the state back.
 
 On a Raft group, `an_atomic_commit_applies_whole_on_every_member` commits through a leader and reads the event and the state on the leader and on a follower:
@@ -341,7 +346,7 @@ cargo test -p felix-replication --features raft --lib raft::tests::deliver::an_a
 
 The design has a TLA+ model, `docs/formal/FelixAtomicCommit.tla`.
 Across a failover and a second change of leader, it checks that no view on any broker shows part of a commit.
-*TLA+ models*, in Part 9, explains what such a model checks.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 **Try breaking it.**
 In `Broker::state_get`, replace the whole `match handle.read_bound() { ... }` statement with a line that ignores the bound:
@@ -369,13 +374,11 @@ Revert the change when you are done.
 
 ## Operating notes
 
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
-### Finalize both commit features after an upgrade
+### Check that both commit features are finalized
 
 <div class="in-production">
 
-**In production:** on a cluster upgraded from an older release, finalize `atomic_commit` and then `raft_atomic_commit` once every broker runs the new release. A new cluster starts with both. See [Fleet features](https://docs.getfelix.dev/deployment/upgrades/#fleet-features-on-only-when-an-operator-finalizes-them).
+**In production:** after the first broker registers, check with `felixctl features ls` that `atomic_commit` and `raft_atomic_commit` are finalized. Every 0.8 cluster starts as a new cluster and finalizes them by itself. If the control plane logs "new cluster: gave up finalizing fleet features" instead, finalize `atomic_commit` and then `raft_atomic_commit` with `felixctl features finalize`. See [Fleet features](https://docs.getfelix.dev/deployment/upgrades/#fleet-features-on-only-when-an-operator-finalizes-them).
 
 **Why:** A commit is an entry of its own kind, and a broker built before it refuses the entry. Replication to that broker would stop there, so a cluster refuses commits until the whole fleet can read them.
 

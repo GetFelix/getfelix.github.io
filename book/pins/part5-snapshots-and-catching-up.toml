@@ -1,0 +1,96 @@
+# Facts stated in book/src/part5/snapshots-and-catching-up.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "One append carries at most 1,024 entries."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "append_entries: 1024,"
+
+[[pin]]
+claim = "what a 1 Gbit/s link moves in a quarter of the call's deadline"
+file = "crates/server/felix-replication/src/raft/wire.rs"
+pattern = "const LINK_BYTES_PER_SEC: u128 = 125_000_000;"
+
+[[pin]]
+claim = "what a 1 Gbit/s link moves in a quarter of the call's deadline"
+file = "crates/server/felix-replication/src/raft/wire.rs"
+pattern = "const WIRE_SHARE_OF_DEADLINE: u128 = 4;"
+
+[[pin]]
+claim = "never less than 256 KiB or more than 32 MiB"
+file = "crates/server/felix-replication/src/raft/wire.rs"
+pattern = "const MIN_APPEND_BYTES: usize = 256 * 1024;"
+
+[[pin]]
+claim = "never less than 256 KiB or more than 32 MiB"
+file = "crates/server/felix-replication/src/raft/wire.rs"
+pattern = "const MAX_APPEND_BYTES: usize = 32 * 1024 * 1024;"
+
+[[pin]]
+claim = "On a cache shard a member keeps the newest 1,024 entries under its snapshot"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "cache_log_keep: 1_024,"
+
+[[pin]]
+claim = "| When a member builds one | Every 16,384 committed entries |"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "cache_snapshot_every: 16_384,"
+
+[[pin]]
+claim = "| Largest size | 1 GiB, which the table is held under |"
+file = "crates/server/felix-replication/src/raft/install.rs"
+pattern = "pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 1 << 30;"
+
+[[pin]]
+claim = "It goes in pieces of at most 32 MiB, each with its own 10-second deadline"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "pub(super) const SNAPSHOT_PIECE_MILLIS: u64 = 10_000;"
+
+[[pin]]
+claim = "| Pieces held for 30 seconds with no next piece are dropped |"
+file = "crates/server/felix-storage/src/raft_log/transfer.rs"
+pattern = "pub const IDLE: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "A snapshot the leader cannot send is counted in `felix_broker_raft_snapshot_unsendable_total`, and logged once a minute"
+file = "crates/server/felix-replication/src/raft/install.rs"
+pattern = "pub(crate) const UNSENDABLE_TOTAL: &str = \"felix_broker_raft_snapshot_unsendable_total\";"
+
+[[pin]]
+claim = "A snapshot the leader cannot send is counted in `felix_broker_raft_snapshot_unsendable_total`, and logged once a minute"
+file = "crates/server/felix-replication/src/raft/install.rs"
+pattern = "const WARN_EVERY: Duration = Duration::from_secs(60);"
+
+[[pin]]
+claim = "at most half the cores encode or parse snapshots at once"
+file = "crates/server/felix-replication/src/raft/machine.rs"
+pattern = "let jobs = (cores / 2).max(1);"
+
+[[pin]]
+claim = "the overlay is folded back a few hundred changes at a time"
+file = "crates/server/felix-replication/src/raft/machine.rs"
+pattern = "const FOLD_CHUNK: usize = 256;"
+
+[[pin]]
+claim = "chunks of at most 4,096 entries or 8 MiB"
+file = "crates/server/felix-replication/src/raft/base_pull.rs"
+pattern = "pub(crate) const MAX_BASE_ENTRIES: u32 = 4096;"
+
+[[pin]]
+claim = "chunks of at most 4,096 entries or 8 MiB"
+file = "crates/server/felix-replication/src/raft/base_pull.rs"
+pattern = "pub(crate) const MAX_BASE_BYTES: u32 = 8 * 1024 * 1024;"
+
+[[pin]]
+claim = "waits for the fleet feature `raft_stream_purge`"
+file = "crates/server/felix-common/src/fleet.rs"
+pattern = "pub const RAFT_STREAM_PURGE: FleetFeature = FleetFeature::new(\"raft_stream_purge\");"
+
+[[pin]]
+claim = "openraft's default keeps only the newest 1,000 entries under a snapshot"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "nothing. The default keeps only the last 1,000 entries."
+
+[[pin]]
+claim = "The test is `>=`, not `>`."
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "if last.index >= purge.floor {"

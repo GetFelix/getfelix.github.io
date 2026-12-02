@@ -37,7 +37,7 @@ flowchart LR
     D --> O["records 31 onward,<br/>within the budget"]
 ```
 
-<p class="figure-caption">A read. The index narrows the scan to one interval; the scan over real records gives the answer.</p>
+<p class="figure-caption">A read. The index narrows the scan to one interval, and the scan over real records gives the answer.</p>
 
 **The segment.**
 The log holds a small descriptor for each segment: its id, its base offset and its last offset.
@@ -64,7 +64,7 @@ A sealed one is opened by the first read that reaches it, and its index is loade
 Both are kept in a cache that every log on the broker shares, and the least recently used are closed once it is full.
 
 The cache is what keeps a broker with years of retained data from holding a file and an index for every segment.
-An index is about 1/256 of its segment, so the cost is real.
+An index is about 1/256 of its segment, so across years of segments the memory adds up.
 With the cache, a broker's memory and descriptors follow what is being read, not what is kept.
 
 ### What an index is trusted for
@@ -97,14 +97,14 @@ When an index has to be rebuilt, recovery's scan emits entries on exactly the ru
 That rule is an entry for the first record, then one whenever 4 KiB of records have passed since the last.
 So a rebuilt index is byte for byte the index the writer would have written.
 
-That matters more than it looks.
+Inspection depends on this.
 `felixctl data inspect segments` compares each index file with one rebuilt from its segment, and reports `matches`, `behind`, `missing` or `stale`, or `unknown` when the segment cannot be read far enough to rebuild one.
 That comparison only means something if a healthy index and a rebuilt one are identical.
 The same holds for the tests that check a rebuild.
 
 The `.gen` file beside a sealed version 9 segment works the same way.
-It names where the segment's first and last known generations sit, so an open need not walk the segment.
-The open checks each against the record it names, and walks the segment and rewrites the file when either does not match.
+It names where the segment's first and last known generations sit, so opening the segment does not need to read every record.
+The open checks each against the record it names, and reads the whole segment and rewrites the file when either does not match.
 
 ## The code
 
@@ -136,7 +136,7 @@ By this point the record's header has been decoded, and its header checksum chec
 {{#include ../../../felix-src/crates/server/felix-storage/src/segment/reader.rs:133:150}}
 ```
 
-Listing: Records below the start are stepped over by length; the rest are decoded and checked in full.
+Listing: Records below the start are stepped over by length, and the rest are decoded and checked in full.
 
 What to notice:
 
@@ -176,7 +176,7 @@ What to notice:
 **Trusting an index as the truth.**
 A reader that returned whatever record sat at an entry's position, without checking it, would serve corrupt bytes whenever the index rotted.
 Felix's reader checks every record it returns, so a bad position fails loudly.
-A bad offset in the middle of an index is the case it does not yet catch, as above.
+A bad offset in the middle of an index is the case it does not yet catch, as [What an index is trusted for](#what-an-index-is-trusted-for) shows.
 
 **A rebuild that differs from the original.**
 If recovery emitted entries on a different rule, a healthy index and a rebuilt one would differ.

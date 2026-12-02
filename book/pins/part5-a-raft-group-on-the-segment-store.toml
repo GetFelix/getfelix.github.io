@@ -1,0 +1,91 @@
+# Facts stated in book/src/part5/a-raft-group-on-the-segment-store.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "| A log: `RaftLogStorage` and `RaftLogReader` | `RaftLog` and `LogReader` | `crates/server/felix-storage/src/raft_log.rs` |"
+file = "crates/server/felix-storage/src/raft_log.rs"
+pattern = "//! [`RaftLog`] implements openraft's `RaftLogStorage` (append, truncate,"
+
+[[pin]]
+claim = "| A state machine: `RaftStateMachine` | `Machine` | `crates/server/felix-replication/src/raft/machine.rs` |"
+file = "crates/server/felix-replication/src/raft/machine.rs"
+pattern = "impl RaftStateMachine<ShardTypes> for Machine {"
+
+[[pin]]
+claim = "| A network: `RaftNetworkFactory` | `Network` | `crates/server/felix-replication/src/raft/network.rs` |"
+file = "crates/server/felix-replication/src/raft/network.rs"
+pattern = "impl RaftNetworkFactory<ShardTypes> for Network {"
+
+[[pin]]
+claim = "| A runtime for its tasks, timers and random draws | `ShardRuntime` | `crates/server/felix-replication/src/raft/draws.rs` |"
+file = "crates/server/felix-replication/src/raft/draws.rs"
+pattern = "impl AsyncRuntime for ShardRuntime {"
+
+[[pin]]
+claim = "| Term | The generation, less one |"
+file = "crates/server/felix-storage/src/raft_log.rs"
+pattern = "generation.checked_sub(1)"
+
+[[pin]]
+claim = "a generation of zero already means \"writer unknown\"."
+file = "crates/server/felix-storage/src/log.rs"
+pattern = "pub const UNKNOWN_WRITER: u64 = 0;"
+
+[[pin]]
+claim = "A record in a segment older than version 9 has no generation at all, and is refused the same way."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const GENERATION_VERSION: u16 = 9;"
+
+[[pin]]
+claim = "The membership payload is deliberately Felix's own layout and not openraft's."
+file = "crates/server/felix-replication/src/raft/codec.rs"
+pattern = "/// layout, so an openraft upgrade cannot change bytes already on disk."
+
+[[pin]]
+claim = "The log refuses a cut below its own commit offset."
+file = "crates/server/felix-storage/src/disk_log.rs"
+pattern = "return Err(StorageError::BelowCommit { offset, commit });"
+
+[[pin]]
+claim = "So the vote is kept in a small file beside the segments, `ballot`,"
+file = "crates/server/felix-storage/src/disk_log/ballot.rs"
+pattern = "const FILE_NAME: &str = \"ballot\";"
+
+[[pin]]
+claim = "A saved vote only moves forward: to a higher term, or from \"voted for\" to \"elected\" within one."
+file = "crates/server/felix-storage/src/disk_log/ballot.rs"
+pattern = "/// A saved vote only moves forward: to a higher generation, or to a"
+
+[[pin]]
+claim = "the commit is written behind the call, at most once a second, and at shutdown."
+file = "crates/server/felix-storage/src/disk_log.rs"
+pattern = "pub const COMMIT_PERSIST_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);"
+
+[[pin]]
+claim = "the segments, `ballot`, the saved commit in `replica`, and a handful named `raft-`."
+file = "crates/server/felix-storage/src/disk_log/replica_state.rs"
+pattern = "const FILE_NAME: &str = \"replica\";"
+
+[[pin]]
+claim = "It refuses to open a relaxed log on a data directory that would not rotate after a crash."
+file = "crates/server/felix-storage/src/raft_log.rs"
+pattern = "if written_commit && !crate::run_state::rotates_on_crash(log.dir()) {"
+
+[[pin]]
+claim = "Each copy keeps a **reservation**, a synced file naming the highest index it may count."
+file = "crates/server/felix-storage/src/raft_log/reserved.rs"
+pattern = "//! The copy's reservation, kept in `raft-reserved`: the highest Raft index"
+
+[[pin]]
+claim = "counts each that takes longer than a heartbeat in `felix_storage_raft_log_slow_calls_total`, labelled by call."
+file = "crates/server/felix-storage/src/metrics_names.rs"
+pattern = "pub const RAFT_LOG_SLOW_CALLS_TOTAL: &str = \"felix_storage_raft_log_slow_calls_total\";"
+
+[[pin]]
+claim = "`R = Applied` is what applying it answers, and it is an empty struct"
+file = "crates/server/felix-replication/src/raft/types.rs"
+pattern = "pub(crate) struct Applied;"
+
+[[pin]]
+claim = "`LeaderId` is openraft's standard one, which allows one leader per term."
+file = "crates/server/felix-replication/src/raft/types.rs"
+pattern = "LeaderId = openraft::impls::leader_id_std::LeaderId<u64, MemberId>,"

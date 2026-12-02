@@ -17,8 +17,8 @@ A counter is consistent, and its adds are at least once.
 
 ## How it works
 
-[One kind of log, many semantics](../part1/one-log.md) showed the cache: a log of puts and deletes, applied to a table that every member keeps in memory.
-[Caches](caches.md) covers that table in depth.
+[Caches](caches.md) covered a cache shard's log of puts and deletes, and the table every member applies it to.
+[Cache watches](cache-watches.md) showed how changes to that table reach a watcher.
 A counter lives in the same state and the same log, and this chapter covers what is different about it.
 
 ### A sum, not a value
@@ -101,17 +101,16 @@ What the client does not know is which, and that is where a double count comes f
 
 ### When an add counts twice
 
-The cache's state can recognise a write it has already applied.
-Every entry carries a **request id**, a producer id and a sequence, and the state keeps the answer each one got.
-A second entry with the same request id is not applied again, and is answered with the first answer.
-[Caches](caches.md) covers that table.
+[Caches](caches.md) showed that the state can recognise a write it has already applied.
+Every put, delete and add carries a **request**, a producer id and a sequence, and the state keeps the answer each request got.
+A second entry with the same request is not applied again, and is answered with the first answer.
 
 For a counter add, the protection is there and no client can reach it.
 The `counter_add` message carries a key and a delta, and no producer id.
-When the broker hands the add to the shard's group, it passes no producer, so the engine gives the write a request id of its own.
+When the broker hands the add to the shard's group, it passes no producer, so the engine gives the write a request of its own.
 That id is new for every call.
 
-So the request id protects one call to the group, and nothing wider:
+So the request protects one call to the group, and nothing wider:
 
 | What is sent twice | Counted |
 | --- | --- |
@@ -120,13 +119,13 @@ So the request id protects one call to the group, and nothing wider:
 
 Felix's client knows this, and does not resend.
 The cluster client retries an add only when the answer says nothing was applied, as it does for a put.
-An add whose answer was lost is returned to the application as an unknown outcome, as [Caches and watches from a client](../part7/cache-and-watches.md#when-a-writes-answer-is-lost) showed.
+An add whose answer was lost is returned to the application as an unknown outcome, as [Caches and watches from a client](../part7/cache-and-watches.md#when-a-writes-answer-is-lost), in Part 7, explains.
 
 The application then has no good way to find out.
 After a put, it can read the key and compare.
 After an add, a read returns a sum that other callers have been adding to, and it cannot tell whether its own delta is in it.
 
-That is the honest limit of a counter at this release.
+That is the limit of a counter at this release.
 The sum is durable and replicated, and an add is at least once.
 Use a counter where an occasional extra count is acceptable: a rate limit, a quota, a tally of views.
 Do not use one for money, or for anything that has to balance.
@@ -143,7 +142,6 @@ The request is forwarded to the leader, like any other cache request.
 
 ### Counters and the size bound
 
-Every member holds the whole state in memory, and a member that falls far behind catches up from a snapshot of it.
 [Snapshots and catching up](../part5/snapshots-and-catching-up.md) covered the consequence: a cache group's values and counters have a fixed bound, a little under 1 GiB.
 
 A counter counts toward the bound by its key and its 8-byte sum.
@@ -159,7 +157,7 @@ A counter per user per minute, kept for ever, is neither.
 
 The sums are part of the group's snapshot, next to the values.
 A member that restores a snapshot starts from the sums it holds and applies the adds after it.
-The request ids and their kept answers are in the snapshot too, so a snapshot never makes the group forget an add it has applied.
+The requests and their kept answers are in the snapshot too, so a snapshot never makes the group forget an add it has applied.
 
 ### Counters and watches
 
@@ -187,8 +185,8 @@ What to notice:
 
 - `grows` is zero for a counter that exists. Only a new counter key can be refused as `Full`.
 - `saturating_add` stops at the 64-bit bounds. Every member computes the same result, so saturation cannot make them differ.
-- The answer is `Sum`, the total after this delta. The leader sends it back, and the state keeps it under the entry's request id.
-- Nothing here reads a clock. An add has no stamp-dependent behaviour at all.
+- The answer is `Sum`, the total after this delta. The leader sends it back, and the state keeps it under the entry's request.
+- Nothing here reads a clock. An add does not depend on its entry's stamp.
 
 ### The broker names no producer
 
@@ -205,7 +203,7 @@ Listing: A client's add reaches the group with no producer of its own.
 
 What to notice:
 
-- The third argument to `write_cache` is `None`. That is the producer, and with none the engine draws a request id for this one call.
+- The third argument to `write_cache` is `None`. That is the producer, and with none the engine makes a new request for this one call.
 - `write_cache`'s doc comment states the result: without a producer, the write is applied at most once per call, and a retry after an error may apply it again.
 - Any answer but `Sum` goes to `unexpected`. A `Full` answer becomes the client's `cache_full` there.
 
@@ -236,7 +234,7 @@ A leader that added to its sum when it proposed the entry would answer with a to
 The next leader would never have had the entry, and a client would hold a sum that no member agrees with.
 
 **Calling the adds exactly once.**
-A client told that adds are exactly once would retry after a timeout without a thought.
+A client told that adds are exactly once would retry after every timeout.
 Some of those first attempts committed, and each retry counts again.
 Saying "at least once" is what makes the application decide.
 
@@ -253,17 +251,21 @@ The state's tests are in `crates/server/felix-replication/src/raft/cache/tests.r
 cargo test -p felix-replication --features raft --lib raft::cache::
 ```
 
-`a_retry_of_each_write_kind_is_applied_once_and_gets_its_first_answer` applies the same add twice under one request id.
+`a_retry_of_each_write_kind_is_applied_once_and_gets_its_first_answer` applies the same add twice under one request.
 It checks that both answers are `Sum(2)`: the second did not add again.
 `members_agree_at_every_index` applies random puts, deletes and adds to two states, one restored from a snapshot part way.
 It checks that both give the same answer to every write and hold the same state after it.
 `a_full_group_takes_deletes_and_expiries` fills a small group, then checks that a new counter is refused and an existing one still adds.
 
 The group's tests, in `crates/server/felix-replication/src/raft/tests/cache.rs`, run three members in one process.
-`a_producers_retry_after_a_leader_change_applies_once` adds 5 under a producer's request id, cuts the leader off, and sends the same request to the next leader.
+`a_producers_retry_after_a_leader_change_applies_once` adds 5 under a producer's request, cuts the leader off, and sends the same request to the next leader.
 It expects the answer 5 again, and a sum of 5.
 That test shows the guarantee the state can give.
 No client request reaches it yet.
+
+The cache's state machine has a TLA+ model, `docs/formal/FelixRaftCache.tla`.
+Its `FelixRaftCacheNoRequestId` configuration applies an add again on a retry, and the model checker finds a sum that counted twice.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 **Try breaking it.**
 In the add arm of `CacheState::write`, count every add as a new counter:
@@ -287,13 +289,7 @@ Revert the change when you are done.
 
 **What an operator would see.** Clients adding to existing counters on a full shard would start getting `limit_exceeded` with the reason `cache_full`, where before only new keys were refused.
 
-The cache's state machine has a TLA+ model, `docs/formal/FelixRaftCache.tla`.
-Its `FelixRaftCacheNoRequestId` configuration applies an add again on a retry, and the model checker finds a sum that counted twice.
-*TLA+ models*, in Part 9, explains what such a model checks.
-
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Push a sum to readers through a cache key
 
@@ -307,9 +303,9 @@ Felix's production advice on this chapter's topics, kept here so it does not int
 
 ## Further reading
 
-- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Cache and counters" and "How big a cache group gets": the one log, request ids and kept answers, and the bound.
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Cache and counters" and "How big a cache group gets": the one log, requests and kept answers, and the bound. Parts of this page are out of date at this release.
 - [Cache](https://docs.getfelix.dev/features/cache/#8-counters): the counter API, and the at-least-once caution.
-- [One core log, many semantics](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/projections.md): why a counter is a fold. Its counter section is out of date at this release.
+- [One core log, many semantics](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/projections.md): why a counter is a fold. Parts of this page are out of date at this release.
 
 ## What comes next
 

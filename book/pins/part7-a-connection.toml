@@ -1,0 +1,91 @@
+# Facts stated in book/src/part7/a-connection.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Felix's client protocol is named `felix/1`."
+file = "crates/protocol/felix-wire/src/client/frame.rs"
+pattern = "pub const CLIENT_ALPN: &[u8] = b\"felix/1\";"
+
+[[pin]]
+claim = "set `FELIX_TLS_REQUIRE_ALPN=true` on the brokers"
+file = "services/felix-broker-service/src/config/tls.rs"
+pattern = "(`FELIX_TLS_REQUIRE_ALPN`). Off by default, because clients built"
+
+[[pin]]
+claim = "the **idle timeout**, 6 seconds by default, is closed."
+file = "crates/protocol/felix-transport/src/config.rs"
+pattern = "const DEFAULT_MAX_IDLE_TIMEOUT: Duration = Duration::from_secs(6);"
+
+[[pin]]
+claim = "each end sends a **keep-alive** every 2 seconds"
+file = "crates/protocol/felix-transport/src/config.rs"
+pattern = "const DEFAULT_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(2);"
+
+[[pin]]
+claim = "`publish_conn_pool` (4)"
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_PUB_CONN_POOL: usize = 4;"
+
+[[pin]]
+claim = "`publish_streams_per_conn` (2)"
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_PUB_STREAMS_PER_CONN: usize = 2;"
+
+[[pin]]
+claim = "Up to 4 per broker, `publish_shard_streams`"
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_PUB_SHARD_STREAMS: usize = 4;"
+
+[[pin]]
+claim = "`cache_conn_pool` (8)"
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_CACHE_CONN_POOL: usize = 8;"
+
+[[pin]]
+claim = "`cache_streams_per_conn` (4)"
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_CACHE_STREAMS_PER_CONN: usize = 4;"
+
+[[pin]]
+claim = "`cluster_streams_per_conn` streams, 1,024 by default"
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_CLUSTER_STREAMS_PER_CONN: usize = 1024;"
+
+[[pin]]
+claim = "The ceiling is `cluster_conn_pool`, 8."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_CLUSTER_CONN_POOL: usize = 8;"
+
+[[pin]]
+claim = "bounded by its own 30-second limit"
+file = "crates/sdk/felix-client/src/auth.rs"
+pattern = "pub const FETCH_TIMEOUT: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "is bounded by `connect_timeout`, 10 seconds by default."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);"
+
+[[pin]]
+claim = "A client waits up to 30 seconds for an ack."
+file = "crates/sdk/felix-client/src/publish/ack.rs"
+pattern = "const ACK_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);"
+
+[[pin]]
+claim = "at 16,384 together by default"
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_EVENT_ROUTER_MAX_PENDING: usize = 16 * 1024;"
+
+[[pin]]
+claim = "`finish` is bounded by `finish_timeout`, 60 seconds by default."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_FINISH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);"
+
+[[pin]]
+claim = "answers `unauthenticated` or `forbidden` and closes the stream."
+file = "crates/sdk/felix-client/src/connection/handshake.rs"
+pattern = "felix_wire::ErrorCode::Unauthenticated | felix_wire::ErrorCode::Forbidden"
+
+[[pin]]
+claim = "make `State::prune` keep every connection, closed or not:"
+file = "crates/sdk/felix-client/src/connection/node.rs"
+pattern = ".retain(|link| link.connection.close_reason().is_none());"

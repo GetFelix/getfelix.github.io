@@ -7,8 +7,7 @@
 ## The short answer
 
 Part 2 followed one record through a broker, a stage per chapter.
-This page puts the stages back together in one picture.
-It then lists the rules that keep every subscriber's order the log's order, each with the chapter and the test behind it.
+This page puts the stages back together in one picture, and lists the rules that keep every subscriber's order the log's order, each with the chapter and the test behind it.
 Break any one rule and some subscriber sees records missing, repeated or out of order.
 
 *Following one record:* the `device-42` record went from a client to shard 2's leader, and took offset 41 in term 7.
@@ -52,11 +51,11 @@ Each is stated where it is explained, and each has a test or an exercise that fa
 | Rule | Where it is explained | The test that guards it |
 | --- | --- | --- |
 | Records with one key go to one shard, on every broker and client | [Keys and shards](../part1/keys-and-shards.md) | `the_same_key_always_lands_on_the_same_shard` |
-| A frame with a flag the reader does not know is refused, not guessed at | [Frames and flags](../part4/frames-and-flags.md#why-an-unknown-flag-is-refused) | `unknown_flags_are_detected` |
+| A frame that uses a layout its connection did not agree is refused, not guessed at | [Frames and flags](../part4/frames-and-flags.md#why-an-unknown-flag-is-refused) | `the_extended_flag_is_refused_until_an_extension_is_negotiated` |
 | A flooding tenant cannot shut a quiet one out of the queue | [A publish arrives](a-publish-arrives.md) | `a_flooding_tenant_does_not_starve_a_quiet_one` |
 | Batches go out in the order they took their places, whoever hears first | [Claiming a place in line](claiming-a-place-in-line.md) | `batches_go_out_in_hand_over_order_whoever_hears_first` |
 | A publisher that gives up still releases its place, so the stream moves on | [Claiming a place in line](claiming-a-place-in-line.md) | `a_dropped_turn_never_strands_the_stream` |
-| Nothing is delivered before it is committed | [Claiming a place in line](claiming-a-place-in-line.md) | Chapter 2.2's exercise |
+| Nothing is delivered before it is committed | [Making it durable](making-it-durable.md#when-the-publisher-is-answered) | `a_batch_answered_where_it_was_written_is_delivered_only_at_its_commit` |
 | One flush covers every append written before it | [Making it durable](making-it-durable.md) | `concurrent_appends_share_one_flush` |
 | One release task per stream delivers batches in offset order | [Fanout](fanout.md) | `a_quorum_batch_waits_for_the_mark_and_is_released_in_order` |
 | A slow subscriber costs only itself | [Fanout](fanout.md) | `slow_subscriber_drops_messages_without_blocking_publish` |
@@ -66,8 +65,8 @@ Each is stated where it is explained, and each has a test or an exercise that fa
 Three of these rules share one shape: a decision and a hand-over made in one step, under one lock or one turn.
 A place in line is taken and handed over together, which is behind both rules about a place in line.
 A subscriber copies the backlog and registers together, which is behind the rule about history and live delivery.
-Each was a race before it was a rule.
-[The design rules](../part1/design-rules.md) names the shape, and the other rules this book keeps meeting.
+Each rule closes a race that Felix once had.
+[The design rules](../closing/design-rules.md) names the shape, and the other rules this book keeps meeting.
 
 ## What comes next
 

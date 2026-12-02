@@ -1,0 +1,11 @@
+--- a/crates/server/felix-replication/src/raft/group.rs
++++ b/crates/server/felix-replication/src/raft/group.rs
+@@ -1681,7 +1681,7 @@
+         {
+             return Ok(Reply::Vote(self.refusal()));
+         }
+-        let held = self.holds_votes();
++        let held = false;
+         let asks = match &body {
+             Request::Vote(rpc) => !(held && self.hold.lets_through(&rpc.vote)),
+             Request::PreVote(_) => true,

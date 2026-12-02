@@ -1,0 +1,101 @@
+# Facts stated in book/src/part5/leadership-membership-and-moves.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "| How long the preferred voter must stay caught up first | 5 seconds."
+file = "crates/server/felix-replication/src/raft/group/placed.rs"
+pattern = "settle: Duration::from_secs(5),"
+
+[[pin]]
+claim = "| How long a leader leads before it hands on | 10 seconds."
+file = "crates/server/felix-replication/src/raft/group/placed.rs"
+pattern = "led_min: Duration::from_secs(10),"
+
+[[pin]]
+claim = "| The wait after a hand-over that did not land | 30 seconds"
+file = "crates/server/felix-replication/src/raft/group/placed.rs"
+pattern = "backoff: Duration::from_secs(30),"
+
+[[pin]]
+claim = "doubling up to 10 minutes, with jitter"
+file = "crates/server/felix-replication/src/raft/group/placed.rs"
+pattern = "backoff_cap: Duration::from_secs(600),"
+
+[[pin]]
+claim = "| Hand-overs one broker has in flight at once | 8 |"
+file = "crates/server/felix-replication/src/raft/group/placed.rs"
+pattern = "permits: 8,"
+
+[[pin]]
+claim = "| Hand-overs one broker starts in a second | 20 |"
+file = "crates/server/felix-replication/src/raft/group/placed.rs"
+pattern = "starts_per_second: 20,"
+
+[[pin]]
+claim = "keep `FELIX_SHARD_RESTORE_AFTER_MS` above your longest broker restart. Its default is five minutes."
+file = "services/felix-controlplane-service/src/cluster/placement/moves.rs"
+pattern = "pub const DEFAULT_RESTORE_AFTER_MILLIS: u64 = 5 * 60 * 1_000;"
+
+[[pin]]
+claim = "If it has not landed in two minutes"
+file = "services/felix-controlplane-service/src/cluster/placement/raft_leaders.rs"
+pattern = "pub(super) const RAFT_OPERATOR_LEADER_MILLIS: u64 = 120_000;"
+
+[[pin]]
+claim = "Each write is counted by a step name in `felix_shard_move_steps_total`."
+file = "services/felix-controlplane-service/src/cluster/placement/reconciler.rs"
+pattern = "pub const SHARD_MOVE_STEPS_TOTAL: &str = \"felix_shard_move_steps_total\";"
+
+[[pin]]
+claim = "A new preferred leader is `raft_leader`"
+file = "services/felix-controlplane-service/src/cluster/placement/decision.rs"
+pattern = "Self::RaftLeader { .. } => \"raft_leader\","
+
+[[pin]]
+claim = "an operator's move outside the set is `raft_replace`"
+file = "services/felix-controlplane-service/src/cluster/placement/decision.rs"
+pattern = "Self::RaftReplace { .. } => \"raft_replace\","
+
+[[pin]]
+claim = "a member added to a short set is `raft_top_up`"
+file = "services/felix-controlplane-service/src/cluster/placement/decision.rs"
+pattern = "Self::RaftTopUp { .. } => \"raft_top_up\","
+
+[[pin]]
+claim = "| `member_down` |"
+file = "services/felix-controlplane-service/src/cluster/placement/operator.rs"
+pattern = "Self::MemberDown(_) => \"member_down\","
+
+[[pin]]
+claim = "| `set_unsettled` |"
+file = "services/felix-controlplane-service/src/cluster/placement/operator.rs"
+pattern = "Self::SetUnsettled => \"set_unsettled\","
+
+[[pin]]
+claim = "| `not_a_member` |"
+file = "services/felix-controlplane-service/src/cluster/placement/operator.rs"
+pattern = "Self::NotAMember(_) => \"not_a_member\","
+
+[[pin]]
+claim = "| `already_leader` |"
+file = "services/felix-controlplane-service/src/cluster/placement/operator.rs"
+pattern = "Self::AlreadyLeads(_) => \"already_leader\","
+
+[[pin]]
+claim = "`felix_broker_raft_membership_refusals_total` would count it under `broken`"
+file = "crates/server/felix-replication/src/raft/group/driver.rs"
+pattern = "metrics::counter!(REFUSALS_TOTAL, \"kind\" => \"broken\").increment(1);"
+
+[[pin]]
+claim = "`felix_broker_raft_membership_stuck` would rise"
+file = "crates/server/felix-replication/src/raft/group/driver.rs"
+pattern = "pub(crate) const STUCK: &str = \"felix_broker_raft_membership_stuck\";"
+
+[[pin]]
+claim = "openraft writes a joint membership only when it has to."
+file = "Cargo.toml"
+pattern = "openraft = { version = \"=0.10.2\", default-features = false }"
+
+[[pin]]
+claim = "openraft refuses a change before then, and Felix's leader does not ask for one."
+file = "crates/server/felix-replication/src/raft/membership.rs"
+pattern = "return Step::Wait(Wait::Barrier);"

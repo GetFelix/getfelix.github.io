@@ -1,8 +1,16 @@
 # Snapshots and catching up
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 4 lines here rest on the mechanism it replaces. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How does a member that is far behind, or brand new, get the log it missed?
 
 *Terms used here:* [Raft group](../appendices/glossary.md#raft-group), [member](../appendices/glossary.md#member), [learner](../appendices/glossary.md#learner), [committed](../appendices/glossary.md#committed), [floor](../appendices/glossary.md#floor), [head trim](../appendices/glossary.md#head-trim), [purge](../appendices/glossary.md#purge), [durable bound](../appendices/glossary.md#durable-bound), [relaxed broker](../appendices/glossary.md#relaxed-broker), [producer state](../appendices/glossary.md#producer-state), [consumer group](../appendices/glossary.md#consumer-group).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -108,7 +116,7 @@ When the build ends, the overlay is folded back a few hundred changes at a time.
 Across all the groups on a broker, at most half the cores encode or parse snapshots at once, so many groups snapshotting together do not take the threads that disk flushes need.
 
 A table past 1 GiB could not be sent to a member that needs it.
-That is why a cache shard's state has the fixed bound chapter 1.4 gave, a little under 1 GiB, and why a put past it is refused with `cache_full`.
+That is why a cache shard's state has the fixed bound [One kind of log, many semantics](../part1/one-log.md#caches-a-log-of-their-own-folded-into-a-table) gave, a little under 1 GiB, and why a put past it is refused with `cache_full`.
 
 ### A stream shard's snapshot
 
@@ -176,16 +184,15 @@ A cache member that cannot read it, for example one sent a newer build's format,
 
 **A cache member** replaces its table with the snapshot's, and drops its log below it.
 A watch served by that member cannot be told what changed in the gap, so the member ends it as lagged.
-A watch that resumes from before the snapshot is answered with each key's current value, the resnapshot from [Caches and watches from a client](../part7/cache-and-watches.md#watches).
+A watch that resumes from before the snapshot is answered with each key's current value, which [Caches and watches from a client](../part7/cache-and-watches.md#watches) calls a resnapshot.
 
-**A stream member** first checks that it may install the snapshot at all.
-The rule is the heart of this chapter:
+**A stream member** first checks that it may install the snapshot at all, by this rule:
 
 > A stream member installs a snapshot only if every entry the snapshot skips is below the floor the snapshot itself carries.
 
 Installing drops the member's log up to the snapshot.
 If the snapshot ended at or above the floor, the member would drop records that readers are still served, and that it was never sent.
-A snapshot that no purge wrote carries no floor, and is always refused.
+A snapshot that no purge wrote carries no floor, and is refused, except in the re-formed group's case below.
 The member's own floor does not count: only the sender's says what the sender still serves.
 A member that refuses is sent entries when the leader still has them.
 
@@ -200,13 +207,12 @@ A crash between any two steps is safe.
 The floor is no lower than before, the old snapshot and log still hold what they held, and the member only refuses a little more than it must until the install is repeated.
 A snapshot only partly received was in memory, and the leader sends it again.
 
-The third step has a reason of its own.
-A stream member sends as leader the snapshot it last stored.
+The third step matters because a stream member sends as leader the snapshot it last stored.
 If it stored a lower floor than it serves, a member installing from it later would come back with that lower floor.
 
 A subscriber reading from a member that installs a snapshot is ended where it stood.
 The records between its position and the log's new start are not there to deliver.
-The cluster client resubscribes, as [Subscribing across brokers](../part7/subscribing-across-brokers.md) showed, and a position below the floor is refused as too old.
+The cluster client resubscribes, as [Subscribing across brokers](../part7/subscribing-across-brokers.md) covers, and a position below the floor is refused as too old.
 
 ### A new copy of a stream shard
 
@@ -233,7 +239,7 @@ A member a few seconds behind is level within a few appends.
 A new copy of a large stream shard reads the whole retained log, and takes as long as copying that much data between two brokers.
 The shard serves on its other copies throughout, with one fewer broker it can lose.
 
-A cache member is quicker to judge: at most 1 GiB of snapshot, then at most about 17,000 entries.
+A cache member's catch-up has a known size: at most 1 GiB of snapshot, then at most about 17,000 entries.
 
 ## The code
 
@@ -252,7 +258,7 @@ Listing: A stream shard's snapshot data: cut batches, the group table and a floo
 What to notice:
 
 - There is no field for records. Everything here is small, and stays small however much the stream holds.
-- `purge` is an `Option`. Only a snapshot written for a purge carries a floor, and only such a snapshot can ever be installed by another member.
+- `purge` is an `Option`. Only a snapshot written for a purge carries a floor, and outside a re-formed group's gap only such a snapshot can be installed by another member.
 - The membership is not here. It travels in the snapshot's metadata, which openraft keeps beside this data.
 
 ### The rule for installing one
@@ -270,11 +276,9 @@ Listing: A stream snapshot installs only when everything it skips is below the f
 
 What to notice:
 
-- A snapshot with no floor is refused outright. Its message says what taking it would do.
+- Unless the gap case above these lines let it through, a snapshot with no floor is refused. Its message says what taking it would do.
 - The test is `>=`, not `>`. The floor is the first offset still served, so a snapshot that ends exactly at the floor skips one record a reader may still ask for.
 - `purge.floor` is the sender's floor, read from the snapshot. The member's own floor is not consulted anywhere in this function.
-
-The lines above these handle the one other case, a re-formed group's snapshot over records the learner pulled first.
 
 ### Sync the log, then store
 
@@ -365,7 +369,7 @@ cargo test -p felix-broker-service --features raft --lib shards::raft::tests::pu
 
 The design also has a TLA+ model, `docs/formal/FelixRaftStreamPurge.tla`.
 It checks that no reader is served below the floor, that no acknowledged record is lost, and that a member behind a purge can always catch up.
-*TLA+ models*, in Part 9, explains what such a model checks.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 **Try breaking it.**
 In `stream_installable`, let a snapshot that ends exactly at its floor install:
@@ -391,8 +395,6 @@ Revert the change when you are done.
 
 ## Operating notes
 
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
 ### A member that stays behind
 
 <div class="in-production">
@@ -406,7 +408,7 @@ Felix's production advice on this chapter's topics, kept here so it does not int
 ## Further reading
 
 - [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Purging below the floor" and "Group runtime": the purge's two steps, the install rule, and the cache shard's snapshot schedule.
-- [The replication engine](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/replication-engine.md), "Sending a snapshot": the cap, the one install a member holds, and the idle rule.
+- [The replication engine](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/replication-engine.md), "Sending a snapshot": the cap, the one install a member holds, and the idle rule. Parts of this page are out of date at this release.
 - [Formal models](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/formal/README.md): `FelixRaftStreamPurge` and the configurations that break each rule on purpose.
 - [A follower is lagging or stopped](https://docs.getfelix.dev/deployment/diagnosing/#a-follower-is-lagging-or-stopped): reading `felixctl inspect shard`.
 

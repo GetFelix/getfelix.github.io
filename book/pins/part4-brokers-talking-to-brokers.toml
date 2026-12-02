@@ -1,0 +1,84 @@
+[[pin]]
+claim = "the **internal listener**, on port 5001 by default"
+file = "crates/server/felix-replication/src/peer/config.rs"
+pattern = "bind: \"0.0.0.0:5001\".parse().expect(\"literal address\"),"
+
+[[pin]]
+claim = "ask TLS for the protocol `felix-internal/1`"
+file = "crates/server/felix-replication/src/peer/config.rs"
+pattern = "pub(crate) const INTERNAL_ALPN: &[u8] = b\"felix-internal/1\";"
+
+[[pin]]
+claim = "The client listener serves `felix/1`"
+file = "crates/protocol/felix-wire/src/client/frame.rs"
+pattern = "pub const CLIENT_ALPN: &[u8] = b\"felix/1\";"
+
+[[pin]]
+claim = "An internal frame starts with `FLXI`"
+file = "crates/protocol/felix-wire/src/internal/header.rs"
+pattern = "pub const INTERNAL_MAGIC: u32 = 0x464C_5849;"
+
+[[pin]]
+claim = "An internal frame has a 12-byte header"
+file = "crates/protocol/felix-wire/src/internal/header.rs"
+pattern = "pub const LEN: usize = 12;"
+
+[[pin]]
+claim = "32-47: \"version: 1\""
+file = "crates/protocol/felix-wire/src/internal/header.rs"
+pattern = "pub const INTERNAL_VERSION: u16 = 1;"
+
+[[pin]]
+claim = "| Says nothing for 10 seconds | Closes the connection |"
+file = "crates/server/felix-replication/src/peer/server.rs"
+pattern = "pub(crate) const HELLO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);"
+
+[[pin]]
+claim = "logs a warning about once a minute"
+file = "crates/server/felix-replication/src/raft/peer.rs"
+pattern = "const LOG_EVERY: Duration = Duration::from_secs(60);"
+
+[[pin]]
+claim = "`felix_broker_raft_peer_refusals_total{reason=\"layout\"}`"
+file = "crates/server/felix-replication/src/raft/peer.rs"
+pattern = "pub(crate) const PEER_REFUSALS_TOTAL: &str = \"felix_broker_raft_peer_refusals_total\";"
+
+[[pin]]
+claim = "is read as reading layout 6"
+file = "crates/server/felix-replication/src/raft/wire.rs"
+pattern = "pub(crate) const UNSTATED_LAYOUTS: RaftLayouts = match RaftLayouts::new(6, 6) {"
+
+[[pin]]
+claim = "This build writes layout 7"
+file = "crates/server/felix-replication/src/raft/wire.rs"
+pattern = "const LAYOUT: u8 = 7;"
+
+[[pin]]
+claim = "| Forward | `FELIX_INTERNAL_STREAMS_PER_CONN`, 4 by default |"
+file = "crates/server/felix-replication/src/peer/config.rs"
+pattern = "const DEFAULT_STREAMS_PER_CONN: usize = 4;"
+
+[[pin]]
+claim = "It makes at most three attempts"
+file = "services/felix-broker-service/src/serving/forward.rs"
+pattern = "const MAX_ATTEMPTS: u32 = 3;"
+
+[[pin]]
+claim = "A forward waits at least one second longer than the leader's own commit wait."
+file = "services/felix-broker-service/src/config.rs"
+pattern = "const FORWARD_OVER_QUORUM_MS: u64 = 1_000;"
+
+[[pin]]
+claim = "A broker reads its certificate and key again every 30 seconds"
+file = "crates/server/felix-common/src/tls.rs"
+pattern = "pub const RELOAD_INTERVAL: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "Raft messages go only to a peer that offered `RAFT`."
+file = "crates/server/felix-replication/src/raft/peer.rs"
+pattern = "if !offer.capabilities.contains(PeerCapabilities::RAFT) {"
+
+[[pin]]
+claim = "`Indeterminate` reaches the client as the error code `unacknowledged`"
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "ForwardError::Indeterminate { .. } => Self::new(ErrorCode::Unacknowledged, message),"

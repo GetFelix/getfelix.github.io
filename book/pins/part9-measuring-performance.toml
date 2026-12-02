@@ -1,0 +1,146 @@
+# Facts in book/src/part9/measuring-performance.md, each with the felix line that proves it.
+
+[[pin]]
+claim = "The matrix uses 2,000 warm-up records before 20,000 measured ones"
+file = "scripts/perf/presets.yml"
+pattern = "\"warmup\": 2000,"
+
+[[pin]]
+claim = "`felix-log-tool bench` discards 2,000 by default"
+file = "crates/server/felix-storage/src/bin/felix-log-tool/args.rs"
+pattern = "Records to discard before measuring [default: 2000]"
+
+[[pin]]
+claim = "The matrix scales each throughput cell to at least 256 MiB of payload, capped at 500,000 records."
+file = "scripts/perf/presets.yml"
+pattern = "\"min_run_bytes\": 268435456,"
+
+[[pin]]
+claim = "The matrix scales each throughput cell to at least 256 MiB of payload, capped at 500,000 records."
+file = "scripts/perf/presets.yml"
+pattern = "\"max_total\": 500000"
+
+[[pin]]
+claim = "four payload sizes and both encodings, five trials each"
+file = "scripts/perf/presets.yml"
+pattern = "\"trials\": 5"
+
+[[pin]]
+claim = "A row is a regression when it is at least 3% worse with p < 0.05."
+file = "docs-site/src/content/docs/features/benchmarks.md"
+pattern = "at least 3% with p < 0.05"
+
+[[pin]]
+claim = "Throughput must be at least 0.97 of the release, and p99 at most 1.10 of it."
+file = "scripts/ci/gate_perf.py"
+pattern = "THROUGHPUT = (0.97, True, 0.03)"
+
+[[pin]]
+claim = "`gate-perf.yml` runs both sides on the shipped default, `periodic` fsync every 250 ms."
+file = ".github/workflows/gate-perf.yml"
+pattern = "FELIX_DURABLE_FSYNC_INTERVAL_MS: \"250\""
+
+[[pin]]
+claim = "Each trial lasts 30 seconds"
+file = ".github/workflows/gate-perf.yml"
+pattern = "seconds: { type: string, default: \"30\" }"
+
+[[pin]]
+claim = "The gate fails a cell more than 3% over `scripts/perf/ipm-baseline.toml`."
+file = "scripts/perf/ipm-baseline.toml"
+pattern = "tolerance_pct = 3.0"
+
+[[pin]]
+claim = "A baseline is the median of at least five workflow runs of one commit."
+file = "scripts/perf/ipm_gate.py"
+pattern = "MIN_BASELINE_RUNS = 5"
+
+[[pin]]
+claim = "Each cell runs five reps"
+file = "scripts/perf/ipm_gate.py"
+pattern = "MIN_REPS = 5"
+
+[[pin]]
+claim = "256-byte acknowledged publishes over 48 keys and 48 shards"
+file = "crates/testing/felix-cluster/tests/instructions_per_message.rs"
+pattern = "const SHARDS: u32 = 48;"
+
+[[pin]]
+claim = "256-byte acknowledged publishes over 48 keys and 48 shards"
+file = "crates/testing/felix-cluster/tests/instructions_per_message.rs"
+pattern = "const PAYLOAD_BYTES: usize = 256;"
+
+[[pin]]
+claim = "after its warm-up and before the load starts, over 20 idle seconds"
+file = "crates/testing/felix-cluster/tests/instructions_per_message.rs"
+pattern = "const IDLE_WINDOW: Duration = Duration::from_secs(20);"
+
+[[pin]]
+claim = "the widest spread between runs was 1.47%"
+file = "CONTRIBUTING.md"
+pattern = "| `b1` | 0.74% | 1.47% |"
+
+[[pin]]
+claim = "one publisher made 492,106 appends a second under `periodic` and 253 under `on_commit`"
+file = "docs/storage-performance.md"
+pattern = "| `periodic` (250ms) | 1 | 1 | 492,106 |"
+
+[[pin]]
+claim = "1 KiB at fanout 10: p50 247 µs, p99 351 µs"
+file = "docs-site/src/content/docs/features/benchmarks.md"
+pattern = "| 1 KiB | 131 / 176 / 251 µs | 247 / 351 / 417 µs |"
+
+[[pin]]
+claim = "Keyed binary frames later measured 895.6 and 925.8 MB/s"
+file = "docs/perf-investigation-sharding-ceiling.md"
+pattern = "| keyed | 645.8 MB/s (us=28) | **895.6 / 925.8 MB/s** (us=21) |"
+
+[[pin]]
+claim = "Core NATS has about 1.35 times Felix's throughput for fire-and-forget"
+file = "docs-site/src/content/docs/features/v060-performance.md"
+pattern = "**Core NATS has about 1.35 times Felix's"
+
+[[pin]]
+claim = "Throughput must be at least 0.97 of the release, and p99 at most 1.10 of it."
+file = "scripts/ci/gate_perf.py"
+pattern = "P99 = (1.10, False, 0.10)"
+
+[[pin]]
+claim = "Six --> Twelve: undecided"
+file = "scripts/ci/gate_perf.py"
+pattern = "RANKS = {6: 1, 12: 2, 24: 6}"
+
+[[pin]]
+claim = "A third cell, `b64_mqtt_idle`, repeats `b64` with the MQTT listener on and idle"
+file = "crates/testing/felix-cluster/tests/instructions_per_message.rs"
+pattern = "name: \"b64_mqtt_idle\","
+
+[[pin]]
+claim = "on three different x86 CPU models the medians were within 0.62%"
+file = "CONTRIBUTING.md"
+pattern = "11,159. The widest gap between models is 0.62% on `b1` and 0.49% on `b64`,"
+
+[[pin]]
+claim = "The 4 ms flush is this Mac's APFS `F_FULLFSYNC`, not typical NVMe"
+file = "docs/storage-performance.md"
+pattern = "| `on_commit` | 1 | 1 | 253 | 3.99ms | 6.0ms | 10.7ms |"
+
+[[pin]]
+claim = "a real `fdatasync` in a Linux VM on the same Mac measured about 24 µs"
+file = "docs/storage-performance.md"
+pattern = "ring against ~24 µs on a flush thread, so it stays opt-in. The ring's thread"
+
+[[pin]]
+claim = "at a 1 s and a 2 s idle heartbeat; 2 s is the default"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "idle_heartbeat: Duration::from_secs(2),"
+
+[[pin]]
+claim = "Not one workload: 917 was unkeyed binary on one shard, 645.8 keyed JSON on 12."
+file = "docs/perf-investigation-sharding-ceiling.md"
+pattern = "| keyed, 12 shards | **645.8 MB/s** | 63%, us=28 |"
+
+[[pin]]
+claim = "A row 10% or more worse that misses significance is marked inconclusive"
+file = "scripts/perf/compare_benchmarks.py"
+pattern = "parser.add_argument(\"--inconclusive-pct\", type=float, default=10.0)"

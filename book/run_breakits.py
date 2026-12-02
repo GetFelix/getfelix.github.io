@@ -51,7 +51,9 @@ It needs Python 3.11 or later, for tomllib.
 """
 
 import argparse
+import json
 import os
+import shutil
 import re
 import signal
 import subprocess
@@ -68,6 +70,8 @@ BREAKITS = BOOK / "breakits"
 REF = (BOOK / "FELIX_REF").read_text(encoding="utf-8").strip()
 LOGS = Path(tempfile.gettempdir()) / "felix-breakits"
 DEFAULT_TIMEOUT = 600
+# Stop when the volume cargo builds into has less than this much free.
+MIN_FREE_GIB = int(os.environ.get("BOOK_MIN_FREE_GIB", "20"))
 
 FAILED_LINE = re.compile(r"^test (\S+) \.\.\. FAILED", re.M)
 
@@ -104,8 +108,51 @@ def revert(patch):
         raise SystemExit("felix-src/ is still dirty after reverting:\n" + left)
 
 
+_TARGET = None
+
+
+def target_dir():
+    """Where cargo writes felix's build output (it may be outside felix-src/)."""
+    global _TARGET
+    if _TARGET is None:
+        out = subprocess.run(
+            ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+            cwd=FELIX, capture_output=True, text=True, check=False,
+        )
+        try:
+            _TARGET = Path(json.loads(out.stdout)["target_directory"])
+        except (ValueError, KeyError):
+            _TARGET = FELIX / "target"
+    return _TARGET
+
+
+def free_gib():
+    """Free space on the volume cargo builds into, in GiB."""
+    where = target_dir()
+    while not where.exists():
+        where = where.parent
+    return shutil.disk_usage(where).free / 2**30
+
+
+def guard_disk():
+    """Stop before a build if the build volume is nearly full.
+
+    Each exercise recompiles a patched felix, and cargo's build directory
+    only grows. Running out of disk in the middle of a build is worse than
+    stopping early, so every command checks first.
+    """
+    free = free_gib()
+    if free < MIN_FREE_GIB:
+        raise SystemExit(
+            "only %.1f GiB free on the volume holding %s (the limit is %d GiB; "
+            "set BOOK_MIN_FREE_GIB to change it). Free space, or run `cargo clean` "
+            "in felix-src/, then run this again." % (free, target_dir(), MIN_FREE_GIB)
+        )
+
+
 def run(command, log, timeout):
     """Run `command` in felix-src/, appending to `log`. Return (exit code, timed out)."""
+    guard_disk()
     with open(log, "a", encoding="utf-8") as out:
         out.write("$ %s\n" % command)
         out.flush()
@@ -243,7 +290,10 @@ def main():
     chosen = [e for e in entries if not args.ids or e["id"] in args.ids]
 
     LOGS.mkdir(parents=True, exist_ok=True)
+    free_before = free_gib()
     results = [exercise(entry, ignore) for entry in chosen]
+    print("cargo's build directory is %s; the run used %.1f GiB of that volume, and %.1f GiB is free."
+          % (target_dir(), max(0.0, free_before - free_gib()), free_gib()))
     bad = results.count(False)
     print("%d of %d exercises OK" % (len(results) - bad, len(results)))
     return 1 if bad else 0

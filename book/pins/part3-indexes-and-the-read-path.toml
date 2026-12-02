@@ -1,0 +1,51 @@
+# Facts stated in book/src/part3/indexes-and-the-read-path.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "leave `FELIX_DURABLE_MAX_OPEN_SEALED_SEGMENTS` at its default of 1,024"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "pub(crate) const DEFAULT_MAX_OPEN_SEALED_SEGMENTS: usize = 1024;"
+
+[[pin]]
+claim = "an entry for the first record, then one every 4 KiB of segment data"
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "index_spacing_bytes: 4 * 1024,"
+
+[[pin]]
+claim = "An index is about 1/256 of its segment"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const INDEX_ENTRY_LEN: u64 = 16;"
+
+[[pin]]
+claim = "On load, an index whose header names another base offset is thrown away and rebuilt."
+file = "crates/server/felix-storage/src/segment/index.rs"
+pattern = "if header.base_offset != base_offset {"
+
+[[pin]]
+claim = "only `FELIX_DURABLE_VERIFY_ALL_ON_OPEN` guards against it"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "verify_all_on_open: parse_bool_env(\"FELIX_DURABLE_VERIFY_ALL_ON_OPEN\")?"
+
+[[pin]]
+claim = "reports `matches`, `behind`, `missing` or `stale`, or `unknown`"
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "IndexState::Behind => \"behind\","
+
+[[pin]]
+claim = "reports `matches`, `behind`, `missing` or `stale`, or `unknown`"
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "IndexState::Unknown => \"unknown\","
+
+[[pin]]
+claim = "This is `SparseIndex::seek_position`"
+file = "crates/server/felix-storage/src/segment/index.rs"
+pattern = "pub fn seek_position(&self, offset: Offset) -> u64 {"
+
+[[pin]]
+claim = "The writer emits them in `IndexWriter::observe_record`"
+file = "crates/server/felix-storage/src/segment/index.rs"
+pattern = "pub fn observe_record(&mut self, offset: Offset, position: u64, record_len: u64) {"
+
+[[pin]]
+claim = "Recovery's scan emits index entries in `ScanState::observe`"
+file = "crates/server/felix-storage/src/segment/scan.rs"
+pattern = "/// Emit an index entry on exactly the same rule `IndexWriter` uses, so a"

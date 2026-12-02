@@ -1,8 +1,16 @@
 # Fanout
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 2 lines here rest on the mechanism it replaces. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How is one publish delivered to many subscribers, but encoded once?
 
 *Terms used here:* [commit hold](../appendices/glossary.md#commit-hold), [replay ring](../appendices/glossary.md#replay-ring), [turn](../appendices/glossary.md#turn), [gap](../appendices/glossary.md#gap), [durable stream](../appendices/glossary.md#durable-stream), [delivery envelope](../appendices/glossary.md#delivery-envelope), [frame shape](../appendices/glossary.md#frame-shape), [overflow policy](../appendices/glossary.md#overflow-policy).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -21,7 +29,8 @@ When Raft commits it and its turn comes, the batch joins the stream's **commit h
 A **release** takes batches from the hold in offset order.
 For each, it appends the batch to the replay ring, then fans it out.
 A stream has at most one release running at a time.
-When nothing else is held, the publish that just committed runs the release itself, which saves a task wake-up. After a few passes, or under the `Block` policy below, it hands the release to a task of its own.
+When nothing else is held, the publish that just committed runs the release itself, which saves a task wake-up.
+After a few passes, or under the `Block` policy below, it hands the release to a task of its own.
 
 Each subscriber has a queue in the broker, and a task of its own, its **feeder**, that drains the queue and writes frames to the subscriber's connection.
 
@@ -57,7 +66,7 @@ The envelope holds the batch's records as the publisher sent them.
 Nothing is copied: the record bytes are the ones the publish brought in, shared by reference.
 Alongside them it holds what every subscriber might want to know: the first offset, the publisher, the append time and any record headers.
 
-Subscribers do not all want the same frame, though.
+Subscribers do not all want the same frame.
 An event frame has five optional fields.
 Every 0.8 client takes the first two. When a subscriber authenticates, it says which of the other three it wants.
 The set of fields a subscriber takes is its **frame shape**:
@@ -75,11 +84,11 @@ A field the batch has nothing for is left off, so most batches collapse to only 
 The first subscriber to ask for a shape pays for the encoding, and every later one gets the same bytes.
 The cache has room for 24 frames per batch, however many subscribers there are.
 
-Three cases do encode per subscriber.
-A batch larger than a subscriber's frame limits is split into pieces, each encoded for that subscriber.
-And a feeder may gather several one-record batches from its queue into a single frame, which is built for that subscriber.
-A lone record still goes out in the shared frame.
-And the history and backlog a resuming subscriber reads are built for that one subscriber, as [Subscribing](subscribing.md) shows.
+Three cases do encode per subscriber:
+
+- A batch larger than a subscriber's frame limits is split into pieces, each encoded for that subscriber.
+- A feeder may gather several one-record batches from its queue into a single frame, which is built for that subscriber. A lone record still goes out in the shared frame.
+- The history and backlog a resuming subscriber reads are built for that one subscriber, as [Subscribing](subscribing.md) shows.
 
 ### Bounded queues, and who pays for a slow subscriber
 

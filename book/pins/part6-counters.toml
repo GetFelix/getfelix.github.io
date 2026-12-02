@@ -1,0 +1,71 @@
+# Facts stated in book/src/part6/counters.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A counter is changed by each **add**, which carries a signed 64-bit **delta**."
+file = "crates/server/felix-replication/src/raft/cache/record.rs"
+pattern = "buf.put_i64_le(*delta);"
+
+[[pin]]
+claim = "- **A sum saturates.**"
+file = "crates/server/felix-replication/src/raft/cache/state.rs"
+pattern = "*sum = sum.saturating_add(*delta);"
+
+[[pin]]
+claim = "It hashes to one of its cache's shards with the modulo mapping, and that shard's leader takes the add."
+file = "crates/protocol/felix-wire/src/routing.rs"
+pattern = "Some(key) => (finalize(fnv1a(key)) % u64::from(shards)) as u32,"
+
+[[pin]]
+claim = "a cache group's values and counters have a fixed bound, a little under 1 GiB."
+file = "crates/server/felix-replication/src/raft/install.rs"
+pattern = "pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 1 << 30;"
+
+[[pin]]
+claim = "a cache group's values and counters have a fixed bound, a little under 1 GiB."
+file = "crates/server/felix-replication/src/raft/cache/size.rs"
+pattern = "Self(cap - HEADER - cap / 16)"
+
+[[pin]]
+claim = "A counter counts toward the bound by its key and its 8-byte sum."
+file = "crates/server/felix-replication/src/raft/cache/size.rs"
+pattern = "(4 + key.len() + 8) as u64"
+
+[[pin]]
+claim = "So a group that was filled by counter keys stays full until that changes ([#3243](https://github.com/GetFelix/felix/issues/3243))."
+file = "crates/server/felix-replication/src/raft/cache/state.rs"
+pattern = "counter bytes are never freed (#3243)."
+
+[[pin]]
+claim = "The first add to a new counter key grows the state, and is refused with `cache_full` when the group is at the bound."
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "pub(crate) const CACHE_FULL_REASON: &str = \"cache_full\";"
+
+[[pin]]
+claim = "would start getting `limit_exceeded` with the reason `cache_full`"
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "Self::limit_exceeded(message).with_reason(CACHE_FULL_REASON)"
+
+[[pin]]
+claim = "The `counter_add` message carries a key and a delta, and no producer id."
+file = "services/felix-broker-service/src/serving/cache_routing/raft.rs"
+pattern = "match raft.write_cache(shard, op, None, timeout).await? {"
+
+[[pin]]
+claim = "The requests and their kept answers are in the snapshot too"
+file = "crates/server/felix-replication/src/raft/cache/snapshot.rs"
+pattern = "//! counter, and each producer's kept answers. It is a function of the"
+
+[[pin]]
+claim = "The group's tests, in `crates/server/felix-replication/src/raft/tests/cache.rs`, run three members in one process."
+file = "crates/server/felix-replication/src/raft/tests.rs"
+pattern = "const BROKERS: [&str; 3] = [\"a\", \"b\", \"c\"];"
+
+[[pin]]
+claim = "Its `FelixRaftCacheNoRequestId` configuration applies an add again on a retry"
+file = "docs/formal/FelixRaftCacheNoRequestId.cfg"
+pattern = "NotDeduped = {\"add\"}"
+
+[[pin]]
+claim = "`a_full_group_takes_deletes_and_expiries` fails where it adds to the counter `n`"
+file = "crates/server/felix-replication/src/raft/cache/tests.rs"
+pattern = "fn a_full_group_takes_deletes_and_expiries() {"

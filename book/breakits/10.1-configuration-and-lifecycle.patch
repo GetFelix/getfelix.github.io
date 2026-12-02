@@ -1,0 +1,12 @@
+--- a/services/felix-broker-service/src/node/shutdown.rs
++++ b/services/felix-broker-service/src/node/shutdown.rs
+@@ -503,7 +503,8 @@
+ 
+ /// Drain steps that never write to a store, so one cut short (say, by a
+ /// control plane that is down) does not cost the next start its storage id.
+-const NO_STORE_WRITES: [&str; 4] = [
++const NO_STORE_WRITES: [&str; 5] = [
++    "quic_connections",
+     "membership_deregister",
+     "membership_heartbeat",
+     "credential_refresh",

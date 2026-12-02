@@ -1,8 +1,16 @@
 # Claiming a place in line
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 15 lines here rest on the mechanism it replaces. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How does a publish get its offsets, and what happens to one whose publisher gives up?
 
-*Terms used here:* [Raft](../appendices/glossary.md#raft), [lane](../appendices/glossary.md#lane), [offset](../appendices/glossary.md#offset), [term](../appendices/glossary.md#term), [committed](../appendices/glossary.md#committed).
+*Terms used here:* [Raft](../appendices/glossary.md#raft), [lane](../appendices/glossary.md#lane), [offset](../appendices/glossary.md#offset), [term](../appendices/glossary.md#term), [committed](../appendices/glossary.md#committed), [openraft](../appendices/glossary.md#openraft), [proposal order](../appendices/glossary.md#proposal-order), [turn](../appendices/glossary.md#turn), [commit hold](../appendices/glossary.md#commit-hold), [replay ring](../appendices/glossary.md#replay-ring), [gap](../appendices/glossary.md#gap).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -28,7 +36,7 @@ The previous chapter ended with a publish on its shard's lane.
 A publish carries one or more records, and the lane may run several queued publishes together.
 What reaches the Raft group is therefore a **batch** of records, and from here on the chapters follow the batch.
 When its turn on the lane comes, the broker hands the batch to the shard's Raft group.
-The handing over is the moment this chapter is about.
+This chapter is about that hand-over.
 
 ### Two orders that must agree
 
@@ -43,7 +51,7 @@ A reader that later resumes from the log would then see 4 before 5.
 Felix's rule is that delivery always follows offsets.
 
 The offsets come from Raft.
-openraft gives each entry the next index in its log, and the index is the record's offset.
+openraft, the Raft library Felix uses, gives each entry the next index in its log, and the index is the record's offset.
 So delivery must follow the order in which the batches reached openraft.
 
 ### Taking the place
@@ -96,8 +104,7 @@ It is the same rule as the queue cursor in [One kind of log, many semantics](../
 
 ### What happens to a publish that gives up
 
-A place, once taken, is never simply abandoned.
-That holds in each of the ways a publish can end early.
+Once a batch has taken a place, its turn is always released, whichever way its publish ends.
 
 ```mermaid
 flowchart TD
@@ -120,8 +127,8 @@ If it commits, it is delivered in its place, before the batches behind it.
 
 **The publisher goes away.**
 A client can disconnect, or the task serving it can be cancelled, while its batch is in flight.
-The batch was already queued with Raft, so it may well commit.
-So the rest of its work moves to a task of its own, which waits for the commit and the turn as before.
+The batch was already queued with Raft, so it may still commit.
+The rest of its work moves to a task of its own, which waits for the commit and the turn as before.
 
 **The group gives up on the batch.**
 This happens when the broker stops leading the shard before the batch commits.
@@ -146,8 +153,9 @@ It reaches the client as `shard_unavailable`.
 
 Raft writes some entries of its own.
 A new leader writes a blank entry when its term opens, and a membership change is an entry too.
-A conditional publish is one that is written only if it lands at the offset its publisher expects.
-One that is refused is written as a blank entry, and a trim is an entry of its own.
+Felix writes two more kinds.
+A conditional publish is written only if it lands at the offset its publisher expects, and one that is refused is written as a blank entry.
+A trim is an entry of its own.
 Each takes an index, so it takes an offset, and none holds a record a subscriber receives.
 
 A batch that comes just after such entries carries a count of them, `skipped_before`.
@@ -226,7 +234,7 @@ Without that task, the work would be dropped too, and with it the batch's turn.
 ## What goes wrong if you get this wrong
 
 **Releasing a place too early.**
-Suppose a cancelled publish simply dropped all its work.
+Suppose a cancelled publish dropped all its work.
 Its turn would be released at once, and the batch behind it would be delivered.
 But the cancelled batch was already queued with Raft, and it commits a moment later.
 Live subscribers have now seen offset 1 and never offset 0, with no gap to tell them.

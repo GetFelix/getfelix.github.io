@@ -1,23 +1,27 @@
 # Frames and flags
 
-> How is a frame laid out, and why is an unknown flag bit rejected instead of ignored?
+> How is a frame laid out, and why does a broker refuse a layout bit it has not agreed to, instead of ignoring it?
 
-*Terms used here:* [frame](../appendices/glossary.md#frame), [flags](../appendices/glossary.md#flags), [control stream](../appendices/glossary.md#control-stream), [binary batch](../appendices/glossary.md#binary-batch).
+*Terms used here:* [frame](../appendices/glossary.md#frame), [flags](../appendices/glossary.md#flags), [control stream](../appendices/glossary.md#control-stream), [binary batch](../appendices/glossary.md#binary-batch), [baseline](../appendices/glossary.md#baseline), [extension word](../appendices/glossary.md#extension-word).
 
 ## The short answer
 
 Every message between a client and a broker is a frame: a 12-byte header, then a body.
 The header's 16 flags say how the body is laid out, and each flag that is set moves the fields after it.
-So a reader that ignored a flag it did not know would read the body at the wrong positions.
-Felix refuses such a frame instead, and answers with an error.
+So a reader that ignored a flag would read the body at the wrong positions.
+All 16 bits are defined at this release, and the last, `FLAG_EXTENDED`, opens a 32-bit word of further layout bits.
+A broker refuses that bit on a connection that did not agree to extensions, and refuses an extension bit it does not know, with an error.
 
 ## How it works
 
 ### The frame header
 
+Part 3 ended with the bytes of one copy on disk.
+This part is about the bytes between a client and a broker, and between brokers.
 A client sends its publishes, and most of its other requests, on a bidirectional QUIC stream called the **control stream**.
 Every message on it is a **frame**.
-[A publish arrives](../part2/a-publish-arrives.md) showed where the frame enters the broker. This chapter is about the frame itself.
+[A publish arrives](../part2/a-publish-arrives.md) showed where the frame enters the broker.
+This chapter is about the frame itself.
 
 ```mermaid
 packet-beta
@@ -65,15 +69,17 @@ flowchart LR
 
 ### Why an unknown flag is refused
 
-Because each flag changes where the fields are, a reader that ignored a flag would not just miss a feature.
-It would read the body at the wrong positions and decode nonsense with confidence.
+Because each flag changes where the fields are, a reader that ignored a flag would do more than miss a feature.
+It would read the body at the wrong positions, and decode the wrong values without noticing.
 An older broker that ignored `FLAG_BINARY_PUBLISH_ACKED`, for example, would read the request id as the length of the tenant name.
-So Felix refuses a frame with a flag it does not understand, and answers with an error instead.
+So the rule is that a layout the reader has not agreed to is refused, never read past.
 
+At this release the flag word itself gives the rule nothing to catch.
 All 16 bits of the flag word are defined.
+With the word full, any later layout bit has to go one level down.
 The last one, `FLAG_EXTENDED`, adds a further 32-bit word of extension flags at the start of the body, for features that need more layout bits.
 A broker reads that word only if this connection agreed to use extensions when it authenticated.
-A frame that sets `FLAG_EXTENDED` without that agreement, or that uses an extension bit the broker does not know, is refused.
+So the refusals a broker can make are about that word: `FLAG_EXTENDED` without the agreement, `FLAG_EXTENDED` on a frame that carries no extension word, and an extension word of zero or with a bit the broker does not know.
 
 Which flags a client may send is agreed when the stream authenticates.
 The client offers the flags it supports, and the broker answers with the ones it accepts.
@@ -124,8 +130,7 @@ What to notice:
 ## What goes wrong if you get this wrong
 
 **Ignoring a flag.**
-An older broker that ignored `FLAG_BINARY_PUBLISH_ACKED` would take the request id for the length of the tenant name.
-Every field after it would be read from the wrong place.
+In the example above, every field after the request id would be read from the wrong place.
 It might decode a different tenant or stream, with no error at all.
 
 **Masking unknown bits off.**
@@ -146,6 +151,7 @@ cargo test -p felix-broker-service --lib codec::
 
 `the_extended_flag_is_refused_until_an_extension_is_negotiated` checks that the bit is refused on a connection that agreed nothing.
 `the_extended_flag_is_refused_off_a_binary_publish_batch` checks that it is refused on any other kind of frame, even once agreed.
+`the_extended_flag_passes_on_a_negotiated_connection` checks that it passes on a binary publish batch once agreed.
 
 **Try breaking it.**
 In `refuses_flags`, refuse only undefined bits, so that `FLAG_EXTENDED` always passes:
@@ -164,7 +170,8 @@ The first stops at its first line, `assert!(refuses_flags(felix_wire::FLAG_EXTEN
 A broker built this way would read an extension word from a client that never agreed to send one.
 Revert the change when you are done.
 
-**What an operator would see.** Nothing on the broker. A client that set the bit without agreeing would have its body read four bytes out of place.
+**What an operator would see.** Nothing on the broker.
+A client that set the bit without agreeing would have its body read four bytes out of place.
 Its frame would fail to decode, or be misread.
 
 ## Further reading

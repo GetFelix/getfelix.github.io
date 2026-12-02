@@ -20,7 +20,7 @@ At this release that also sets the limits: there are no retained messages, no pe
 
 ## How it works
 
-[Kafka over the same log](kafka.md) showed one foreign protocol as another way in and out of a stream shard.
+[Kafka over the same log](kafka.md) showed a protocol that is not Felix's own as another way in and out of a stream shard.
 MQTT is the harder fit.
 Kafka already thinks in logs, partitions and offsets.
 MQTT thinks in topics with wildcards, sessions that remember a device, and three delivery levels, and none of those is a log.
@@ -129,9 +129,9 @@ A device that sends a burst gets its burst written together, with no timer.
 
 Each connection is an idempotent producer.
 It takes a producer id when it connects, and numbers what it writes to each shard, as [Idempotent producers](../part4/idempotent-producers.md) described.
-On a Raft shard every record takes a sequence of its own, so a change of leader never leaves part of a burst.
+On a Raft shard every record takes a sequence of its own, so a burst that a change of leader cuts short is finished by sending it again.
 
-That makes one failure safe that would otherwise not be.
+That makes one failure inside the cluster safe.
 If the device reached a broker that does not lead the shard, the broker forwards the write to the leader, with the device's token for the leader to check again.
 If the leader's answer is lost, the broker sends the same records under the same sequences, to whichever broker leads the shard by then.
 A log that already holds them answers without writing them twice.
@@ -150,7 +150,7 @@ A filter is a topic name in which `+` stands for exactly one level and `#`, at t
 `plant/+/temp` matches `plant/7/temp`, and `plant/#` matches everything under `plant/`, and `plant` itself.
 
 A filter is served from the mount its literal part falls under.
-The part before the first wildcard has to be at least as long as a mount, so `#` and `+/temp` are refused: they would span streams.
+The part before the first wildcard has to begin with a mount, so `#` and `+/temp` are refused: they would span streams.
 
 ```mermaid
 flowchart LR
@@ -171,7 +171,7 @@ Each reader reads its shard by offset and checks every record's key against the 
 There is no index from topics to offsets.
 On a stream with many shards and few matching topics, most of what is read is thrown away.
 
-Three rules about what a reader may read come straight from earlier chapters:
+Three rules from earlier chapters bound what a reader may read:
 
 - **It starts at the shard's committed tail** when the filter is accepted. A message published before the `SUBACK` is not delivered.
 - **It never reads past the read bound.** A device is never sent a record that a later leader could cut, as [Reading safely](../part5/reading-safely.md) explained.
@@ -202,7 +202,7 @@ In MQTT, a **session** is what the broker remembers about a device between conne
 A **clean** session is one the broker forgets when the connection ends.
 
 At this release every session is clean, and it lives in the connection's memory.
-The consequences are direct:
+So:
 
 - A device that reconnects subscribes again, and each filter starts at the tail again. Messages published while it was away are not delivered to it.
 - A QoS 1 message is sent to a device once. Nothing resends it after a reconnect, because nothing remembers it was owed.
@@ -222,7 +222,7 @@ The rest of what MQTT offers and Felix does not serve yet:
 | Shared subscriptions, topic aliases | Refused |
 | Reading a shard another broker serves | Refused at `SUBSCRIBE` |
 
-Each of these is refused where the device can see it, and counted in `felix_mqtt_refused_total`.
+Each of these is refused, or answered, where the device can see it, and each refusal is counted in `felix_mqtt_refused_total`.
 None is accepted and then quietly not done.
 
 ## The code
@@ -358,14 +358,12 @@ assertion failed: player.matches("sport/tennis/player1").is_some()
 filter "a/#" topic "a"
 ```
 
-A device subscribed to `plant/7/#` would still get `plant/7/temp`, and would silently miss anything published to `plant/7`.
+A device subscribed to `plant/7/#` would still get `plant/7/temp`, and would miss anything published to `plant/7`, with no error.
 Revert the change when you are done.
 
-**What an operator would see.** Nothing. No error is raised and no drop is counted, because to the broker the record simply did not match.
+**What an operator would see.** Nothing. No error is raised and no drop is counted, because to the broker the record did not match.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Bound what a fleet can hold
 

@@ -1,0 +1,11 @@
+--- a/services/felix-broker-service/src/serving/limits/tenant_rate.rs	2026-12-02 10:44:43
++++ b/services/felix-broker-service/src/serving/limits/tenant_rate.rs	2026-12-02 10:44:43
+@@ -120,7 +120,7 @@
+         }
+         let mut entry = self
+             .buckets
+-            .entry(tenant.to_string())
++            .entry(String::new())
+             .or_insert_with(|| Buckets::new(quota, self.burst, now));
+         entry.refill(now);
+         Some(f(&mut entry))

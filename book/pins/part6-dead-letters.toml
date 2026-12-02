@@ -1,0 +1,76 @@
+# Facts stated in book/src/part6/dead-letters.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The bound is `FELIX_GROUP_MAX_ATTEMPTS`, 5 by default, and never less than 1."
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_GROUP_MAX_ATTEMPTS: u32 = 5;"
+
+[[pin]]
+claim = "The bound is `FELIX_GROUP_MAX_ATTEMPTS`, 5 by default, and never less than 1."
+file = "crates/server/felix-broker/src/queue/tracker.rs"
+pattern = "max_attempts: max_attempts.max(1),"
+
+[[pin]]
+claim = "The test is `attempts >= self.max_attempts`."
+file = "crates/server/felix-broker/src/queue/tracker.rs"
+pattern = "if attempts >= self.max_attempts {"
+
+[[pin]]
+claim = "It names the record in a `group_dead_letter` request"
+file = "crates/protocol/felix-wire/src/client/message.rs"
+pattern = "    GroupDeadLetter {"
+
+[[pin]]
+claim = "`group_dead_letters` lists a group's dead offsets on one shard, lowest first."
+file = "crates/server/felix-broker/src/queue/raft.rs"
+pattern = "/// The group's dead letters, ascending."
+
+[[pin]]
+claim = "felixctl group dead-letters ls orders billing"
+file = "crates/tools/felixctl/src/group.rs"
+pattern = "  felixctl group dead-letters ls orders billing"
+
+[[pin]]
+claim = "felixctl group dead-letters discard orders billing 0:15 --yes"
+file = "crates/tools/felixctl/src/group.rs"
+pattern = "  felixctl group dead-letters discard orders billing 0:15 --yes\""
+
+[[pin]]
+claim = "so they need `group.manage`."
+file = "services/felix-broker-service/src/serving/quic/streams/control/group.rs"
+pattern = "GroupAdmin::Seek { .. } | GroupAdmin::Delete => Action::GroupManage,"
+
+[[pin]]
+claim = "\"Everything below this is settled, dead, or redriven\""
+file = "crates/server/felix-broker/src/queue/table.rs"
+pattern = "/// Everything below this is settled, dead, or redriven."
+
+[[pin]]
+claim = "In the tracker the record is owed again, with its attempt count reset to zero."
+file = "crates/server/felix-broker/src/queue/tracker.rs"
+pattern = "self.attempts.remove(&offset);"
+
+[[pin]]
+claim = "Dead letters at or above the new position are dropped from the set."
+file = "crates/server/felix-broker/src/queue/table.rs"
+pattern = "state.dead.split_off(&to);"
+
+[[pin]]
+claim = "A late write for a group that no longer exists is dropped when its token is older than that index."
+file = "crates/server/felix-broker/src/queue/table.rs"
+pattern = "None => cre.index < self.last_delete,"
+
+[[pin]]
+claim = "is refused as `stale_claim`"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::StaleClaim => \"stale_claim\","
+
+[[pin]]
+claim = "`FelixRaftGroupsDeadAfterAdvance.cfg`"
+file = "docs/formal/FelixRaftGroupsDeadAfterAdvance.cfg"
+pattern = "SPECIFICATION"
+
+[[pin]]
+claim = "the model's `FelixRaftGroupsNoRedrivenSet.cfg`"
+file = "docs/formal/FelixRaftGroupsNoRedrivenSet.cfg"
+pattern = "SPECIFICATION"

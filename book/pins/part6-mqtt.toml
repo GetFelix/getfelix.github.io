@@ -1,0 +1,91 @@
+# Facts stated in book/src/part6/mqtt.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The listener is off unless `FELIX_MQTT_LISTEN` names an address."
+file = "services/felix-broker-service/src/config/mqtt.rs"
+pattern = "let Some(listen) = get(\"FELIX_MQTT_LISTEN\") else {"
+
+[[pin]]
+claim = "It speaks MQTT 3.1.1 and 5.0 over TCP, with TLS by default"
+file = "services/felix-broker-service/src/config/mqtt.rs"
+pattern = "None | Some(\"true\" | \"1\") => true,"
+
+[[pin]]
+claim = "`FELIX_MQTT_WS_LISTEN` adds a second socket"
+file = "services/felix-broker-service/src/config/mqtt.rs"
+pattern = "let Some(listen) = get(\"FELIX_MQTT_WS_LISTEN\") else {"
+
+[[pin]]
+claim = "The listener runs on threads of its own, two by default."
+file = "services/felix-broker-service/src/config/mqtt.rs"
+pattern = "const DEFAULT_WORKER_THREADS: usize = 2;"
+
+[[pin]]
+claim = "`FELIX_MQTT_MAX_CONNECTIONS_PER_IP` and `FELIX_MQTT_CONNECT_RATE`"
+file = "services/felix-broker-service/src/config/mqtt.rs"
+pattern = "\"FELIX_MQTT_CONNECT_RATE\","
+
+[[pin]]
+claim = "the session's queue,<br/>256 messages"
+file = "crates/server/felix-mqtt/src/settings.rs"
+pattern = "session_queue_messages: 256,"
+
+[[pin]]
+claim = "A prefix cannot hold `+` or `#`, or start with `$`."
+file = "services/felix-controlplane-service/src/model/mount.rs"
+pattern = "if prefix.contains(['+', '#']) {"
+
+[[pin]]
+claim = "No mount may be, or begin with, another's"
+file = "services/felix-controlplane-service/src/model/mount.rs"
+pattern = "a.starts_with(b) || b.starts_with(a)"
+
+[[pin]]
+claim = "| `felix.mqtt.qos` |"
+file = "crates/server/felix-mqtt/src/service/publish.rs"
+pattern = "headers.push((\"felix.mqtt.qos\".into(), text(qos)));"
+
+[[pin]]
+claim = "| `felix.mqtt.expiry` |"
+file = "crates/server/felix-mqtt/src/service/publish.rs"
+pattern = "headers.push((\"felix.mqtt.expiry\".into(), text(&expires.to_string())));"
+
+[[pin]]
+claim = "Names that begin with `felix.` belong to the broker."
+file = "crates/protocol/felix-wire/src/client/record_headers.rs"
+pattern = "pub const RESERVED_HEADER_PREFIX: &str = \"felix.\";"
+
+[[pin]]
+claim = "A 5.0 device was told `Maximum QoS` 1 at connect"
+file = "crates/server/felix-mqtt/src/service/connect.rs"
+pattern = "properties.maximum_qos = Some(QoS::AtLeastOnce);"
+
+[[pin]]
+claim = "A 5.0 request for a session expiry is answered with 0"
+file = "crates/server/felix-mqtt/src/service/connect.rs"
+pattern = "properties.session_expiry_interval = Some(0);"
+
+[[pin]]
+claim = "| Will messages | A `CONNECT` that carries one is refused |"
+file = "crates/server/felix-mqtt/src/service/connect.rs"
+pattern = "return self.reject(ReasonCode::NotAuthorized, \"will_unsupported\");"
+
+[[pin]]
+claim = "Refused: a publish with the retain flag ends the connection"
+file = "crates/server/felix-mqtt/src/service/publish.rs"
+pattern = "Some(\"retain_unsupported\"),"
+
+[[pin]]
+claim = "| Shared subscriptions, topic aliases | Refused |"
+file = "crates/server/felix-mqtt/src/service/subscribe.rs"
+pattern = "\"shared_subscription\","
+
+[[pin]]
+claim = "each refusal is counted in `felix_mqtt_refused_total`"
+file = "crates/server/felix-mqtt/src/metrics.rs"
+pattern = "metrics::counter!(\"felix_mqtt_refused_total\", \"reason\" => reason).increment(1);"
+
+[[pin]]
+claim = "A QoS 0 message is dropped, and the drop is counted."
+file = "crates/server/felix-mqtt/src/service/subscribe.rs"
+pattern = "metrics::dropped(\"queue_full\")"

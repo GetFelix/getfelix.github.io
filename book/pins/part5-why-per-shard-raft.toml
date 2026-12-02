@@ -1,0 +1,47 @@
+# Facts stated in book/src/part5/why-per-shard-raft.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "since format version 9 it carries the term of the leader that wrote it"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const GENERATION_VERSION: u16 = 9;"
+
+[[pin]]
+claim = "Use openraft, pinned to an exact version, never a fork"
+file = "Cargo.toml"
+pattern = "openraft = { version = \"=0.10.2\", default-features = false }"
+
+[[pin]]
+claim = "This is what the control plane asks of a Raft group's members, its **Raft target**"
+file = "crates/server/felix-replication/src/raft/membership.rs"
+pattern = "/// The voters the control plane wants a group to have."
+
+[[pin]]
+claim = "and acts only on a target told to it in the term it leads"
+file = "crates/server/felix-replication/src/raft/membership.rs"
+pattern = "/// A target and the term it was told in. A leader acts only on one told in"
+
+[[pin]]
+claim = "`at` is the term of the entry that was applied at the batch's last offset:"
+file = "crates/server/felix-replication/src/raft/commit.rs"
+pattern = "let Some(index) = written.end.checked_sub(1) else {"
+
+[[pin]]
+claim = "With Raft, the rule that prevents this is one comparison."
+file = "crates/server/felix-replication/src/raft/commit.rs"
+pattern = "Some(TermAt::Term(at)) if at == term => Ok(()),"
+
+[[pin]]
+claim = "Readers get only committed records, on `Leader` streams too"
+file = "services/felix-broker-service/src/shards/engine.rs"
+pattern = "// One bound for every level: nothing above the commit index is read."
+
+[[pin]]
+claim = "a leader crash while the control plane is down must still fail over and keep serving"
+file = "docs/replication-engine.md"
+pattern = "5. **Control plane down.** A leader crash while the control plane is down"
+
+[[pin]]
+claim = "`a_commit_wait_is_answered_by_the_apply_that_reaches_it` starts four waits for batches written in term 2."
+file = "crates/server/felix-replication/src/raft/tests/commit.rs"
+pattern = "async fn a_commit_wait_is_answered_by_the_apply_that_reaches_it() {"
+

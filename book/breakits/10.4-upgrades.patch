@@ -1,0 +1,11 @@
+--- a/crates/server/felix-common/src/fleet.rs
++++ b/crates/server/felix-common/src/fleet.rs
+@@ -559,7 +559,7 @@
+         I: IntoIterator<Item = &'a str>,
+     {
+         let bits = self.bits(fleet);
+-        let before = self.enabled.fetch_or(bits, Ordering::AcqRel);
++        let before = self.enabled.swap(bits, Ordering::AcqRel);
+         self.names(bits & !before)
+     }
+ 

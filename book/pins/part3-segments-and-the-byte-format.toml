@@ -1,0 +1,111 @@
+# Facts stated in book/src/part3/segments-and-the-byte-format.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A segment is a 32-byte header, then records back to back."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const SEGMENT_HEADER_LEN: u64 = 32;"
+
+[[pin]]
+claim = "zero-padded to 20 digits so that sorting by name sorts by number"
+file = "crates/server/felix-storage/src/segment.rs"
+pattern = "format!(\"{id:020}.log\")"
+
+[[pin]]
+claim = "**Magic** is `FLSG`, Felix Segment."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const SEGMENT_MAGIC: u32 = 0x464C_5347;"
+
+[[pin]]
+claim = "An index file starts with `FLSI` instead."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const INDEX_MAGIC: u32 = 0x464C_5349;"
+
+[[pin]]
+claim = "A Raft log writes version 9."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const FORMAT_VERSION: u16 = 9;"
+
+[[pin]]
+claim = "**Flags** has one known bit, `FOLLOWS_GAP`"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "if flags & !FOLLOWS_GAP != 0 {"
+
+[[pin]]
+claim = "**`header_crc`** is a CRC-32 over the 24 bytes before it."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "24   4  header_crc         u32  crc32 over bytes 0..24"
+
+[[pin]]
+claim = "`gap_from` holds the low 32 bits of the offset"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "With [`FOLLOWS_GAP`], the low 32 bits of the offset the gap starts"
+
+[[pin]]
+claim = "A version 9 record: a 36-byte header, then the body."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const GENERATION_HEADER_LEN: u64 = RECORD_HEADER_LEN + 8;"
+
+[[pin]]
+claim = "In version 9 that is 28 bytes, and in version 8 it is 20."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const RECORD_HEADER_LEN: u64 = 28;"
+
+[[pin]]
+claim = "the record's kind in the top four"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "const FLAG_COMMIT: u32 = 1 << 28;"
+
+[[pin]]
+claim = "Bit 27 says a publisher follows the payload"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "const FLAG_PUBLISHER: u32 = 1 << 27;"
+
+[[pin]]
+claim = "bit 26 says a key and headers come first"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "const FLAG_HEADERS: u32 = 1 << 26;"
+
+[[pin]]
+claim = "The Raft term of the leader that wrote it, plus one."
+file = "crates/server/felix-storage/src/raft_log.rs"
+pattern = "ballot: the term plus one, so that no term is stored as"
+
+[[pin]]
+claim = "Each segment's index is a 24-byte header, then 16-byte entries"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const INDEX_ENTRY_LEN: u64 = 16;"
+
+[[pin]]
+claim = "then one every 4 KiB of segment data by default"
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "index_spacing_bytes: 4 * 1024,"
+
+[[pin]]
+claim = "segment versions 2 to 9 are all still read"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const OLDEST_READABLE_VERSION: u16 = 2;"
+
+[[pin]]
+claim = "checked against the 64 MiB limit before anything is allocated"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const MAX_PAYLOAD_BYTES: u32 = 64 * 1024 * 1024;"
+
+[[pin]]
+claim = "`FELIX_DURABLE_SEGMENT_BYTES`, 256 MiB by default"
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "segment_size_bytes: 256 * 1024 * 1024,"
+
+[[pin]]
+claim = "with a `repaired a torn tail in the active segment` warning"
+file = "crates/server/felix-storage/src/disk_log/recovery.rs"
+pattern = "\"repaired a torn tail in the active segment\""
+
+[[pin]]
+claim = "`felix_storage_recovery_truncated_bytes` would rise"
+file = "crates/server/felix-storage/src/metrics_names.rs"
+pattern = "pub const RECOVERY_TRUNCATED_BYTES: &str = \"felix_storage_recovery_truncated_bytes\";"
+
+[[pin]]
+claim = "a Kafka producer's compressed batch is decompressed by the Kafka listener before its records are written"
+file = "crates/server/felix-kafka/src/records/decode.rs"
+pattern = "each batch stops inflating at [`MAX_BATCH_BYTES`]."

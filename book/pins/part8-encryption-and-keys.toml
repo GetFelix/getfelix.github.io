@@ -1,0 +1,116 @@
+# Facts stated in book/src/part8/encryption-and-keys.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "certificates and keys are PEM files, re-read every 30 seconds"
+file = "crates/server/felix-common/src/tls.rs"
+pattern = "pub const RELOAD_INTERVAL: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "A service checks its files every 30 seconds."
+file = "crates/server/felix-common/src/tls.rs"
+pattern = "pub const RELOAD_INTERVAL: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "`FELIX_KAFKA_TLS` and `FELIX_MQTT_TLS` default to `true`."
+file = "services/felix-broker-service/src/config/kafka.rs"
+pattern = "let tls = match get(\"FELIX_KAFKA_TLS\").as_deref() {"
+
+[[pin]]
+claim = "`FELIX_KAFKA_TLS` and `FELIX_MQTT_TLS` default to `true`."
+file = "services/felix-broker-service/src/config/mqtt.rs"
+pattern = "let tls = match get(\"FELIX_MQTT_TLS\").as_deref() {"
+
+[[pin]]
+claim = "it generates a self-signed certificate for `localhost` at every start"
+file = "services/felix-broker-service/src/serving/tls.rs"
+pattern = "rcgen::generate_simple_self_signed(vec![\"localhost\".into()])"
+
+[[pin]]
+claim = "`FELIX_TLS_REQUIRE_CERT=true` makes a broker refuse to start without real files."
+file = "services/felix-broker-service/src/config/tls.rs"
+pattern = "require_cert: flag(\"FELIX_TLS_REQUIRE_CERT\")?,"
+
+[[pin]]
+claim = "QUIC uses TLS 1.3 only."
+file = "services/felix-broker-service/src/serving/tls.rs"
+pattern = ".rustls_config(&[&rustls::version::TLS13])"
+
+[[pin]]
+claim = "On QUIC, the client and broker agree on the `felix/1` ALPN"
+file = "crates/protocol/felix-wire/src/client/frame.rs"
+pattern = "pub const CLIENT_ALPN: &[u8] = b\"felix/1\";"
+
+[[pin]]
+claim = "The internal listener asks for `felix-internal/1`"
+file = "crates/server/felix-replication/src/peer/config.rs"
+pattern = "pub(crate) const INTERNAL_ALPN: &[u8] = b\"felix-internal/1\";"
+
+[[pin]]
+claim = "unless `FELIX_INTERNAL_ALLOW_UNAUTHENTICATED=true` says the network alone is the boundary"
+file = "crates/server/felix-replication/src/peer/config.rs"
+pattern = "std::env::var(\"FELIX_INTERNAL_ALLOW_UNAUTHENTICATED\")"
+
+[[pin]]
+claim = "a shared peer token, `FELIX_RAFT_PEER_TOKEN`, at least 32 characters long"
+file = "services/felix-controlplane-service/src/config/storage.rs"
+pattern = "const MIN_PEER_TOKEN_LEN: usize = 32;"
+
+[[pin]]
+claim = "`FELIX_RAFT_INSECURE_PEERS=true` starts a member with neither"
+file = "services/felix-controlplane-service/src/config/storage.rs"
+pattern = "std::env::var(\"FELIX_RAFT_INSECURE_PEERS\")"
+
+[[pin]]
+claim = "The control plane generates each key as a 32-byte random seed"
+file = "services/felix-controlplane-service/src/auth/keys.rs"
+pattern = "let mut private_key = [0u8; 32];"
+
+[[pin]]
+claim = "every broker reads the same lease key file, `FELIX_LEASE_TOKEN_KEY_FILE`"
+file = "services/felix-broker-service/src/serving/lease.rs"
+pattern = "const KEY_FILE_ENV: &str = \"FELIX_LEASE_TOKEN_KEY_FILE\";"
+
+[[pin]]
+claim = "A lease token lives at most 300 seconds unless `FELIX_LEASE_TOKEN_MAX_TTL_SECONDS` says otherwise"
+file = "services/felix-broker-service/src/serving/lease.rs"
+pattern = "pub const DEFAULT_MAX_TTL: Duration = Duration::from_secs(300);"
+
+[[pin]]
+claim = "`FELIX_NODE_TOKEN_FILE`, re-read every 30 seconds"
+file = "services/felix-broker-service/src/cluster/credential/rotate.rs"
+pattern = "pub const POLL_INTERVAL: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "Members hold only its SHA-256 digest, `FELIX_OPERATOR_TOKEN_SHA256`"
+file = "services/felix-controlplane-service/src/config/env.rs"
+pattern = "operator_token_digests: std::env::var(\"FELIX_OPERATOR_TOKEN_SHA256\")"
+
+[[pin]]
+claim = "`FELIX_NODE_REFRESH_TOKEN_FILE` only. A value is refused"
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "\"FELIX_NODE_REFRESH_TOKEN is set, but a refresh token cannot be \\"
+
+[[pin]]
+claim = "the client listeners turn off TLS session resumption"
+file = "services/felix-broker-service/src/serving/tls.rs"
+pattern = "config.send_tls13_tickets = 0;"
+
+[[pin]]
+claim = "Each record carries a CRC-32"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "/// CRC-32 over bytes `0..20`."
+
+[[pin]]
+claim = "`FELIX_TLS_CERT_EXPORT` writes the generated certificate to a file"
+file = "services/felix-broker-service/src/config/tls.rs"
+pattern = "cert_export: get(\"FELIX_TLS_CERT_EXPORT\"),"
+
+[[pin]]
+claim = "`FELIX_BOOTSTRAP_TOKEN`, with `FELIX_BOOTSTRAP_TOKEN_PREVIOUS` during a rotation"
+file = "services/felix-controlplane-service/src/config/env.rs"
+pattern = "previous_token: std::env::var(\"FELIX_BOOTSTRAP_TOKEN_PREVIOUS\").ok(),"
+
+[[pin]]
+claim = "a broker reads `FELIX_TLS_CLIENT_CA` and `FELIX_INTERNAL_TLS_CA` once, at start"
+file = "services/felix-broker-service/src/serving/tls.rs"
+pattern = ".map(|path| felix_common::tls::load_roots(\"FELIX_TLS_CLIENT_CA\", path))"

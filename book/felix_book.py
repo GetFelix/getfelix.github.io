@@ -35,6 +35,10 @@ directory, before the include step (see book.toml). It does two things.
        checklist   every "In production" box, by chapter and section
        listings    every listing and figure, with its caption
        commands    every felixctl command the book uses, linked to Felix's reference
+
+check_names.py imports names() from here, the one place that decides what in a
+chapter is a setting, a metric, an error code, a test, a file or a command, so
+the appendix tables and that check cannot disagree.
 """
 
 import html
@@ -42,9 +46,6 @@ import json
 import re
 import sys
 from pathlib import Path
-
-if len(sys.argv) > 1 and sys.argv[1] == "supports":
-    sys.exit(0)
 
 REF = (Path(__file__).resolve().parent / "FELIX_REF").read_text(encoding="utf-8").strip()
 SOURCE = "https://github.com/GetFelix/felix/blob/%s/" % REF
@@ -158,13 +159,13 @@ HEADING_LEVEL = {}
 
 
 def sections(content):
-    """Yield (heading id or None, heading text or None, text) for each part of a chapter."""
+    """Yield (heading id or None, heading text or None, text, offset of text) for each part of a chapter."""
     last, title, at = None, None, 0
     for m in HEADING.finditer(content):
         HEADING_LEVEL[m[2]] = len(m[1])
-        yield last, title, content[at:m.start()]
+        yield last, title, content[at:m.start()], at
         last, title, at = heading_id(m[2]), m[2], m.end()
-    yield last, title, content[at:]
+    yield last, title, content[at:], at
 
 
 def note(table, key, number, anchor=None):
@@ -173,33 +174,50 @@ def note(table, key, number, anchor=None):
         places.append((number, anchor))
 
 
-def collect(content, number):
-    # Leave fenced code out, so a test's own body or a shell line does not count.
-    prose = re.sub(r"^```.*?^```", "", content, flags=re.S | re.M)
+def names(content):
+    """Yield (kind, name, heading id, line number) for each name a chapter takes from felix.
+
+    The kinds are "settings", "metrics", "errors", "files" and "commands", and
+    "ticked": any other `snake_case` name in backticks, as (name, True if it
+    is in a "Proving it" section), which is a test if felix has one by that name.
+    """
+    # Blank fenced code out, so a test's own body or a shell line does not
+    # count, and keep its newlines, so line numbers are the file's.
+    prose = re.sub(r"^```.*?^```", lambda m: "\n" * m[0].count("\n"), content, flags=re.S | re.M)
     proving = False
-    for anchor, title, text in sections(prose):
+    for anchor, title, text, at in sections(prose):
         # A "Proving it" section runs until the next level-2 heading.
         if title is not None and HEADING_LEVEL.get(title) == 2:
             proving = title.startswith("Proving it")
-        for name in SETTING.findall(text):
-            note(INDEX["settings"], name, number, anchor)
-        for name in METRIC.findall(text):
-            if name != "felix_ref":
-                note(INDEX["metrics"], name, number, anchor)
-        for name in TICKED.findall(text):
-            if name in ERROR_CLASSES:
-                note(INDEX["errors"], name, number, anchor)
-            elif proving and name in felix_tests():
-                note(INDEX["tests"], name, number, anchor)
-        for path in PROSE_PATH.findall(text):
-            places = INDEX["files"].setdefault(path, [])
+        found = [("settings", m) for m in SETTING.finditer(text)]
+        found += [("metrics", m) for m in METRIC.finditer(text) if m[1] != "felix_ref"]
+        found += [("ticked", m) for m in TICKED.finditer(text)]
+        found += [("files", m) for m in PROSE_PATH.finditer(text)]
+        for kind, m in found:
+            line = prose.count("\n", 0, at + m.start()) + 1
+            if kind != "ticked":
+                yield kind, m[1], anchor, line
+            elif m[1] in ERROR_CLASSES:
+                yield "errors", m[1], anchor, line
+            else:
+                yield kind, (m[1], proving), anchor, line
+    # Commands count in fenced shell blocks too, where most of them are shown.
+    for anchor, title, text, at in sections(content):
+        for m in COMMAND.finditer(text):
+            command = "felixctl" + " ".join([""] + m[1].split()[:3])
+            yield "commands", command, anchor, content.count("\n", 0, at + m.start()) + 1
+
+
+def collect(content, number):
+    for kind, name, anchor, _line in names(content):
+        if kind == "files":
+            places = INDEX["files"].setdefault(name, [])
             if not any(n == number for n, _, _ in places):
                 places.append((number, anchor, None))
-    # Commands count in fenced shell blocks too, where most of them are shown.
-    for anchor, title, text in sections(content):
-        for words in COMMAND.findall(text):
-            command = "felixctl" + " ".join([""] + words.split()[:3])
-            note(INDEX["commands"], command, number, anchor)
+        elif kind != "ticked":
+            note(INDEX[kind], name, number, anchor)
+        elif name[1] and name[0] in felix_tests():
+            note(INDEX["tests"], name[0], number, anchor)
     for box in re.finditer(r'<div class="in-production">(.*?)</div>', content, re.S):
         before = content[:box.start()]
         heads = HEADING.findall(before)
@@ -286,19 +304,26 @@ def chapters(items):
         yield from chapters(chapter.get("sub_items", []))
 
 
-_context, book = json.load(sys.stdin)
-every = list(chapters(book.get("items", book.get("sections", []))))
-for chapter in every:
-    if isinstance(chapter.get("content"), str):
-        content = chapter["content"].replace("{{felix_ref}}", REF)
-        number = chapter.get("number")
-        if number and chapter.get("path") and not MARKER.search(content):
-            CHAPTERS[tuple(number)] = (chapter["path"], chapter["name"])
-            if not chapter["path"].startswith("appendices/"):
-                collect(content, number)
-            content = number_figures(number_listings(content, number), number)
-        chapter["content"] = content
-for chapter in every:
-    if isinstance(chapter.get("content"), str) and MARKER.search(chapter["content"]):
-        chapter["content"] = MARKER.sub(lambda m: render(m[1]), chapter["content"])
-json.dump(book, sys.stdout)
+def main():
+    _context, book = json.load(sys.stdin)
+    every = list(chapters(book.get("items", book.get("sections", []))))
+    for chapter in every:
+        if isinstance(chapter.get("content"), str):
+            content = chapter["content"].replace("{{felix_ref}}", REF)
+            number = chapter.get("number")
+            if number and chapter.get("path") and not MARKER.search(content):
+                CHAPTERS[tuple(number)] = (chapter["path"], chapter["name"])
+                if not chapter["path"].startswith("appendices/"):
+                    collect(content, number)
+                content = number_figures(number_listings(content, number), number)
+            chapter["content"] = content
+    for chapter in every:
+        if isinstance(chapter.get("content"), str) and MARKER.search(chapter["content"]):
+            chapter["content"] = MARKER.sub(lambda m: render(m[1]), chapter["content"])
+    json.dump(book, sys.stdout)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "supports":
+        sys.exit(0)
+    main()

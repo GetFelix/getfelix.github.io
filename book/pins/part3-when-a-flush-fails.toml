@@ -1,0 +1,76 @@
+# Facts stated in book/src/part3/when-a-flush-fails.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The operation that hit the failure returns `SyncFailed`"
+file = "crates/server/felix-storage/src/error.rs"
+pattern = "SyncFailed(String),"
+
+[[pin]]
+claim = "shutdown returns `Poisoned`, naming the shard and the first failure"
+file = "crates/server/felix-storage/src/error.rs"
+pattern = "StorageError::Poisoned { shard, reason } => write!("
+
+[[pin]]
+claim = "writes it again, backing off, for up to a minute"
+file = "crates/server/felix-storage/src/raft_log/writer.rs"
+pattern = "const REFUSED_WRITE_RETRY: Duration = Duration::from_secs(60);"
+
+[[pin]]
+claim = "So a poisoned log leaves a `poisoned` marker in its directory."
+file = "crates/server/felix-storage/src/disk_log/durable_mark.rs"
+pattern = "\"poisoned\""
+
+[[pin]]
+claim = "alert when `felix_broker_raft_shards_stopped_on_storage_error` stays above zero"
+file = "services/felix-broker-service/src/shards/raft.rs"
+pattern = "\"felix_broker_raft_shards_stopped_on_storage_error\";"
+
+[[pin]]
+claim = "is refused at once with `not_ready`, saying the copy was stopped by a storage error"
+file = "services/felix-broker-service/src/shards/routing.rs"
+pattern = "Self::NotReady | Self::CopyStopped => wire::NOT_READY,"
+
+[[pin]]
+claim = "is refused at once with `not_ready`, saying the copy was stopped by a storage error"
+file = "services/felix-broker-service/src/shards/routing.rs"
+pattern = "\"this broker's copy of the shard was stopped by a storage error\""
+
+[[pin]]
+claim = "The broker's `/ready` probe leaves those out, because a Raft copy stops alone."
+file = "services/felix-broker-service/src/observability.rs"
+pattern = "let poisoned: Vec<_> = poisoned.iter().filter(|log| !log.raft).collect();"
+
+[[pin]]
+claim = "such as `copy-trust`"
+file = "crates/server/felix-storage/src/run_state/copy_trust.rs"
+pattern = "pub const FILE_NAME: &str = \"copy-trust\";"
+
+[[pin]]
+claim = "a sync of the node record copy-trust failed: (...)"
+file = "services/felix-broker-service/src/observability.rs"
+pattern = "\"a sync of the node record {} failed: {}\","
+
+[[pin]]
+claim = "reboot the host before restarting the broker; the broker log has the details"
+file = "services/felix-broker-service/src/observability.rs"
+pattern = "\"reboot the host before restarting the broker; the broker log has the details\""
+
+[[pin]]
+claim = "One failed sync does still fail `/ready` with 503"
+file = "services/felix-broker-service/src/observability.rs"
+pattern = "axum::http::StatusCode::SERVICE_UNAVAILABLE,"
+
+[[pin]]
+claim = "holds a Raft copy whose log was poisoned; it opens only through its copy root, which gives it a new copy id"
+file = "crates/server/felix-storage/src/disk_log/recovery.rs"
+pattern = "holds a Raft copy whose log was poisoned; it opens only"
+
+[[pin]]
+claim = "The copy root decides to rotate in `judge_files`"
+file = "crates/server/felix-storage/src/raft_copy/judge.rs"
+pattern = "Some(_) if crate::disk_log::left_poisoned(dir)? => Some(RotateReason::Poisoned),"
+
+[[pin]]
+claim = "re-forms it with `felixctl raft reform`"
+file = "crates/tools/felixctl/src/reform.rs"
+pattern = "//! `raft reform plan` and `raft reform apply`"

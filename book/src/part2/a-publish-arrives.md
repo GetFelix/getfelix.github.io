@@ -1,8 +1,16 @@
 # A publish arrives
 
+<!-- Revisit before v0.8.0. felix #3362 (a 0.8 baseline feature set; its remaining work removes the broker's JSON publish path): about 14 lines here rest on brokers accepting JSON publishes. The issue says baseline clients send no JSON publish, while this chapter says Felix's clients send one for a publish that names its shard: check the code at the release. Also felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 1 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. Decided for 0.8 and not built at v0.8.0-preview.2. -->
+
 > What happens between a QUIC frame landing and the broker accepting the write?
 
-*Terms used here:* [Raft](../appendices/glossary.md#raft), [tenant](../appendices/glossary.md#tenant), [shard](../appendices/glossary.md#shard), [routing key](../appendices/glossary.md#routing-key), [leader](../appendices/glossary.md#leader), [quorum consistency](../appendices/glossary.md#quorum-consistency).
+*Terms used here:* [Raft](../appendices/glossary.md#raft), [tenant](../appendices/glossary.md#tenant), [shard](../appendices/glossary.md#shard), [routing key](../appendices/glossary.md#routing-key), [leader](../appendices/glossary.md#leader), [control stream](../appendices/glossary.md#control-stream), [lane](../appendices/glossary.md#lane), [publish scheduler](../appendices/glossary.md#publish-scheduler), [quorum consistency](../appendices/glossary.md#quorum-consistency).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 is set to remove the broker's JSON publish path, as part of making a baseline set of features mandatory ([#3362](https://github.com/GetFelix/felix/issues/3362)). Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -53,7 +61,7 @@ A refused frame is answered on the stream, and the loop goes on to the next fram
 
 **In production:** send publishes as binary frames. A Felix client's ordinary publish calls do this by themselves, so avoid its JSON publish methods, which the Rust client marks deprecated. `felix_broker_json_publishes_total` counts the JSON publishes a broker receives, so you can see whether anything still sends them.
 
-**Why:** The binary batch is the data path. It carries many records in one compact frame, and it skips JSON decoding. On the same workload, Felix measured 917 MB/s for binary frames against 645.8 MB/s for JSON. JSON publishes behave the same and are still accepted from any client; they only cost throughput.
+**Why:** The binary batch is the data path. It carries many records in one compact frame, and it skips JSON decoding. For keyed 4 KiB publishes to 12 shards on one 8-vCPU Azure broker, Felix measured 895.6 and 925.8 MB/s for binary frames against 645.8 MB/s for JSON ([Measuring performance honestly](../part9/measuring-performance.md#the-numbers-this-book-has-quoted) gives the full settings). JSON publishes behave the same and are still accepted from any client; they only cost throughput.
 
 </div>
 
@@ -69,8 +77,7 @@ The protocol is open, so a client of any age, or one written outside Felix, may 
 Felix's own clients choose it in one case: a publish that names its shard directly, which the binary layout has no room for.
 They have no JSON fallback, because every 0.8 broker reads the binary frames.
 The Rust client also still has explicit JSON publish methods, marked deprecated.
-The cost is the throughput figure in the box above, from Felix's protocol specification.
-Brokers count every JSON publish they receive, in `felix_broker_json_publishes_total`.
+What JSON costs is the throughput figure in the box above, from Felix's protocol specification.
 
 A broker also accepts publishes on one-way QUIC streams, which are never acknowledged.
 Everything below applies to them too, except the acknowledgement.
@@ -91,8 +98,8 @@ If the routing step and the write each computed it separately, a record could be
 
 ### 5. Routing
 
-Now the broker decides where the publish goes.
-This step is a single chokepoint: every publish path, binary, JSON or one-way, passes through it.
+The broker now decides where the publish goes.
+Every publish passes through this one step, whether it came as a binary batch, as JSON or on a one-way stream.
 
 ```mermaid
 flowchart LR
@@ -105,7 +112,7 @@ flowchart LR
 
 <p class="figure-caption">The routing decision for a Raft shard. Only a broker that leads an opened term serves the publish itself.</p>
 
-"Opened" matters.
+A leader serves only once its term is opened.
 A member that has just won an election does not serve until the blank entry of its term commits.
 Only then does it know it holds every committed record.
 The term the broker routed at is carried with the publish, and the proposal later uses it.
@@ -325,8 +332,6 @@ Revert the change when you are done.
 **What an operator would see.** `felix_tenant_publish_queue_full_total`, labelled by tenant, would show the quiet tenant refused alongside the flooding one. With the reserve in place, only the flooding tenant's count rises.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Least-privilege tokens
 

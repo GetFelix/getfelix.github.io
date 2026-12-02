@@ -1,0 +1,101 @@
+# Facts stated in book/src/appendices/files-on-disk.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "What a broker keeps under `FELIX_DURABLE_STORAGE_DIR`"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "let Some(root) = std::env::var(\"FELIX_DURABLE_STORAGE_DIR\")"
+
+[[pin]]
+claim = "| `storage-id` |"
+file = "crates/server/felix-storage/src/storage_identity.rs"
+pattern = "pub const FILE_NAME: &str = \"storage-id\";"
+
+[[pin]]
+claim = "| `run-state` |"
+file = "crates/server/felix-storage/src/run_state.rs"
+pattern = "pub const FILE_NAME: &str = \"run-state\";"
+
+[[pin]]
+claim = "| `raft-marks` |"
+file = "crates/server/felix-storage/src/run_state/copy_trust.rs"
+pattern = "pub(crate) const RAFT_MARKS: &str = \"raft-marks\";"
+
+[[pin]]
+claim = "| `registration` |"
+file = "crates/server/felix-storage/src/run_state.rs"
+pattern = "pub const REGISTRATION_FILE_NAME: &str = \"registration\";"
+
+[[pin]]
+claim = "| `controlplane.view` |"
+file = "crates/server/felix-storage/src/controlplane_view.rs"
+pattern = "pub const FILE_NAME: &str = \"controlplane.view\";"
+
+[[pin]]
+claim = "| `copy-trust` |"
+file = "crates/server/felix-storage/src/run_state/copy_trust.rs"
+pattern = "pub const FILE_NAME: &str = \"copy-trust\";"
+
+[[pin]]
+claim = "| `vouched-unsynced` |"
+file = "crates/server/felix-storage/src/run_state.rs"
+pattern = "pub const VOUCHED_UNSYNCED_FILE_NAME: &str = \"vouched-unsynced\";"
+
+[[pin]]
+claim = "| `run-token` |"
+file = "crates/server/felix-storage/src/run_state/witness.rs"
+pattern = "pub const TOKEN_FILE_NAME: &str = \"run-token\";"
+
+[[pin]]
+claim = "| `.kept/` |"
+file = "crates/server/felix-storage/src/disk_log/layout.rs"
+pattern = "pub(crate) const KEPT_DIR: &str = \".kept\";"
+
+[[pin]]
+claim = "Each holds a `rotated-by` file that says why."
+file = "crates/server/felix-storage/src/raft_copy/rotated_by.rs"
+pattern = "pub(crate) const FILE_NAME: &str = \"rotated-by\";"
+
+[[pin]]
+claim = "| `.deleted/` |"
+file = "crates/server/felix-storage/src/incarnation.rs"
+pattern = "pub(crate) const DELETED_DIR: &str = \".deleted\";"
+
+[[pin]]
+claim = "| `.streams/` |"
+file = "crates/server/felix-storage/src/incarnation/marker.rs"
+pattern = "pub(crate) const STREAMS_DIR: &str = \".streams\";"
+
+[[pin]]
+claim = "A segment: a 32-byte header, then records. `<id>` is the segment id, 20 digits."
+file = "crates/server/felix-storage/src/segment.rs"
+pattern = "format!(\"{id:020}.log\")"
+
+[[pin]]
+claim = "| `<id>.gen` |"
+file = "crates/server/felix-storage/src/segment/known.rs"
+pattern = "format!(\"{id:020}.gen\")"
+
+[[pin]]
+claim = "| `ballot` |"
+file = "crates/server/felix-storage/src/disk_log/ballot.rs"
+pattern = "const FILE_NAME: &str = \"ballot\";"
+
+[[pin]]
+claim = "Which engine writes the directory: the one line `raft`"
+file = "crates/server/felix-storage/src/disk_log/engine_marker.rs"
+pattern = "const RAFT: &[u8] = b\"raft\\n\";"
+
+[[pin]]
+claim = "| `raft-copy` |"
+file = "crates/server/felix-storage/src/disk_log.rs"
+pattern = "pub(crate) const RAFT_COPY_FILE: &str = \"raft-copy\";"
+
+[[pin]]
+claim = "| `raft-purged` |"
+file = "crates/server/felix-storage/src/raft_log/purged.rs"
+pattern = "pub(crate) const FILE_NAME: &str = \"raft-purged\";"
+
+[[pin]]
+claim = "| `raft-stopped` |"
+file = "crates/server/felix-storage/src/raft_copy/stop_file.rs"
+pattern = "pub(crate) const FILE_NAME: &str = \"raft-stopped\";"

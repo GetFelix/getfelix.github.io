@@ -1,0 +1,91 @@
+# Facts stated in book/src/part1/distributed-systems-primer.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A publish with no routing key always goes to shard 0."
+file = "crates/protocol/felix-wire/src/routing.rs"
+pattern = "/// No key means shard 0"
+
+[[pin]]
+claim = "The hash is deterministic and is defined once, in the wire protocol crate."
+file = "crates/protocol/felix-wire/src/routing.rs"
+pattern = "pub fn shard_for(shards: u32, routing_key: Option<&[u8]>) -> u32 {"
+
+[[pin]]
+claim = "Felix runs one Raft group per shard, using the openraft library"
+file = "crates/server/felix-replication/Cargo.toml"
+pattern = "openraft = { workspace = true, optional = true"
+
+[[pin]]
+claim = "Felix stores the term in each record as its **generation**, the term plus one."
+file = "crates/server/felix-storage/src/raft_log.rs"
+pattern = "**A record's generation is its entry's term plus one.**"
+
+[[pin]]
+claim = "Felix stores it as the generation-start record."
+file = "crates/server/felix-storage/src/raft_log.rs"
+pattern = "entry is a [`RecordMark::GenerationStart`] record"
+
+[[pin]]
+claim = "Where that cannot be promised, set `FELIX_SHARD_RAFT_LEASE_MS=0` on every broker."
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "std::env::var(\"FELIX_SHARD_RAFT_LEASE_MS\")"
+
+[[pin]]
+claim = "With the lease set to 0, every `Leader` write waits for its commit, like a `Quorum` write."
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "acknowledgement off, and every publish waits for its commit."
+
+[[pin]]
+claim = "`Quorum` streams never rely on the lease."
+file = "services/felix-broker-service/src/shards/engine.rs"
+pattern = "(felix_broker::ConsistencyLevel::Leader, _) => AnswerAt::Lease,"
+
+[[pin]]
+claim = "Felix checks whether its machine was suspended before it trusts a lease."
+file = "crates/server/felix-replication/src/raft/engine.rs"
+pattern = "nor just woken from a suspend."
+
+[[pin]]
+claim = "Brokers authenticate each other with mutual TLS so that only cluster members take part."
+file = "crates/server/felix-replication/src/peer/server.rs"
+pattern = "That is mTLS, configured in `tls.rs`."
+
+[[pin]]
+claim = "This is the body of `majority_wrote` in `crates/server/felix-replication/src/raft/written.rs`."
+file = "crates/server/felix-replication/src/raft/written.rs"
+pattern = "pub(crate) fn majority_wrote("
+
+[[pin]]
+claim = "The Raft code sits behind the crate's `raft` cargo feature, which the broker turns on by default"
+file = "services/felix-broker-service/Cargo.toml"
+pattern = "default = [\"raft\", \"mimalloc\"]"
+
+[[pin]]
+claim = "The plainest is `a_report_at_another_term_is_not_counted`."
+file = "crates/server/felix-replication/src/raft/tests/written.rs"
+pattern = "fn a_report_at_another_term_is_not_counted()"
+
+[[pin]]
+claim = "Two others, `a_report_at_another_term_does_not_end_the_wait` and `a_report_from_another_term_does_not_make_a_majority`"
+file = "crates/server/felix-replication/src/raft/tests/written.rs"
+pattern = "async fn a_report_from_another_term_does_not_make_a_majority()"
+
+[[pin]]
+claim = "The fourth, `a_relaxed_leader_counts_only_reports_of_its_term`"
+file = "crates/server/felix-replication/src/raft/tests/written.rs"
+pattern = "async fn a_relaxed_leader_counts_only_reports_of_its_term()"
+
+[[pin]]
+claim = "The lease rules have a TLA+ model, `docs/formal/FelixRaftLease.tla`"
+file = "docs/formal/FelixRaftLease.tla"
+pattern = "MODULE FelixRaftLease"
+
+[[pin]]
+claim = "declare the stream `Quorum` and set `FELIX_DURABLE_FSYNC_MODE=on_commit` on every broker"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "FELIX_DURABLE_FSYNC_MODE must be one of none, periodic, on_commit"
+
+[[pin]]
+claim = "A stream's shard count is fixed when the stream is created"
+file = "docs-site/src/content/docs/features/sharding.md"
+pattern = "The shard count is set when the stream is created."

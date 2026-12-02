@@ -1,0 +1,86 @@
+# Facts stated in book/src/part1/one-log.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "create caches with `--consistency quorum --replication 3`"
+file = "crates/tools/felixctl/src/cli/cache.rs"
+pattern = "felixctl cache create sessions --shards 4 --replication 3 --consistency quorum"
+
+[[pin]]
+claim = "on brokers started with `FELIX_DURABLE_STORAGE_DIR`"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "std::env::var(\"FELIX_DURABLE_STORAGE_DIR\")"
+
+[[pin]]
+claim = "A cache is kept in a log only on brokers with a storage directory."
+file = "services/felix-broker-service/src/node/storage.rs"
+pattern = "tracing::info!(\"cache is in memory and is lost on restart\");"
+
+[[pin]]
+claim = "The table maps each key to its value, a version and an expiry time."
+file = "crates/server/felix-replication/src/raft/cache/size.rs"
+pattern = "/// A value's bytes: its key, version, expiry and value."
+
+[[pin]]
+claim = "a cache shard's state has a fixed bound, a little under 1 GiB."
+file = "crates/server/felix-replication/src/raft/install.rs"
+pattern = "pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 1 << 30;"
+
+[[pin]]
+claim = "a cache shard's state has a fixed bound, a little under 1 GiB."
+file = "crates/server/felix-replication/src/raft/cache/size.rs"
+pattern = "Self(cap - HEADER - cap / 16)"
+
+[[pin]]
+claim = "A put or a counter add that would pass it is refused with `cache_full`."
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "pub(crate) const CACHE_FULL_REASON: &str = \"cache_full\";"
+
+[[pin]]
+claim = "It is the put arm of `CacheState::write`, in `crates/server/felix-replication/src/raft/cache/state.rs`:"
+file = "crates/server/felix-replication/src/raft/cache/state.rs"
+pattern = "fn write(&mut self, index: u64, stamp: u64, command: &CacheCommand) -> Answer {"
+
+[[pin]]
+claim = "It is the body of `CacheState::read`, in the same file:"
+file = "crates/server/felix-replication/src/raft/cache/state.rs"
+pattern = "pub(crate) fn read(&self, key: &str, clock: u64) -> Read {"
+
+[[pin]]
+claim = "It judges expiry at the later of the broker's clock and `self.time`"
+file = "crates/server/felix-replication/src/raft/cache/state.rs"
+pattern = "if entry.live(clock.max(self.time)) {"
+
+[[pin]]
+claim = "This is the core of `GroupTracker::ack` in `crates/server/felix-broker/src/queue/tracker.rs`:"
+file = "crates/server/felix-broker/src/queue/tracker.rs"
+pattern = "pub(crate) fn ack(&mut self, offset: u64) -> Option<u64> {"
+
+[[pin]]
+claim = "the acknowledged offset goes into `acked_ahead`, a set of offsets finished out of order."
+file = "crates/server/felix-broker/src/queue/tracker.rs"
+pattern = "self.acked_ahead.insert(offset);"
+
+[[pin]]
+claim = "The one for this chapter is `the_cursor_does_not_advance_over_a_gap`:"
+file = "crates/server/felix-broker/src/queue/tracker/tests.rs"
+pattern = "fn the_cursor_does_not_advance_over_a_gap() {"
+
+[[pin]]
+claim = "Three fail: `the_cursor_does_not_advance_over_a_gap`, `every_offset_is_finished_exactly_once`, and `a_dead_letter_above_the_cursor_can_be_redriven`."
+file = "crates/server/felix-broker/src/queue/tracker/tests.rs"
+pattern = "fn a_dead_letter_above_the_cursor_can_be_redriven() {"
+
+[[pin]]
+claim = "The first stops at its first assertion, `\"1 is acked but 0 is not\"`."
+file = "crates/server/felix-broker/src/queue/tracker/tests.rs"
+pattern = "assert_eq!(group.ack(1), None, \"1 is acked but 0 is not\");"
+
+[[pin]]
+claim = "`members_agree_at_every_index` applies random writes to two tables"
+file = "crates/server/felix-replication/src/raft/cache/tests.rs"
+pattern = "fn members_agree_at_every_index() {"
+
+[[pin]]
+claim = "`apply_and_snapshot_read_no_clock` fails if the code that applies a record ever names a clock."
+file = "crates/server/felix-replication/src/raft/cache/tests.rs"
+pattern = "fn apply_and_snapshot_read_no_clock() {"

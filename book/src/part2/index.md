@@ -20,4 +20,5 @@ The numbers are made up, but the path is the real one.
 | [2.3 Making it durable](making-it-durable.md) | When is a record safe, and how does one fsync serve many publishers? |
 | [2.4 Fanout](fanout.md) | How is one publish delivered to many subscribers, but encoded once? |
 | [2.5 Subscribing](subscribing.md) | Why register before reading history, and how does a subscriber know it missed something? |
-| [2.6 The whole path](the-whole-path.md) | What rules keep a record in order, from the publisher's socket to a subscriber's? |
+| [2.6 Tasks, threads and blocking](tasks-threads-and-blocking.md) | What runs each stage of a record's path, and where may each one wait? |
+| [2.7 The whole path](the-whole-path.md) | What rules keep a record in order, from the publisher's socket to a subscriber's? |

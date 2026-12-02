@@ -1,0 +1,119 @@
+[[pin]]
+claim = "`FELIX_DURABLE_SEGMENT_BYTES` is 256 MiB by default."
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "segment_size_bytes: 256 * 1024 * 1024,"
+
+[[pin]]
+claim = "Retention runs every 60 seconds by default"
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "retention_check_interval: Duration::from_secs(60),"
+
+[[pin]]
+claim = "a client's trim is refused with `stream_has_commits`"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::StreamHasCommits => \"stream_has_commits\","
+
+[[pin]]
+claim = "128 MiB per subscriber, plus 256 MiB of writer lanes per connection"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "DEFAULT_SUBSCRIBER_QUEUE_MAX_BYTES: usize = 128 * 1024 * 1024;"
+
+[[pin]]
+claim = "128 MiB per subscriber, plus 256 MiB of writer lanes per connection"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "DEFAULT_SUBSCRIBER_EGRESS_MAX_BYTES: usize = 256 * 1024 * 1024;"
+
+[[pin]]
+claim = "1024 records, within 64 MiB, per stream shard copy"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "DEFAULT_REPLAY_RING_MAX_BYTES: usize = 64 * 1024 * 1024;"
+
+[[pin]]
+claim = "1024 records, within 64 MiB, per stream shard copy"
+file = "crates/server/felix-broker/src/broker.rs"
+pattern = "const DEFAULT_LOG_CAPACITY: usize = 1024;"
+
+[[pin]]
+claim = "4 MiB applied, or 64 MiB still to apply, per log"
+file = "crates/server/felix-storage/src/raft_log/tail_cache.rs"
+pattern = "const UNAPPLIED_BYTES: u64 = if cfg!(test) { 16 << 10 } else { 64 << 20 };"
+
+[[pin]]
+claim = "| 256 MiB, a constant |"
+file = "crates/server/felix-storage/src/raft_log/tail_cache.rs"
+pattern = "pub const DEFAULT_LIMIT_BYTES: u64 = 256 << 20;"
+
+[[pin]]
+claim = "64 MiB shared by every connection, `FELIX_BROKER_PUBLISH_INFLIGHT_BYTES`"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "DEFAULT_PUB_INFLIGHT_BYTES: usize = 64 * 1024 * 1024;"
+
+[[pin]]
+claim = "The bound is 1 GiB less a sixteenth, about 960 MiB"
+file = "crates/server/felix-replication/src/raft/cache/size.rs"
+pattern = "Self(cap - HEADER - cap / 16)"
+
+[[pin]]
+claim = "A put past it is answered `cache_full`"
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "CACHE_FULL_REASON: &str = \"cache_full\";"
+
+[[pin]]
+claim = "`FELIX_DURABLE_MAX_OPEN_SEALED_SEGMENTS` sizes it, 1,024 by default."
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "pub(crate) const DEFAULT_MAX_OPEN_SEALED_SEGMENTS: usize = 1024;"
+
+[[pin]]
+claim = "`SOCKET_RESERVE` is 1,024, and comes off first."
+file = "services/felix-broker-service/src/node/open_files.rs"
+pattern = "const SOCKET_RESERVE: u64 = 1024;"
+
+[[pin]]
+claim = "shards that fit  =  (open-file limit - 1,024 - sealed-segment cache) / 6"
+file = "crates/server/felix-storage/src/log.rs"
+pattern = "pub const FDS_PER_SHARD_LOG: usize = 6;"
+
+[[pin]]
+claim = "The broker holds the cache to a quarter of its open-file limit"
+file = "services/felix-broker-service/src/node/open_files.rs"
+pattern = "let quarter = usize::try_from(limit / 4).unwrap_or(usize::MAX);"
+
+[[pin]]
+claim = "warns if the limit holds fewer than 2,000 shards"
+file = "services/felix-broker-service/src/node/open_files.rs"
+pattern = "const EXPECTED_SHARDS: u64 = 2_000;"
+
+[[pin]]
+claim = "The broker logs \"shard could not open: the open-file limit is exhausted\""
+file = "services/felix-broker-service/src/shards/lifecycle.rs"
+pattern = "\"shard could not open: the open-file limit is exhausted; opening on a later pass\","
+
+[[pin]]
+claim = "unset, that is half its cores, at least 1 and at most 4"
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "(cores / 2).clamp(1, 4)"
+
+[[pin]]
+claim = "placement refuses a move past it with `at_capacity`"
+file = "services/felix-controlplane-service/src/cluster/placement/operator.rs"
+pattern = "Self::AtCapacity(_) => \"at_capacity\","
+
+[[pin]]
+claim = "a test in CI fails if one takes more than 160 KB of heap"
+file = "crates/server/felix-replication/tests/raft_memory.rs"
+pattern = "const MEMBER_BUDGET: usize = 160 * 1024;"
+
+[[pin]]
+claim = "at the default 2 s idle heartbeat"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "idle_heartbeat: Duration::from_secs(2),"
+
+[[pin]]
+claim = "one group thread per four cores, at most eight"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "if cores < 8 { 0 } else { (cores / 4).min(8) }"
+
+[[pin]]
+claim = "while `felix_broker_shard_open_file_limit_total` climbed"
+file = "services/felix-broker-service/src/shards/lifecycle/metrics.rs"
+pattern = "pub const OPEN_FILE_LIMIT_TOTAL: &str = \"felix_broker_shard_open_file_limit_total\";"

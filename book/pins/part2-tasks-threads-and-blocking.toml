@@ -1,0 +1,116 @@
+# Facts stated in book/src/part2/tasks-threads-and-blocking.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "On Linux each worker names itself `felix-rt-worker`"
+file = "services/felix-broker-service/src/main.rs"
+pattern = "libc::prctl(libc::PR_SET_NAME, c\"felix-rt-worker\".as_ptr());"
+
+[[pin]]
+claim = "half the core count, between 1 and 4"
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "(cores / 2).clamp(1, 4)"
+
+[[pin]]
+claim = "with 2 threads by default (`FELIX_MQTT_WORKER_THREADS`)"
+file = "services/felix-broker-service/src/config/mqtt.rs"
+pattern = "const DEFAULT_WORKER_THREADS: usize = 2;"
+
+[[pin]]
+claim = "one per four cores, at most 8."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "if cores < 8 { 0 } else { (cores / 4).min(8) }"
+
+[[pin]]
+claim = "a thread for its fsyncs, named `felix-flush`"
+file = "crates/server/felix-storage/src/disk_log.rs"
+pattern = "flusher: LogThread::new(\"felix-flush\"),"
+
+[[pin]]
+claim = "one for its appends, named `felix-append`"
+file = "crates/server/felix-storage/src/disk_log.rs"
+pattern = "appender: LogThread::spinning(\"felix-append\", APPEND_SPIN),"
+
+[[pin]]
+claim = "exits after 10 seconds without one"
+file = "crates/server/felix-storage/src/io/log_thread.rs"
+pattern = "const IDLE: Duration = Duration::from_secs(10);"
+
+[[pin]]
+claim = "everything else queues answers for it, up to 2048"
+file = "services/felix-broker-service/src/serving/quic.rs"
+pattern = "pub(crate) const ACK_QUEUE_DEPTH: usize = 2048;"
+
+[[pin]]
+claim = "up to 4 **writer lanes**"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SUBSCRIBER_WRITER_LANES: usize = 4;"
+
+[[pin]]
+claim = "256 acknowledged publishes unanswered at once by default (`FELIX_BROKER_PUBLISH_WINDOW`)"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_PUBLISH_WINDOW: u32 = 256;"
+
+[[pin]]
+claim = "park 1024 acknowledged publishes"
+file = "services/felix-broker-service/src/serving/quic.rs"
+pattern = "pub(crate) const ACK_WAITERS_MAX: usize = 1024;"
+
+[[pin]]
+claim = "only 16 that want no acknowledgement"
+file = "services/felix-broker-service/src/serving/quic.rs"
+pattern = "pub(crate) const PARKED_UNACKED_MAX: usize = 16;"
+
+[[pin]]
+claim = "There are 4 by default (`FELIX_BROKER_PUB_WORKERS_PER_CONN`"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_PUB_WORKERS_PER_CONN: usize = 4;"
+
+[[pin]]
+claim = "every tenant is guaranteed 512 of them"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_PUB_QUEUE_DEPTH: usize = 512;"
+
+[[pin]]
+claim = "2048 jobs, 512 per tenant; 64 MiB of publish bytes"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_PUB_INFLIGHT_BYTES: usize = 64 * 1024 * 1024;"
+
+[[pin]]
+claim = "the batch holds at most 128 KiB of records"
+file = "crates/server/felix-storage/src/disk_log/append.rs"
+pattern = "const INLINE_APPEND_BYTES: usize = 128 * 1024;"
+
+[[pin]]
+claim = "A write slower than 10 ms is what throttling looks like"
+file = "crates/server/felix-storage/src/disk_log/append.rs"
+pattern = "const SLOW_APPEND_WRITE: std::time::Duration = std::time::Duration::from_millis(10);"
+
+[[pin]]
+claim = "sends its appends back to the thread for a second"
+file = "crates/server/felix-storage/src/disk_log/append.rs"
+pattern = "const INLINE_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);"
+
+[[pin]]
+claim = "offers a batch to 64 subscribers at a time"
+file = "crates/server/felix-broker/src/broker/publish/completion.rs"
+pattern = "const OFFER_RUN: usize = 64;"
+
+[[pin]]
+claim = "`felix_broker_publish_worker_restarts_total` counts it"
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/worker.rs"
+pattern = "const PUBLISH_WORKER_RESTARTS_TOTAL: &str = \"felix_broker_publish_worker_restarts_total\";"
+
+[[pin]]
+claim = "counted in `felix_broker_raft_ticker_restarts_total`"
+file = "crates/server/felix-replication/src/raft/ticker.rs"
+pattern = "const TICKER_RESTARTS_TOTAL: &str = \"felix_broker_raft_ticker_restarts_total\";"
+
+[[pin]]
+claim = "if the heartbeat sees no tick for 10 seconds"
+file = "services/felix-broker-service/src/cluster/membership.rs"
+pattern = "const RUNTIME_HUNG_AFTER: Duration = Duration::from_secs(10);"
+
+[[pin]]
+claim = "logs `the broker's runtime has stopped; not renewing the lease`"
+file = "services/felix-broker-service/src/cluster/membership.rs"
+pattern = "\"the broker's runtime has stopped; not renewing the lease\","

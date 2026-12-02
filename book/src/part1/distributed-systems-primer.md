@@ -22,7 +22,7 @@ If you know Raft well, skim the headings and read "The code".
 A log is a sequence of records that only grows at the end.
 Every record gets the next offset, and nothing is rewritten.
 
-That shape makes replication tractable.
+That shape makes replication manageable.
 If two machines start empty and apply the same records in the same order, they end in the same state.
 So the problem of keeping copies identical reduces to agreeing on one thing: the order of the records.
 This idea is called state machine replication.
@@ -54,7 +54,7 @@ A stream with more shards, on more brokers, spreads the load further, and no sin
 A record finds its shard in two steps:
 
 1. **The routing key picks the shard.** The publisher gives each record a routing key, such as a customer or device id. Felix hashes the key and maps the hash onto the stream's shard count. The result is the shard.
-2. **Placement picks the brokers.** The control plane places each shard's copies on brokers, and spreads them evenly. The copies elect one of themselves as the shard's leader. A publish goes to that leader, and any other broker that receives it forwards it there.
+2. **Placement picks the brokers.** The control plane places each shard's copies on brokers, and spreads them evenly. One copy, the shard's leader, takes the shard's writes, as the next sections explain.
 
 ```mermaid
 flowchart LR
@@ -75,13 +75,13 @@ A publish with no routing key always goes to shard 0.
 A stream published to without keys runs on one shard, however many it has.
 One very busy key is the same problem on a smaller scale: all its records share one shard and one leader.
 
-[Keys and shards](keys-and-shards.md), the next chapter, shows the hash and the two ways Felix maps it onto a shard count.
-
 The other cost is order.
 Order exists only within a shard.
 Two records with the same key share a shard, so they have a definite order.
 Two records in different shards have none, because they are in different logs.
 Choosing the routing key is therefore choosing what has to stay in order.
+
+[Keys and shards](keys-and-shards.md), the next chapter, shows the hash and the two ways Felix maps it onto a shard count.
 
 ### Replicas and leaders
 
@@ -118,7 +118,7 @@ stateDiagram-v2
 
 <p class="figure-caption">A Raft member's three roles, and what moves it between them.</p>
 
-The leader appends an entry and sends it to the followers.
+The leader appends an entry, Raft's word for one item in the log, and sends it to the followers.
 An entry is **committed** once a majority of the voters hold it in the leader's current term.
 A committed entry is permanent: any future leader must have it.
 A future leader needs votes from a majority, and two majorities always share a member.
@@ -262,8 +262,8 @@ A write that fails after it reached the leader has an **unknown outcome**.
 The record may already be on a majority, and may appear when the client reads.
 Only a refusal before anything was written means the record does not exist.
 
-This is true of every replicated system, not just Felix.
-It is why Felix has idempotent producers: a client can re-send a write whose answer it never got, and it lands once.
+This is true of every replicated system.
+It is why Felix has [idempotent producers](../part4/idempotent-producers.md): a client can re-send a write whose answer it never got, and it lands once.
 
 ## The code
 
@@ -291,7 +291,7 @@ What to notice:
 
 ## What goes wrong if you get this wrong
 
-Counting a report from another term is a classic Raft bug.
+Counting a report from another term is the mistake that section 5.4 of the Raft paper warns against.
 Suppose a follower says "I have index 20" but that index came from an earlier leader in an earlier term.
 The current leader's entry at index 9 may not be in that follower's log at all.
 The earlier leader could have written something else there.
@@ -329,11 +329,9 @@ Two others, `a_report_at_another_term_does_not_end_the_wait` and `a_report_from_
 The fourth, `a_relaxed_leader_counts_only_reports_of_its_term`, shows it on a running group: a leader cut off from its followers acknowledges a write on their reports from another term.
 Revert the change when you are done.
 
-The lease rules have a TLA+ model, `docs/formal/FelixRaftLease.tla`, and *TLA+ models*, in Part 9, explains what such models check.
+The lease rules have a TLA+ model, `docs/formal/FelixRaftLease.tla`, and [TLA+ models](../part9/tla-models.md), in Part 9, explains what such models check.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Choosing a routing key and a shard count
 

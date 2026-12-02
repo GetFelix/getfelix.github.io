@@ -1,0 +1,66 @@
+# Facts stated in book/src/part1/code-map.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The protocol crates, the client and its bindings, and `felix-common` are Apache-2.0."
+file = "crates/server/felix-common/Cargo.toml"
+pattern = "license = \"Apache-2.0\""
+
+[[pin]]
+claim = "The protocol crates, the client and its bindings, and `felix-common` are Apache-2.0."
+file = "crates/sdk/felix-client/Cargo.toml"
+pattern = "license = \"Apache-2.0\""
+
+[[pin]]
+claim = "The other server crates, the two services, the test tooling and `felixctl` are AGPL-3.0-only."
+file = "Cargo.toml"
+pattern = "license = \"AGPL-3.0-only\""
+
+[[pin]]
+claim = "`felix-broker` has no dependency on `felix-transport` or on any networking library."
+file = "crates/server/felix-broker/src/lib.rs"
+pattern = "//! This crate is the *logic*, not the process. It has no sockets and no"
+
+[[pin]]
+claim = "The only first-party crates are `felix-common`, `felix-storage` and `felix-wire`."
+file = "crates/server/felix-broker/Cargo.toml"
+pattern = "felix-storage = { path = \"../felix-storage\""
+
+[[pin]]
+claim = "The client's first-party dependencies, from `crates/sdk/felix-client/Cargo.toml`, are only the two protocol crates:"
+file = "crates/sdk/felix-client/Cargo.toml"
+pattern = "felix-transport = { path = \"../../protocol/felix-transport\""
+
+[[pin]]
+claim = "Its `data` commands run the broker binary's own tools on a data directory, without starting a broker."
+file = "crates/tools/felixctl/src/cli/root.rs"
+pattern = "own tools on the host that holds its data."
+
+[[pin]]
+claim = "Each crate's `lib.rs` is a table of contents: the crate docs, the module declarations and the re-exports"
+file = "CONTRIBUTING.md"
+pattern = "- `lib.rs` is a table of contents: the crate docs, the module declarations"
+
+[[pin]]
+claim = "Unit tests sit beside their module in `<module>/tests.rs`"
+file = "CONTRIBUTING.md"
+pattern = "- Unit tests go in `<module>/tests.rs`"
+
+[[pin]]
+claim = "`task publish:check` runs it along with the publish metadata checks"
+file = "Taskfile.yml"
+pattern = "      - \"python3 scripts/check_license_graph.py\""
+
+[[pin]]
+claim = "It reports that none of the permissive first-party crates links an AGPL crate."
+file = "scripts/check_license_graph.py"
+pattern = "first-party crates links an AGPL crate."
+
+[[pin]]
+claim = "For each one it prints the path that pulls in AGPL code, such as `felix-capi -> felix-client -> felix-broker`."
+file = "scripts/check_license_graph.py"
+pattern = "f\"{' -> '.join(path)}. Relabel it AGPL-3.0-only, or move the \""
+
+[[pin]]
+claim = "`slow_subscriber_drops_messages_without_blocking_publish` builds a whole `Broker` inside a unit test"
+file = "crates/server/felix-broker/src/broker/publish/tests.rs"
+pattern = "async fn slow_subscriber_drops_messages_without_blocking_publish() {"

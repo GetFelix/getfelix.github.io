@@ -1,0 +1,131 @@
+# Facts in book/src/part9/deterministic-simulation.md, each with the felix line that proves it.
+
+[[pin]]
+claim = "how many members the group has, three or five"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "let count = if rng.percent(50) { 3 } else { 5 };"
+
+[[pin]]
+claim = "the delay on every message, 0.2 to 5 ms"
+file = "crates/testing/felix-sim/src/raft/net.rs"
+pattern = "Duration::from_micros(200 + self.rng.lock().below(4_800))"
+
+[[pin]]
+claim = "how fast each member's timers run, 0.8x to 1.2x"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "Clocks::Bounded => 800_000 + rng.below(400_001),"
+
+[[pin]]
+claim = "By default a run has two shards and injects faults for 60 seconds of simulated time."
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "nemesis: Duration::from_secs(60),"
+
+[[pin]]
+claim = "By default a run has two shards"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "shards: 2,"
+
+[[pin]]
+claim = "but 15% of the time to any member, which must refuse"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "Some(leader) if !rng.percent(15) => leader,"
+
+[[pin]]
+claim = "first isolates one shard's leader for 8 seconds"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "tokio::time::sleep(Duration::from_secs(8)).await;"
+
+[[pin]]
+claim = "a pause of 1 to 4 seconds, one fault, 2 to 10 seconds of that fault, a heal"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "tokio::time::sleep(rng.between(Duration::from_secs(2), Duration::from_secs(10))).await;"
+
+[[pin]]
+claim = "putting back a copy saved at least 8 seconds earlier"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "pub const RESTORE_AGE: Duration = Duration::from_secs(8);"
+
+[[pin]]
+claim = "A power cut waits up to 2 seconds for an append to land in"
+file = "crates/testing/felix-sim/src/power.rs"
+pattern = "pub(crate) const APPEND_WITHIN: Duration = Duration::from_secs(2);"
+
+[[pin]]
+claim = "within 30 seconds of the heal, every shard has a leader that acknowledges a write"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "const RECOVERY: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "fewer than 1000 acknowledged writes"
+file = "crates/testing/felix-sim/tests/raft_seeds.rs"
+pattern = "const MIN_ACKNOWLEDGED: usize = 1000;"
+
+[[pin]]
+claim = "500 live deliveries"
+file = "crates/testing/felix-sim/tests/raft_seeds.rs"
+pattern = "const MIN_DELIVERIES: usize = 500;"
+
+[[pin]]
+claim = "200 reads or 4 faults"
+file = "crates/testing/felix-sim/tests/raft_seeds.rs"
+pattern = "const MIN_READS: usize = 200;"
+
+[[pin]]
+claim = "200 reads or 4 faults"
+file = "crates/testing/felix-sim/tests/raft_seeds.rs"
+pattern = "const MIN_FAULTS: usize = 4;"
+
+[[pin]]
+claim = "A run still going after 360 seconds of simulated time ends with a `stalled` finding."
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "run_limit: Duration::from_secs(360),"
+
+[[pin]]
+claim = "unflushed 4 KiB page: whole, torn on a 512 B sector, or lost"
+file = "crates/server/felix-storage/src/sim_fs.rs"
+pattern = "of each unflushed 4 KiB page: whole, torn on a 512 B sector, or"
+
+[[pin]]
+claim = "`FELIX_SIM_SEEDS` (default 4)"
+file = "crates/testing/felix-sim/tests/raft_seeds.rs"
+pattern = "let count = env(\"FELIX_SIM_SEEDS\", 4);"
+
+[[pin]]
+claim = "runs the simulator every night at 01:13 Pacific"
+file = ".github/workflows/dst-nightly.yml"
+pattern = "- cron: \"13 9 * * *\""
+
+[[pin]]
+claim = "The `raft` mode runs seeds 1 to 2000 every night."
+file = ".github/workflows/dst-nightly.yml"
+pattern = "default: \"2000\""
+
+[[pin]]
+claim = "Each other mode runs a window of 250 seeds"
+file = ".github/workflows/dst-nightly.yml"
+pattern = "window=$(( (10#$(date -u +%j) % 8) * 250 + 1 ))"
+
+[[pin]]
+claim = "but 15% of the time to any member, which must refuse unless it leads"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "// Mostly the leader, sometimes whoever: a member that does not"
+
+[[pin]]
+claim = "requires each of seeds 1, 2 and 3 to fail"
+file = "crates/testing/felix-sim/src/raft/tests.rs"
+pattern = "for seed in [1, 2, 3] {"
+
+[[pin]]
+claim = "Six of them pin the delivery judge."
+file = "crates/testing/felix-sim/src/raft/deliveries/tests.rs"
+pattern = "fn the_same_offset_in_two_lists_is_not_reuse() {"
+
+[[pin]]
+claim = "its hash is FNV-1a over those lines"
+file = "crates/testing/felix-sim/src/raft.rs"
+pattern = "/// [`Self::trace`] in one number (FNV-1a), the same in every build."
+
+[[pin]]
+claim = "The task builds in release with `--cfg tokio_unstable`"
+file = "Taskfile.yml"
+pattern = "cargo test -p felix-sim --release --test raft_seeds -- --ignored --exact raft_seeds --nocapture"

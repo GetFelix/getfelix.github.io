@@ -1,0 +1,91 @@
+# Facts stated in book/src/part5/storage-and-copy-identity.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The storage id is 16 random bytes"
+file = "crates/server/felix-storage/src/storage_identity.rs"
+pattern = "pub struct StorageId([u8; 16]);"
+
+[[pin]]
+claim = "| **Storage id** | `storage-id`, in the root of the data directory |"
+file = "crates/server/felix-storage/src/storage_identity.rs"
+pattern = "pub const FILE_NAME: &str = \"storage-id\";"
+
+[[pin]]
+claim = "| **Copy id** | `raft-copy`, in each shard's directory |"
+file = "crates/server/felix-storage/src/disk_log.rs"
+pattern = "pub(crate) const RAFT_COPY_FILE: &str = \"raft-copy\";"
+
+[[pin]]
+claim = "That note is the **run record**, the file `run-state` in the data directory's root."
+file = "crates/server/felix-storage/src/run_state.rs"
+pattern = "pub const FILE_NAME: &str = \"run-state\";"
+
+[[pin]]
+claim = "A run is relaxed when the broker's fsync mode is `periodic` or `none`."
+file = "crates/server/felix-storage/src/run_state.rs"
+pattern = "!matches!(fsync_mode, crate::log::FsyncMode::OnCommit)"
+
+[[pin]]
+claim = "it syncs a marker, `vouched-unsynced`, in the root"
+file = "crates/server/felix-storage/src/run_state.rs"
+pattern = "pub const VOUCHED_UNSYNCED_FILE_NAME: &str = \"vouched-unsynced\";"
+
+[[pin]]
+claim = "For each shard, in one file at the root, `raft-marks`"
+file = "crates/server/felix-storage/src/run_state/copy_trust.rs"
+pattern = "pub(crate) const RAFT_MARKS: &str = \"raft-marks\";"
+
+[[pin]]
+claim = "Log positions are marked in batches, once a second for the whole root"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "log_mark: LogMarkMode::Batched(Duration::from_secs(1)),"
+
+[[pin]]
+claim = "That is about one second, and at most about six while the mark writer is backed up."
+file = "crates/server/felix-storage/src/raft_copy/marks.rs"
+pattern = "pub(crate) const STALL_INTERVALS: u32 = 5;"
+
+[[pin]]
+claim = "A rotation moves the old directory into `.kept/` beside it"
+file = "crates/server/felix-storage/src/disk_log/layout.rs"
+pattern = "pub(crate) const KEPT_DIR: &str = \".kept\";"
+
+[[pin]]
+claim = "in a file named `rotated-by`"
+file = "crates/server/felix-storage/src/raft_copy/rotated_by.rs"
+pattern = "pub(crate) const FILE_NAME: &str = \"rotated-by\";"
+
+[[pin]]
+claim = "is a small file in memory, `/dev/shm` on Linux"
+file = "crates/server/felix-storage/src/run_state/witness.rs"
+pattern = "let shm = PathBuf::from(\"/dev/shm\");"
+
+[[pin]]
+claim = "sets `felix_broker_raft_root_held` to 1, and logs why once"
+file = "crates/server/felix-replication/src/raft/root.rs"
+pattern = "const ROOT_HELD: &str = \"felix_broker_raft_root_held\";"
+
+[[pin]]
+claim = "with `POST /v1/nodes/{node_id}/raft-copy-id`"
+file = "crates/server/felix-replication/src/controlplane_link.rs"
+pattern = ".post(self.url(&format!(\"/v1/nodes/{node_id}/raft-copy-id\")))"
+
+[[pin]]
+claim = "run `felix-broker rotate-storage-id --dir <data directory>` before you start the broker"
+file = "services/felix-broker-service/src/rotate_storage.rs"
+pattern = "usage: felix-broker rotate-storage-id [--dir DIR]"
+
+[[pin]]
+claim = "The broker would start without the `gave it a new storage id` warning"
+file = "crates/server/felix-storage/src/run_state.rs"
+pattern = "gave it a new storage id, so peers copy it again"
+
+[[pin]]
+claim = "such as `FelixRaftIdentityNoStorageIdCheck.cfg`"
+file = "docs/formal/README.md"
+pattern = "| `FelixRaftIdentityNoStorageIdCheck.cfg` |"
+
+[[pin]]
+claim = "The comparison is `<`, so a root ahead of a copy passes."
+file = "crates/server/felix-storage/src/raft_copy/gate.rs"
+pattern = "|| witnessed.is_some_and(|copy| sequence < copy)"

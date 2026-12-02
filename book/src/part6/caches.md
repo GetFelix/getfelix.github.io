@@ -140,7 +140,7 @@ A copy of an old request still on the network can commit after the retire, and t
 At 0.8 a client's cache request carries no producer id.
 The broker writes as one producer per start, with an id drawn at random and marked so that it can never collide with a client's.
 So the guarantee covers a write that commits twice inside the cluster.
-It does not cover a client that sends the request again, as [Caches and watches from a client](../part7/cache-and-watches.md) explained.
+It does not cover a client that sends the request again, as [Caches and watches from a client](../part7/cache-and-watches.md), in Part 7, explains.
 
 ### One wait, and five answers
 
@@ -198,7 +198,7 @@ A read does not rely on the leader's lease.
 It takes a read index, the round with a majority that [Reading safely](../part5/reading-safely.md) covered, and waits until the leader has applied everything committed by then.
 Only then does it look at the table.
 
-A conditional put can also ask for a **lease token**: a token the broker mints for whoever wins the write to a key, good until the value expires.
+A conditional put can also ask for a **lease token**: a token the broker mints for whoever wins the write to a key, good at most until the value expires.
 Winning the write is the check, so the broker mints the token only after the put has applied.
 It takes the token's expiry from its clock before the write.
 The leader stamps the entry later, so the token never outlives the value.
@@ -307,14 +307,14 @@ They call `apply` directly, with no group and no network:
 cargo test -p felix-replication --features raft --lib raft::cache::tests::
 ```
 
-`a_retry_of_each_write_kind_is_applied_once_and_gets_its_first_answer` commits a put, a delete, a conditional put and an add twice each, with another writer's change in between.
+`a_retry_of_each_write_kind_is_applied_once_and_gets_its_first_answer` commits a put, a delete, a conditional put and an add twice each, most with another writer's change in between.
 `an_answer_below_the_floor_is_forgotten_not_applied_again` and `a_copy_that_commits_after_a_retire_is_not_applied_again` cover the floor.
 `a_get_on_an_idle_group_never_returns_an_expired_key` covers a read on a shard whose log's time has stopped moving.
 `a_write_past_the_bound_answers_full_on_every_member_alike` covers the bound.
 
 Each test's doc comment names the invariant it stands for in Felix's TLA+ model of the cache, `docs/formal/FelixRaftCache.tla`.
 The model is run in many configurations, and some of them break one rule on purpose to show that the model checker notices.
-*TLA+ models*, in Part 9, explains how such models are used.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 **Try breaking it.**
 In `fold_in`, make an expiry remove whatever the key holds:
@@ -345,7 +345,7 @@ Revert the change when you are done.
 
 ## Further reading
 
-- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Cache and counters", "How big a cache group gets" and "Serving a cache shard from its group": every rule in this chapter, with the model configuration behind each.
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Cache and counters", "How big a cache group gets" and "Serving a cache shard from its group": every rule in this chapter, with the model configuration behind each. Parts of this page are out of date at this release.
 - [Cache](https://docs.getfelix.dev/features/cache/): the client's view of time to live, conditional writes and consistency.
 - [One kind of log, many semantics](../part1/one-log.md) and [Caches and watches from a client](../part7/cache-and-watches.md): the put and the read in code, and the requests a client makes.
 

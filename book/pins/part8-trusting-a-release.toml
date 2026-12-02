@@ -1,0 +1,141 @@
+# Facts stated in book/src/part8/trusting-a-release.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "`rust-toolchain.toml` names channel `1.100.0`"
+file = "rust-toolchain.toml"
+pattern = "channel = \"1.100.0\""
+
+[[pin]]
+claim = "`rust-toolchain.toml` names channel `1.100.0`"
+file = ".github/workflows/release.yml"
+pattern = "toolchain: \"1.100.0\""
+
+[[pin]]
+claim = "`SOURCE_DATE_EPOCH` is set to the commit time"
+file = "scripts/build_server_archive.sh"
+pattern = "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"
+
+[[pin]]
+claim = "rewrites the checkout to `/build/felix`, the cargo home to `/build/cargo` and the Rust sysroot to `/build/rustc`"
+file = "scripts/build_server_archive.sh"
+pattern = "--remap-path-prefix=${sysroot}=/build/rustc"
+
+[[pin]]
+claim = "The script refuses to run when `CARGO_ENCODED_RUSTFLAGS` is set"
+file = "scripts/build_server_archive.sh"
+pattern = "if [ -n \"${CARGO_ENCODED_RUSTFLAGS:-}\" ]; then"
+
+[[pin]]
+claim = "That script fails if the binary contains the name `FELIX_PEER_PARTITION_FILE`"
+file = "scripts/check_no_fault_injection.sh"
+pattern = "\"FELIX_PEER_PARTITION_FILE\""
+
+[[pin]]
+claim = "`linux-x86_64-rebuild` checks it out at `rebuild/src`"
+file = ".github/workflows/release.yml"
+pattern = "path: rebuild/src"
+
+[[pin]]
+claim = "Both jobs run on `ubuntu-24.04`"
+file = ".github/workflows/release.yml"
+pattern = "runs-on: ubuntu-24.04"
+
+[[pin]]
+claim = "`server-release` lists this job in its `needs`"
+file = ".github/workflows/release.yml"
+pattern = "needs: [linux-x86_64, linux-aarch64, reproducible-check]"
+
+[[pin]]
+claim = "signs that file with Sigstore"
+file = ".github/workflows/release.yml"
+pattern = "run: cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS"
+
+[[pin]]
+claim = "A BuildKit provenance attestation (`mode=max`) and an SBOM attached to the image"
+file = ".github/workflows/release.yml"
+pattern = "provenance: mode=max"
+
+[[pin]]
+claim = "which installs `cargo-deny` version `0.19.0`"
+file = "Taskfile.yml"
+pattern = "cargo install cargo-deny --version 0.19.0 --locked"
+
+[[pin]]
+claim = "`confidence-threshold = 0.8` sets how sure"
+file = "deny.toml"
+pattern = "confidence-threshold = 0.8"
+
+[[pin]]
+claim = "`wildcards = \"deny\"` refuses a dependency"
+file = "deny.toml"
+pattern = "wildcards = \"deny\""
+
+[[pin]]
+claim = "`multiple-versions = \"warn\"` reports two versions"
+file = "deny.toml"
+pattern = "multiple-versions = \"warn\""
+
+[[pin]]
+claim = "RUSTSEC-2026-0249 covers `smartstring`"
+file = "deny.toml"
+pattern = "{ id = \"RUSTSEC-2026-0249\""
+
+[[pin]]
+claim = "RUSTSEC-2026-0542 (`humantime`, through `object_store`) are tracked in issue #2731"
+file = "deny.toml"
+pattern = "{ id = \"RUSTSEC-2026-0542\""
+
+[[pin]]
+claim = "The 0.8.0-preview.2 changelog updates `url` to 2.5.9 for RUSTSEC-2026-0592."
+file = "CHANGELOG.md"
+pattern = "Update `url` to 2.5.9 for RUSTSEC-2026-0592"
+
+[[pin]]
+claim = "The first prints `Vendored-crate check passed: kafka-protocol 0.18.0.`"
+file = "vendor/VENDORED.toml"
+pattern = "version = \"0.18.0\""
+
+[[pin]]
+claim = "`unreachable_pub` warns on a `pub` item"
+file = "Cargo.toml"
+pattern = "unreachable_pub = \"warn\""
+
+[[pin]]
+claim = "The targets are acknowledgement in 3 business days, an assessment in 10"
+file = "SECURITY.md"
+pattern = "| Acknowledgement of your report | 3 business days |"
+
+[[pin]]
+claim = "`task deny` runs `scripts/check_vendored.py --advisory-crate`."
+file = "Taskfile.yml"
+pattern = "python3 scripts/check_vendored.py --advisory-crate target/vendored-advisories"
+
+[[pin]]
+claim = "RUSTSEC-2026-0543 (`chrono`, through `object_store` and the control plane)"
+file = "deny.toml"
+pattern = "RUSTSEC-2026-0543 chrono: object_store and felix-controlplane-service."
+
+[[pin]]
+claim = "`AGPL-3.0-only` is on the list only because Felix's own server crates use it."
+file = "deny.toml"
+pattern = "\"AGPL-3.0-only\","
+
+[[pin]]
+claim = "An unknown registry or any git dependency is refused."
+file = "deny.toml"
+pattern = "unknown-git = \"deny\""
+
+[[pin]]
+claim = "an assessment in 10"
+file = "SECURITY.md"
+pattern = "| Initial assessment (valid / not / need more) | 10 business days |"
+
+[[pin]]
+claim = "within 90 days"
+file = "SECURITY.md"
+pattern = "| 90 days from acknowledgement |"
+
+[[pin]]
+claim = "`clippy.toml` adds one more rule: `await-holding-invalid-types`"
+file = "clippy.toml"
+pattern = "await-holding-invalid-types = ["

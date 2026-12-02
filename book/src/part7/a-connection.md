@@ -17,14 +17,11 @@ What was waiting on them is told, and a publish that had already been sent is re
 
 ## How it works
 
-Part 7 is about Felix's client, and the Rust client, `felix-client`, is the reference for it.
-This chapter covers the smallest unit: one client talking to one broker.
-[The cluster client](the-cluster-client.md), the next chapter, holds one of these for each broker it reaches.
-
-The code has a name for this unit, `Connection`.
-The name needs care, because a `Connection` is not one QUIC connection.
-It is everything a client holds open to one broker, and it can hold several QUIC connections.
+This chapter covers the smallest unit of the Rust client, `felix-client`: one client talking to one broker.
+The code calls this unit a `Connection`.
+A `Connection` is not one QUIC connection: it is everything a client holds open to one broker, and it can hold several QUIC connections.
 This chapter says "QUIC connection" for the transport's, and `Connection` for the client's.
+[The cluster client](the-cluster-client.md), the next chapter, holds one `Connection` for each broker it reaches.
 
 ### The QUIC connection and its TLS
 
@@ -48,11 +45,10 @@ A client offers it only when asked to, because QUIC refuses a handshake where th
 A broker's client listener selects `felix/1` for a client that offers it, and refuses a client that offers only some other protocol, such as the brokers' internal one.
 A client that offers none is accepted unless the broker requires ALPN.
 
-Two timers keep a connection honest.
+Two timers decide when a connection has died.
 A QUIC connection that has been silent for the **idle timeout**, 6 seconds by default, is closed.
 A broker that is killed or cut off sends nothing to say so, and the idle timeout is how its clients find out.
-A quiet but healthy connection must not die the same way, so each end sends a **keep-alive** every 2 seconds when nothing else is flowing.
-A subscription to a stream nobody is publishing to is exactly that case.
+So that a quiet but healthy connection does not die the same way, such as a subscription to a stream nobody publishes to, each end sends a **keep-alive** every 2 seconds when nothing else is flowing.
 
 ### Every stream does one job
 
@@ -77,14 +73,13 @@ flowchart LR
 
 <p class="figure-caption">The streams on one connection. The client opens the first three kinds, and each authenticates on open. The broker opens the event streams.</p>
 
-Every stream the client opens is bidirectional, and is a [control stream](../part2/a-publish-arrives.md#1-the-frame) in the sense Part 2 used: frames go out, and answers come back on the same stream.
-There is not one control stream per client.
-There are many, sorted by what they carry:
+Every stream the client opens is bidirectional, a [control stream](../part2/a-publish-arrives.md#1-the-frame) in Part 2's sense: frames go out, and answers come back on the same stream.
+A client has many control streams, sorted by what they carry:
 
 | Stream | How many, by default | Opened | What runs on it |
 | --- | --- | --- | --- |
-| Publish | 8: `publish_conn_pool` (4) times `publish_streams_per_conn` (2) | At connect | One writer task per stream. By default, publishes to one Felix stream always go to the same writer, so they stay in order. |
-| Publish, for one shard | Up to 4 per broker, `publish_shard_streams` | The first time a cluster client publishes to that shard | The same, for one shard alone, so a shard that stalls holds only its own stream. |
+| Publish | 8: `publish_conn_pool` (4) times `publish_streams_per_conn` (2) | At connect | One writer task per stream. By default, publishes to one shard of a Felix stream always go to the same writer, so they stay in order. |
+| Publish, for one shard | Up to 4 per broker, `publish_shard_streams` | The first time the client publishes to that shard | The same, for one shard alone, so a shard that stalls holds only its own stream. |
 | Cache | 32: `cache_conn_pool` (8) times `cache_streams_per_conn` (4) | At connect, or at the first cache request | One request and its answer at a time. |
 | Subscription or one-off request | One each | When asked for | A `Subscribe` and its answer, or another request that needs a stream to itself. |
 | Event | One per subscription | By the broker | Event batches, one-way from the broker. |
@@ -116,8 +111,7 @@ The host stays the one already dialled, so an `AuthOk` cannot move a client to a
 ### The handshake on each stream
 
 A stream's first exchange is `Auth` and `AuthOk`.
-[Negotiation, not versions](../part4/negotiation-not-versions.md) covered the bits the two messages trade.
-This is what the client does around them.
+[Negotiation, not versions](../part4/negotiation-not-versions.md) covered the bits the two messages trade; this section covers what the client does around them.
 
 ```mermaid
 sequenceDiagram
@@ -165,17 +159,15 @@ Not every refusal is about the credential.
 A broker that is draining or overloaded also refuses a new stream, with a code that says so.
 That is not an authentication failure, and it does not throw the token away.
 
-Each stream authenticates for itself, so streams for different principals can share one QUIC connection.
-The broker authorizes each stream's requests by that stream's own token.
+Each stream authenticates for itself, so streams for different principals can share one QUIC connection, and the broker authorizes each stream's requests by that stream's own token.
 A connection also outlives a token: [Staying authenticated](staying-authenticated.md), later in this part, covers how a long-lived stream moves to a new one.
 
 ### Matching answers to requests
 
-Each kind of stream matches answers in the simplest way that is correct for it.
-
 **A publish stream** carries many publishes at once, so each acknowledged publish has a [request id](../part4/event-and-ack-frames.md#the-publish-ack) and the ack repeats it.
-A broker that granted a **publish window** in its `AuthOk` answers a stream's publishes in the order it received them, and lets that many be unanswered at once.
-Any other broker answers each as it completes.
+A broker that granted a **publish window** in its `AuthOk` lets that many be unanswered at once.
+It answers each publish as it completes, except an idempotent producer's, which keep the order they were sent in.
+A broker that granted no window answers each as it completes.
 Either way the id, not the position, says which publish an answer is for.
 A client waits up to 30 seconds for an ack.
 That limit is a backstop for a broker that is alive and never answers: a dead broker is found by the idle timeout long before.
@@ -208,8 +200,7 @@ Every stream on it then fails, and each failure goes to whatever was waiting on 
 | A subscription | The subscription is lost, with the transport's reason |
 
 A dead QUIC connection takes only its own streams with it.
-It is dropped from the set the next time a stream is placed, and its slot is filled again when a stream needs the room.
-A subscription opened afterwards therefore gets a new connection without anyone asking for one.
+It is dropped from the set the next time a stream is placed, and its slot is filled again when a stream needs the room, so a subscription opened afterwards gets a new connection.
 
 The publish and cache streams are different, because they are opened once.
 A `Connection` that has lost the QUIC connection under them is finished.
@@ -218,12 +209,8 @@ It reports itself unusable, and it does not rebuild itself.
 Rebuilding is the cluster client's job.
 The next time it needs that broker, it finds the old `Connection` unusable and builds a new one in its place.
 Whoever still holds the old one keeps it until their own work on it fails.
-How many times the cluster client tries, how long it waits between tries, and which requests it may send again are a policy of their own.
-[The cluster client](the-cluster-client.md) and *Unknown outcomes and retries* cover it.
-
-One rule holds at every level.
-The client never resends a publish whose acknowledgement was lost.
-It reports the unknown outcome, and the application decides.
+How often the cluster client retries, and which requests it may send again, are covered in [The cluster client](the-cluster-client.md) and [Unknown outcomes and retries](unknown-outcomes.md).
+At every level, the client never resends a publish whose acknowledgement was lost: it reports the unknown outcome, and the application decides.
 
 ### Shutting down
 
@@ -231,7 +218,7 @@ Dropping a handle ends it, and dropping cannot wait.
 So a clean shutdown waits first, in this order:
 
 1. **Stop reading.** Drop each subscription, which closes it on the broker. A subscription holds its own stream, so closing the client does not stop it.
-2. **Flush what was written.** A publish with no acknowledgement returns once it is queued in the client. `finish` waits until everything queued has been written, and acknowledged where an ack was asked for, then closes the publish streams. It ends publishing for every publisher that shares them.
+2. **Flush what was written.** A publish with no acknowledgement returns once its frame is written to the stream, which is before the broker has it. `finish` waits until everything queued has been written, and acknowledged where an ack was asked for, then closes the publish streams. It ends publishing for every publisher that shares them.
 3. **Close the client last.** Whatever is still pending fails, and a publish that may have been sent is reported as an unknown outcome.
 
 `finish` is bounded by `finish_timeout`, 60 seconds by default.
@@ -313,13 +300,11 @@ The broker's `Subscribed` and its event stream travel on different streams, and 
 A router that dropped a stream nobody was waiting for yet would lose that subscription's events for good, and the subscriber would wait for a stream that had already come.
 
 **Keeping a dead connection in the set.**
-A closed QUIC connection that still counted as live would be offered to every new stream.
-Each would find it closed, and the client would report one connection more than it has.
-The exercise below does exactly this.
+A closed QUIC connection that still counted as live would be offered to every new stream, and the client would report one connection more than it has.
+The exercise below does this.
 
 **Resending a publish after the connection dropped.**
-The broker may have appended the first copy before the connection died.
-A second copy sent on the new connection would be a duplicate with no error anywhere.
+The broker may have appended the first copy before the connection died, so a second copy would be a duplicate with no error anywhere.
 
 ## Proving it
 
@@ -354,16 +339,13 @@ One fails, `a_dead_connection_is_replaced_and_only_its_streams_fail`:
  right: 1
 ```
 
-The streams on the dead connection failed, as they should, and the survivors still work.
-But the client still counts the closed connection as one of its two.
+The streams on the dead connection failed and the survivors still work, but the client still counts the closed connection as one of its two.
 Nothing removes it, so its slot is never free for a replacement.
 Revert the change when you are done.
 
 **What an operator would see.** A client whose reported connection count never falls after a broker restart. It would still work, because a closed connection is passed over when a stream is placed, but each dead connection would hold a slot under the ceiling for the life of the process.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Trusting the broker
 

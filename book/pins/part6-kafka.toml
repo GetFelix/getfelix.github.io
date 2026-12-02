@@ -1,0 +1,91 @@
+# Facts stated in book/src/part6/kafka.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The listener is off unless `FELIX_KAFKA_LISTEN` names an address."
+file = "services/felix-broker-service/src/config/kafka.rs"
+pattern = "let Some(listen) = get(\"FELIX_KAFKA_LISTEN\") else {"
+
+[[pin]]
+claim = "It is a plain TCP listener, with TLS by default"
+file = "services/felix-broker-service/src/config/kafka.rs"
+pattern = "None | Some(\"true\" | \"1\") => true,"
+
+[[pin]]
+claim = "so the setting is off by default"
+file = "services/felix-broker-service/src/config/kafka.rs"
+pattern = "None | Some(\"false\" | \"0\") => false,"
+
+[[pin]]
+claim = "Decompression stops at 16 MiB a batch."
+file = "crates/server/felix-kafka/src/records/decode.rs"
+pattern = "pub(crate) const MAX_BATCH_BYTES: usize = 16 * 1024 * 1024;"
+
+[[pin]]
+claim = "Up to 8 answers are waited on at once"
+file = "crates/server/felix-kafka/src/service/connection.rs"
+pattern = "pub(crate) const MAX_PIPELINED: usize = 8;"
+
+[[pin]]
+claim = "never more than 30 seconds"
+file = "crates/server/felix-kafka/src/api/fetch.rs"
+pattern = "const MAX_WAIT: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "The Kafka id takes 47 bits and the epoch the low 16."
+file = "crates/server/felix-kafka/src/api/producer_id.rs"
+pattern = "pub(crate) const KAFKA_ID_MASK: u64 = (1 << 47) - 1;"
+
+[[pin]]
+claim = "The top bit marks the id as packed from Kafka's"
+file = "crates/server/felix-kafka/src/api/producer_id.rs"
+pattern = "const KAFKA_PRODUCER: u64 = 1 << 63;"
+
+[[pin]]
+claim = "`FindCoordinator` is answered with `GROUP_AUTHORIZATION_FAILED`"
+file = "crates/server/felix-kafka/src/api/groups.rs"
+pattern = "const REFUSED: ResponseError = ResponseError::GroupAuthorizationFailed;"
+
+[[pin]]
+claim = "a gap is `OUT_OF_ORDER_SEQUENCE_NUMBER`"
+file = "crates/server/felix-kafka/src/errors.rs"
+pattern = "BrokerError::SequenceGap { .. } => ResponseError::OutOfOrderSequenceNumber,"
+
+[[pin]]
+claim = "an unknown producer is `UNKNOWN_PRODUCER_ID`"
+file = "crates/server/felix-kafka/src/errors.rs"
+pattern = "BrokerError::UnknownProducer { .. } => ResponseError::UnknownProducerId,"
+
+[[pin]]
+claim = "a resend older than the log remembers is `DUPLICATE_SEQUENCE_NUMBER`"
+file = "crates/server/felix-kafka/src/errors.rs"
+pattern = "BrokerError::SequenceExpired { .. } => ResponseError::DuplicateSequenceNumber,"
+
+[[pin]]
+claim = "split at the first dot"
+file = "crates/server/felix-kafka/src/topic.rs"
+pattern = "match topic.split_once('.') {"
+
+[[pin]]
+claim = "A hash of the Felix node id, the same on every broker"
+file = "crates/server/felix-kafka/src/cluster.rs"
+pattern = "let mut hash: u32 = 0x811c_9dc5;"
+
+[[pin]]
+claim = "Its in-sync replicas are listed as the leader alone"
+file = "crates/server/felix-kafka/src/api/metadata.rs"
+pattern = ".with_isr_nodes(vec![BrokerId(leader_id)])"
+
+[[pin]]
+claim = "On a Raft shard that needs the fleet feature `raft_record_headers`."
+file = "services/felix-broker-service/src/serving/kafka.rs"
+pattern = ".then(|| felix_common::fleet::RAFT_RECORD_HEADERS.name())"
+
+[[pin]]
+claim = "is a produce that carries a key or headers refused with `INVALID_RECORD`"
+file = "crates/server/felix-kafka/src/api/produce.rs"
+pattern = "crate::metrics::produce_refused_for(\"record_headers_not_finalized\");"
+
+[[pin]]
+claim = "fetch sessions are not kept"
+file = "crates/server/felix-kafka/src/api/fetch.rs"
+pattern = "//! Fetch sessions (KIP-227) are not kept."

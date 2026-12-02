@@ -50,8 +50,6 @@ It is what lets recovery tell the cases apart.
 | An offset that does not follow the one before | A complete record in the wrong place | Refused |
 | A generation lower than the one before | A complete record that was written wrong | Refused |
 
-The two proofs in the next section can still allow a cut in the last four rows.
-
 Only the first row proves a write was unfinished.
 A verified header gives the length the writer meant to write.
 A file that ends short of it was still being written when the broker stopped.
@@ -61,6 +59,7 @@ The second row is the hard one.
 A record whose header failed its checksum may be a torn write that happens to be the right length.
 It may also be a complete record, fsynced and acknowledged, whose header rotted afterwards.
 The bytes cannot say which, so recovery refuses to choose.
+The two proofs in the next section can still allow a cut in the last four rows.
 
 ```mermaid
 flowchart TD
@@ -120,7 +119,7 @@ A refusal is where recovery stops and an operator starts.
 The first step is to find out what is damaged, without changing anything.
 
 **Inspect the directory.**
-`felixctl data inspect segments` runs the plan from the section below, and nothing else.
+`felixctl data inspect segments` runs recovery's planning step, described in [Plan, then apply](#plan-then-apply), and nothing else.
 It binds no port, reads no configuration and writes nothing, so it is safe on a live volume.
 Give it the data directory:
 
@@ -184,7 +183,7 @@ Its records are only as safe as that disk.
 </div>
 
 Checking every record of every segment would take time in proportion to the bytes on disk.
-For a large shard that is minutes, the difference between a rolling restart and an outage.
+For a large shard that takes minutes, long enough to turn a rolling restart into an outage.
 So startup does less, and each part is bounded:
 
 - The **active** segment is scanned in full. It is the only one that can have a torn tail, and its size is bounded by the segment size.
@@ -200,7 +199,7 @@ Only then does startup make those writes, in order.
 
 Two things follow from this.
 `felixctl data inspect segments` runs only the plan, so it reports the verdict startup would reach without changing the directory.
-And recovery is **idempotent**: a second open of a recovered log finds nothing left to repair.
+Recovery is also **idempotent**: a second open of a recovered log finds nothing left to repair.
 A crash during recovery is therefore safe, because the next open plans the same repair again.
 
 ## The code
@@ -301,7 +300,8 @@ Position 32 is the end of the segment header.
 The broker would have cut all four records, three of them intact, and started as if the shard were empty.
 Revert the change when you are done.
 
-**What an operator would see.** The same as for a real torn tail: a warning in the broker's log, and `felix_storage_recovery_truncated_bytes` rising. A real torn tail is a part of one record; this would be most of a segment.
+**What an operator would see.** The same as for a real torn tail: a warning in the broker's log, and `felix_storage_recovery_truncated_bytes` rising. A real torn tail is part of one record.
+This cut would be most of a segment.
 
 ## Further reading
 

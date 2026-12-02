@@ -1,0 +1,11 @@
+--- a/services/felix-broker-service/src/serving/inspect.rs	2026-12-02 10:38:33
++++ b/services/felix-broker-service/src/serving/inspect.rs	2026-12-02 10:38:33
+@@ -182,7 +182,7 @@
+             (None, None) => "no assignment for this shard has reached this broker".to_string(),
+         };
+         (Some("not_assigned_here"), Some(detail))
+-    } else if raft.is_some() {
++    } else if false {
+         // The group has no fence or lease of this module's kind to wait out.
+         (None, None)
+     } else {

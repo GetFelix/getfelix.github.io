@@ -1,0 +1,121 @@
+# Facts stated in book/src/part10/diagnosing.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "`shard_inspect needs node.view:cluster:*`"
+file = "services/felix-broker-service/src/serving/quic/streams/control/inspect.rs"
+pattern = "ClientError::forbidden(format!(\"{request} needs node.view:cluster:*\"))"
+
+[[pin]]
+claim = "found through `--broker-bin`, then `$FELIX_BROKER_BIN`, then `PATH`"
+file = "crates/tools/felixctl/src/delegate.rs"
+pattern = "env: \"FELIX_BROKER_BIN\","
+
+[[pin]]
+claim = "| 3 | No broker or control plane could be reached |"
+file = "crates/tools/felixctl/src/error.rs"
+pattern = "Connection = 3,"
+
+[[pin]]
+claim = "| 4 | A broker or the control plane refused the request |"
+file = "crates/tools/felixctl/src/error.rs"
+pattern = "Server = 4,"
+
+[[pin]]
+claim = "| 6 | A write may have been applied: the broker stopped waiting for it |"
+file = "crates/tools/felixctl/src/error.rs"
+pattern = "Unknown = 6,"
+
+[[pin]]
+claim = "At this release only `felixctl stream trim` ends with 6 among the rest."
+file = "crates/tools/felixctl/src/trim.rs"
+pattern = "fail(Exit::Unknown, format!(\"{err:#}\"))"
+
+[[pin]]
+claim = "or 128 plus the signal that killed it"
+file = "crates/tools/felixctl/src/delegate.rs"
+pattern = "return 128 + signal;"
+
+[[pin]]
+claim = "| 6 | Startup would repair a shard |"
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "pub const EXIT_WOULD_REPAIR: u8 = 6;"
+
+[[pin]]
+claim = "| 7 | Startup would refuse a shard, or a record fails its checksum |"
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "pub const EXIT_DAMAGED: u8 = 7;"
+
+[[pin]]
+claim = "| 5 | The directory or named shard is not there |"
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "pub const EXIT_NOT_FOUND: u8 = 5;"
+
+[[pin]]
+claim = "`felix_broker_shard_open_failures_total` rises"
+file = "services/felix-broker-service/src/shards/lifecycle/metrics.rs"
+pattern = "pub const OPEN_FAILURES_TOTAL: &str = \"felix_broker_shard_open_failures_total\";"
+
+[[pin]]
+claim = "`not serving: not_assigned_here, no leader is known at term 7`"
+file = "services/felix-broker-service/src/serving/inspect.rs"
+pattern = "None => format!(\"no leader is known at term {}\", raft.term),"
+
+[[pin]]
+claim = "`felix_shards_under_replicated` on the control plane stays above zero"
+file = "services/felix-controlplane-service/src/cluster/placement/reconciler.rs"
+pattern = "pub const SHARDS_UNDER_REPLICATED: &str = \"felix_shards_under_replicated\";"
+
+[[pin]]
+claim = "`felix_broker_raft_shards_stopped_on_storage_error` on a broker is above zero"
+file = "services/felix-broker-service/src/shards/raft.rs"
+pattern = "\"felix_broker_raft_shards_stopped_on_storage_error\";"
+
+[[pin]]
+claim = "`this broker's copy of the shard was stopped by a storage error`"
+file = "services/felix-broker-service/src/shards/routing.rs"
+pattern = "\"this broker's copy of the shard was stopped by a storage error\""
+
+[[pin]]
+claim = "`FELIX_PUBLISH_QUORUM_TIMEOUT_MS`, 5000 ms by default"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_PUBLISH_QUORUM_TIMEOUT_MS: u64 = 5_000;"
+
+[[pin]]
+claim = "`overloaded`, such as `publish admission timed out`"
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/ingress.rs"
+pattern = "Err(ClientError::overloaded(\"publish admission timed out\"))"
+
+[[pin]]
+claim = "A page holds 100 subscriptions per broker unless `--limit` says otherwise, and at most 1000"
+file = "services/felix-broker-service/src/serving/quic/streams/control/inspect.rs"
+pattern = "const MAX_SUBSCRIPTIONS_PAGE: usize = 1000;"
+
+[[pin]]
+claim = "A page holds 100 subscriptions per broker"
+file = "crates/tools/felixctl/src/cli/inspect.rs"
+pattern = "#[arg(long, value_name = \"N\", default_value_t = 100,"
+
+[[pin]]
+claim = "`/v1/system/ready` answers `503 not_ready`"
+file = "services/felix-controlplane-service/src/api/system.rs"
+pattern = "\"not_ready\","
+
+[[pin]]
+claim = "`felix_storage_full_total` counts storage errors"
+file = "crates/server/felix-storage/src/metrics_names.rs"
+pattern = "pub const STORAGE_FULL_TOTAL: &str = \"felix_storage_full_total\";"
+
+[[pin]]
+claim = "`felix_broker_raft_retention_trims_refused_total`"
+file = "services/felix-broker-service/src/shards/raft/retention.rs"
+pattern = "\"felix_broker_raft_retention_trims_refused_total\";"
+
+[[pin]]
+claim = "`felix_storage_offload_held_bytes`"
+file = "crates/server/felix-storage/src/metrics_names.rs"
+pattern = "pub const OFFLOAD_HELD_BYTES: &str = \"felix_storage_offload_held_bytes\";"
+
+[[pin]]
+claim = "until the control plane answers, unless `FELIX_START_WITHOUT_CONTROLPLANE` is on"
+file = "services/felix-broker-service/src/node/membership.rs"
+pattern = "/// Asked until it answers, unless `FELIX_START_WITHOUT_CONTROLPLANE` is on:"

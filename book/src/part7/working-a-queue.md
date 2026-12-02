@@ -1,8 +1,16 @@
 # Working a queue
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 1 lines here rest on the mechanism it replaces. Also felix #3360 (a consumer group's claim becomes leader-held with a visibility lease, not an entry in the log; a failover redelivers claimed records): about 12 lines here rest on claim entries, including the short answer. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How does a worker take records from a consumer group, and what happens to them when it fails?
 
 *Terms used here:* [consumer group](../appendices/glossary.md#consumer-group), [queue](../appendices/glossary.md#queue), [offset](../appendices/glossary.md#offset), [shard](../appendices/glossary.md#shard), [leader](../appendices/glossary.md#leader), [cluster client](../appendices/glossary.md#cluster-client), [retry class](../appendices/glossary.md#retry-class), [unknown outcome](../appendices/glossary.md#unknown-outcome).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will have a shard's leader hold a consumer group's claims itself, under a visibility lease, where today each claim is an entry in the log. A change of leader will then hand claimed records out again ([#3360](https://github.com/GetFelix/felix/issues/3360)). Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Much of this chapter will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -19,6 +27,7 @@ Delivery is at least once, and a handler has to be safe to run twice.
 ## How it works
 
 [One kind of log, many semantics](../part1/one-log.md#queues-a-streams-log-read-through-a-shared-cursor) showed a consumer group from the broker's side: a cursor over a stream shard's log, shared by every worker, that moves only over a run of finished records.
+[Queues: claims and the cursor](../part6/queues.md) followed its claims and cursor inside the broker.
 This chapter is the worker's side, through the client.
 
 ### What a worker asks for
@@ -69,16 +78,12 @@ sequenceDiagram
 
 <p class="figure-caption">A worker's loop on one shard. The leader answers a poll, an acknowledgement and an extension only once the entry for it has been applied.</p>
 
-The worker polls, handles each record, and settles it.
-The client does not run this loop for the application.
-It has no background task that polls, and it never acknowledges a record by itself.
-Only the application knows when its work on a record is done.
+The application runs this loop, not the client.
+The client has no background task that polls, and it never acknowledges a record by itself, because only the application knows when its work on a record is done.
 
 What the client does is make sure each request reaches the right broker.
 Only a shard's leader serves its groups, because the claim and the acknowledgement have to reach the same place.
-Any other broker answers `not_leader` and names the leader.
-The [cluster client](the-cluster-client.md) follows that answer, and remembers which broker served each shard so the next request goes straight there.
-When a request to a remembered broker fails, it forgets that broker and asks again from the start.
+Any other broker answers `not_leader`, and the [cluster client](the-cluster-client.md#forwarding-and-redirects) follows the redirect and remembers the leader, as it does for a subscribe.
 
 A request the broker refuses before applying anything is sent again, under the client's reconnect policy: five attempts by default, with a jittered backoff that grows from 200 ms to 2 seconds.
 [Unknown outcomes and retries](unknown-outcomes.md) covers that policy and the retry classes behind it.
@@ -112,14 +117,13 @@ It keeps one group per shard under one name, and finds each shard's leader separ
 Each `poll` starts at the shard after the one the last call started at, and returns the first batch it finds.
 So every shard gets a turn, and a busy shard cannot starve a quiet one.
 
-Two things follow.
 A record comes back tagged with its shard, because offset 7 means nothing without saying which shard's 7.
-And the records keep the order of their own shard only.
-Between shards there is no order to keep.
+Records keep the order of their own shard only.
 
 Workers scale by polling the same group.
 Two workers that poll one shard each get different records.
-A group on a shard hands out at most `FELIX_GROUP_MAX_IN_FLIGHT` unsettled records at once, 10,000 by default, so one worker that never answers cannot claim the whole backlog.
+A group on a shard hands out at most 10,000 unsettled records at once, so one worker that never answers cannot claim the whole backlog.
+On a Raft shard that cap is fixed at this release: `FELIX_GROUP_MAX_IN_FLIGHT` does not reach it.
 
 ### When the worker fails
 
@@ -131,8 +135,7 @@ A group on a shard hands out at most `FELIX_GROUP_MAX_IN_FLIGHT` unsettled recor
 
 </div>
 
-A claim is not tied to a connection.
-That decides what each failure looks like.
+A claim is not tied to a connection, and that decides what each failure looks like.
 
 | What fails | What happens to the claimed records |
 | --- | --- |
@@ -159,18 +162,13 @@ They are the leader's memory, so after a leader change such a record is held as 
 An acknowledgement is an entry in the log too, and the leader answers only once it has applied.
 So an answered acknowledgement is final: that record is not handed out again, whoever leads next.
 
-The unanswered ones are the hard case, as with any write.
-Felix makes them easy by making an acknowledgement safe to repeat.
-Acknowledging a finished record changes nothing.
+An unanswered acknowledgement is safe to repeat, because acknowledging a finished record changes nothing.
 So when a leader proposes an acknowledgement and cannot tell whether it will commit, it answers with a retryable error, not an unknown outcome, and the client sends the acknowledgement again.
 
 If the connection itself drops while the acknowledgement is on its way, the client returns the error.
 It does not resend what a broker never refused.
 The worker can acknowledge again, which is safe.
 If it does nothing, and the acknowledgement was lost, the claim lapses and the record is delivered again.
-
-Either way the rule is the same.
-A record a worker handled may come back, and the handler must tolerate it.
 
 ### Dead letters
 
@@ -185,11 +183,11 @@ The dead letter is written to the log before the cursor moves over it, so a fail
 
 A worker can also give up by itself, with `group_dead_letter`, when it knows a record will never succeed.
 
-The rest belongs to an operator, and needs the `group.manage` permission:
+The rest belongs to an operator:
 
-- `group_dead_letters` lists a group's dead letters on a shard.
-- `group_redrive` puts one back in the queue with its attempts reset. The cursor does not move back, so only that record is delivered again.
-- `group_discard` stops tracking one. The record itself is untouched.
+- `group_dead_letters` lists a group's dead letters on a shard. It needs only the `group.consume` permission a worker has.
+- `group_redrive`, which needs the `group.manage` permission, puts one back in the queue with its attempts reset. The cursor does not move back, so only that record is delivered again.
+- `group_discard`, which needs `group.manage` too, stops tracking one. The record itself is untouched.
 
 ### Handlers that are safe to run twice
 
@@ -260,16 +258,16 @@ The broker passes an acknowledgement's error through it before answering:
 
 Listing: An acknowledgement that may still commit is answered as retryable.
 
-`WriteUnsettled` is the broker's name for a write that was proposed and may or may not commit.
-For most writes that reaches the client as an unknown outcome.
-For an acknowledgement it is turned into the errors a client retries: a stalled shard, or a shard this broker no longer leads.
-The doc comment above the function gives the reason: acknowledging a record again writes nothing new.
+What to notice:
+
+- `WriteUnsettled` is the broker's name for a write that was proposed and may or may not commit. For most writes that reaches the client as an unknown outcome.
+- For an acknowledgement it is turned into the errors a client retries: a stalled shard, or a shard this broker no longer leads.
+- The doc comment above the function gives the reason: acknowledging a record again writes nothing new.
 
 ## What goes wrong if you get this wrong
 
 **Tying a claim to a connection.**
 If a dropped connection released its claims, every network blip would hand a worker's records to someone else while it was still working on them.
-The records would be handled twice as a matter of course.
 A claim that belongs to the group survives the blip, and only time releases it.
 
 **Claims only in the leader's memory.**
@@ -278,12 +276,10 @@ It would hand every unfinished record out again at once, to workers already hold
 Writing the claim before answering the poll is what lets a leader change pass unnoticed.
 
 **Retrying a stale claim.**
-A worker whose extension is refused as `stale_claim` has lost the record.
-A client that kept retrying would spend its whole backoff on a request that cannot succeed, while the worker went on with work that is no longer its own.
+A client that kept retrying a `stale_claim` refusal would spend its whole backoff on a request that cannot succeed, while the worker went on with a record that is no longer its own.
 
 **Treating a lost acknowledgement as a failure of the work.**
-A worker that handles a record, loses the acknowledgement's answer, and then undoes its work has made things worse.
-The record may be finished in the log.
+A worker that loses the acknowledgement's answer and then undoes its work has made things worse, because the record may be finished in the log.
 The safe response is to acknowledge again, or to let the record come back and handle it idempotently.
 
 ## Proving it
@@ -316,7 +312,6 @@ retry: retry.unwrap_or_else(|| code.default_retry()),
 ```
 
 Before you run it, predict what the client now does with a `stale_claim` that arrives as `retry`.
-
 Run the first command again.
 Three tests fail.
 `a_stale_claim_is_never_retried` stops at its first assertion:
@@ -326,8 +321,7 @@ Three tests fail.
  right: Fail
 ```
 
-The client would now wait out its backoff and send the request again, up to its attempt limit.
-Every one of those requests is refused the same way, because the claim is gone.
+The client would now wait out its backoff and send the request again up to its attempt limit, and every one is refused the same way, because the claim is gone.
 The other two, `every_code_from_the_entry_broker` and `a_routed_retry_or_redirect_reroutes`, fail on the same code: each checks `stale_claim` as one row of the client's decision table.
 Revert the change when you are done.
 
@@ -335,25 +329,23 @@ Revert the change when you are done.
 
 ## Operating notes
 
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
 ### Sizing a group
 
 <div class="in-production">
 
-**In production:** set `FELIX_GROUP_VISIBILITY_TIMEOUT_MS` a little above the longest a handler normally takes, and extend for the rare slow record. Keep `FELIX_GROUP_MAX_IN_FLIGHT` above the number of records your workers hold at once. See [Configuration](https://docs.getfelix.dev/features/queues/#configuration).
+**In production:** set `FELIX_GROUP_VISIBILITY_TIMEOUT_MS` a little above the longest a handler normally takes, and extend for the rare slow record. See [Configuration](https://docs.getfelix.dev/features/queues/#configuration). Parts of this page are out of date at this release.
 
-**Why:** Too short a timeout redelivers work that is still being done. Too long leaves a dead worker's records stuck. A poll past the in-flight cap answers empty until records are settled, and `felix_group_polls_capped_total` counts those polls.
+**Why:** Too short a timeout redelivers work that is still being done. Too long leaves a dead worker's records stuck. A poll past the in-flight cap answers empty until records are settled.
 
 </div>
 
-### Groups need a disk, and a finalized fleet
+### Groups need a disk
 
 <div class="in-production">
 
-**In production:** run consumer groups only on brokers started with `FELIX_DURABLE_STORAGE_DIR`. On a cluster upgraded from an older release, finalize `raft_consumer_groups` once every broker runs the new one. A new cluster starts with it finalized. See [Upgrades](https://docs.getfelix.dev/deployment/upgrades/#raft_consumer_groups).
+**In production:** run consumer groups only on brokers started with `FELIX_DURABLE_STORAGE_DIR`. See [Upgrades](https://docs.getfelix.dev/deployment/upgrades/#raft_consumer_groups). Parts of this page are out of date at this release.
 
-**Why:** A broker with no durable storage does not offer groups at all, because a position lost at every restart would redeliver everything. A group's write is a log entry that an older broker refuses, so the cluster serves groups only once every broker can read it.
+**Why:** A broker with no durable storage does not offer groups at all, because a position lost at every restart would redeliver everything. Groups also wait for the fleet feature `raft_consumer_groups`, because a group's write is a log entry that an older broker refuses. Every 0.8 cluster finalizes it by itself when its first broker registers.
 
 </div>
 

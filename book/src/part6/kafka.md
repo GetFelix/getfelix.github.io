@@ -1,8 +1,16 @@
 # Kafka over the same log
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 45 lines here rest on the mechanism it replaces, including the whole code half: the first listing, the tests and the exercise. Also felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 1 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How does a Kafka client produce to and fetch from a Felix stream?
 
 *Terms used here:* [durable stream](../appendices/glossary.md#durable-stream), [shard](../appendices/glossary.md#shard), [offset](../appendices/glossary.md#offset), [leader](../appendices/glossary.md#leader), [read bound](../appendices/glossary.md#read-bound), [idempotent producer](../appendices/glossary.md#idempotent-producer), [sequence](../appendices/glossary.md#sequence), [record headers](../appendices/glossary.md#record-headers), [fleet feature](../appendices/glossary.md#fleet-feature).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -17,7 +25,7 @@ It has no consumer groups and no transactions, and it refuses both with an error
 ## How it works
 
 The earlier chapters of this part each showed one way of reading a log.
-A foreign protocol is the same idea at the edge of the broker: another way in and out of the same stream shards.
+A protocol that is not Felix's own is another way in and out of the same stream shards, at the edge of the broker.
 Nothing is copied into a second store, and nothing Kafka-shaped is kept on disk.
 
 ```mermaid
@@ -62,8 +70,8 @@ The listener advertises nine request types, and each at a bounded range of versi
 | `InitProducerId` | Hands an idempotent producer its id |
 | `FindCoordinator` | Answered only to refuse it |
 
-A request outside those closes the connection.
-Admin requests are among them, so a topic cannot be created from a Kafka client.
+Any other request closes the connection, except the group and transaction requests, which get the refusals described below.
+Admin requests close it, so a topic cannot be created from a Kafka client.
 A topic is a durable stream created through the control plane, and its partition count is its shard count.
 
 ### Who the connection is
@@ -104,7 +112,7 @@ A stream whose name cannot make the round trip is left out too, such as one in a
 A shard's offsets start at zero and rise by one, which is Kafka's model already.
 But [Claiming a place in line](../part2/claiming-a-place-in-line.md#not-every-entry-holds-a-record) showed that some offsets hold no record a client receives: a new leader's blank entry, a membership change, a trim.
 A Felix subscriber is told how many were skipped.
-A Kafka consumer needs nothing told, because each record in a batch carries its own offset, and Kafka's own logs have such holes after compaction.
+A Kafka consumer needs nothing told, because each record in a batch carries its own offset.
 One case needs care, and [the code below](#a-page-of-the-log-as-a-record-batch) shows it: a run of such offsets at the end of what was read.
 
 **The key picks the partition on the client.**
@@ -163,8 +171,7 @@ Its offsets, its durability, its replication and its delivery to Felix subscribe
 With `acks=0` the records are written and no answer is sent.
 With `acks=1` or `acks=all`, the answer comes when the stream's own acknowledgement would: at the commit on a `Quorum` stream, and from the leader's log while its lease holds on a `Leader` stream.
 [Making it durable](../part2/making-it-durable.md#when-the-publisher-is-answered) has the table.
-So `acks=all` never claims more than the stream gives.
-A `Leader` stream acknowledges on the leader by design, and asking for "all" in Kafka's words does not change the stream.
+So `acks=all` never claims more than the stream gives: it does not make a `Leader` stream wait for a majority.
 
 **Pipelining.**
 A connection's produces take their places in order as they are read, and wait for their commits while the broker reads the next request.
@@ -177,7 +184,7 @@ A producer's timestamp is always dropped: a Felix record's time is the broker's 
 A record's key and headers are dropped too, and counted, unless `FELIX_KAFKA_RECORD_HEADERS` is on.
 With it on, they are stored as the record headers block of [Event and ack frames](../part4/event-and-ack-frames.md#the-extension-word), and a fetch returns them.
 On a Raft shard that needs the fleet feature `raft_record_headers`.
-Until it is finalized, a produce that carries a key or headers is refused with `INVALID_RECORD`, and nothing is written.
+Every 0.8 cluster finalizes it by itself; only where the control plane logged that it gave up is a produce that carries a key or headers refused with `INVALID_RECORD`, with nothing written, until an operator finalizes it ([Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself)).
 
 ### Idempotent producers
 
@@ -193,7 +200,7 @@ It stores each record of an idempotent Kafka batch as a Felix batch of one recor
 The log's rule, "one more than the last", is then exactly Kafka's.
 The records of one request still go to the Raft group as one proposal, so a request costs one round through the group.
 
-Everything chapter 4.5 showed then applies unchanged.
+Everything [Idempotent producers](../part4/idempotent-producers.md) showed then applies unchanged.
 A batch sent again after a leader change is answered by the new leader with its first offset, and nothing is written.
 A batch cut short by a leader change is finished by its resend.
 The refusals map onto Kafka's error codes: a gap is `OUT_OF_ORDER_SEQUENCE_NUMBER`, an unknown producer is `UNKNOWN_PRODUCER_ID`, and a resend older than the log remembers is `DUPLICATE_SEQUENCE_NUMBER`.
@@ -213,7 +220,7 @@ On a Raft shard that is the read bound of [Reading safely](../part5/reading-safe
 An offset between the bound and the log's tail is not out of range, only not readable yet, so the fetch is answered empty.
 A fetch below the oldest kept offset, or past the tail, gets `OFFSET_OUT_OF_RANGE`, and the client applies its own reset policy.
 
-A fetch that could start below a trim first waits for the leader's read index, as a Felix read does.
+A fetch that starts below the log's tail first waits for the leader's read index, as a Felix read does, so it cannot read below a trim this leader has not heard of.
 
 A fetch that finds fewer bytes than the client asked for waits, up to the client's limit and never more than 30 seconds.
 It is woken by the shard's commit, not by a timer, so a waiting consumer gets a record as soon as it is committed.
@@ -222,8 +229,8 @@ A fetch that outlived the broker's leadership is refused, with no record read af
 
 At least one record is returned even when it is larger than the fetch's byte limit, so one large record cannot stall a consumer.
 
-The records are encoded again as one uncompressed Kafka batch.
-That is the cost of the translation: a Felix subscriber gets the publisher's bytes by reference and a frame encoded once for all subscribers, as [Fanout](../part2/fanout.md) showed, and a Kafka fetch pays for a decode and an encode per consumer.
+The records are decoded and encoded again as one uncompressed Kafka batch, for each consumer.
+That is the cost of the translation: a Felix subscriber shares a frame encoded once for all subscribers, as [Fanout](../part2/fanout.md) showed.
 
 ### What is refused
 
@@ -232,7 +239,7 @@ Kafka's groups assign whole partitions to consumers, through a coordinator and a
 Felix's groups, in [Queues: claims and the cursor](queues.md), hand out single records to workers and need no coordinator.
 They are different models, and the listener does not put one on top of the other.
 `FindCoordinator` is answered with `GROUP_AUTHORIZATION_FAILED` and a sentence that says to assign partitions instead.
-The code was chosen by trying it: left unanswered, a client waits for a rebalance for ever, and this one makes the client print the message and stop.
+Left unanswered, a client waits for a coordinator for ever, and this code makes it print the message and stop.
 
 So a consumer that calls `assign` and keeps its own offsets works.
 Anything built on `group.id` and `subscribe` does not, which rules out Kafka Connect, Kafka Streams and similar tools.
@@ -300,7 +307,7 @@ Listing: A Kafka producer's id and epoch packed into one Felix producer id.
 
 The top bit marks the id as packed from Kafka's, and keeps it from being zero.
 The Kafka id takes 47 bits and the epoch the low 16.
-Because the epoch is part of the id, the log's producer state needs no notion of an epoch at all: a new epoch is a new producer, starting at sequence 0.
+Because the epoch is part of the id, the log's producer state needs no notion of an epoch: a new epoch is a new producer, starting at sequence 0.
 
 ## What goes wrong if you get this wrong
 
@@ -365,13 +372,11 @@ Revert the change when you are done.
 
 ## Operating notes
 
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
 ### Storing keys and headers is a one-way step
 
 <div class="in-production">
 
-**In production:** turn `FELIX_KAFKA_RECORD_HEADERS` on only once every broker runs a release that reads record headers, and the fleet has finalized `record_headers` and `raft_record_headers`. See [Upgrades](https://docs.getfelix.dev/deployment/upgrades/#record_headers).
+**In production:** turn `FELIX_KAFKA_RECORD_HEADERS` on only once the fleet has finalized `record_headers` and `raft_record_headers`, which every 0.8 cluster does by itself when its first broker registers; `felixctl features ls` shows them. See [Upgrades](https://docs.getfelix.dev/deployment/upgrades/#record_headers).
 
 **Why:** The first stored key or header moves a log to a storage format an older build refuses to open. Nearly every Kafka producer sends keys, so the setting is off by default and is never a side effect of enabling the listener.
 

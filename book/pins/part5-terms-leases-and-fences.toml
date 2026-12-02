@@ -1,0 +1,86 @@
+# Facts stated in book/src/part5/terms-leases-and-fences.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The first is the 2 seconds it promised its leader after that leader's last message."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "election_max: Duration::from_secs(2),"
+
+[[pin]]
+claim = "The second is its own election timeout, a random time between 1 and 2 seconds."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "election_min: Duration::from_secs(1),"
+
+[[pin]]
+claim = "So in a busy group a dead leader is noticed in 3 to 4 seconds."
+file = "docs/per-shard-raft.md"
+pattern = "2 s) plus its own election timeout (1 to 2 s), so 3 to 4 s after the"
+
+[[pin]]
+claim = "For `FELIX_SHARD_RAFT_LEASE_MS` after that moment, 1500 by default"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "lease: Duration::from_millis(1500),"
+
+[[pin]]
+claim = "`p` is the most two clocks may differ in rate, 10%."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "clock_drift_ppm: 100_000,"
+
+[[pin]]
+claim = "A broker refuses to start unless `lease * (1 + p) / (1 - p)` is at most the 2 seconds"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "/// `lease * (1 + p) / (1 - p) <= election_max`."
+
+[[pin]]
+claim = "With those figures the longest lease a broker accepts is 1636 ms."
+file = "crates/server/felix-replication/src/raft/tests/lease.rs"
+pattern = "assert!(with(1_636, 100_000).raft(crate::ShardKind::Stream).is_ok());"
+
+[[pin]]
+claim = "1636 ms is accepted and 1637 ms is not."
+file = "crates/server/felix-replication/src/raft/tests/lease.rs"
+pattern = "assert!(with(1_637, 100_000).raft(crate::ShardKind::Stream).is_err());"
+
+[[pin]]
+claim = "If the two clocks have moved apart by more than 10 ms, the broker was suspended"
+file = "crates/server/felix-replication/src/raft/lease.rs"
+pattern = "const WAKE_SLACK: Duration = Duration::from_millis(10);"
+
+[[pin]]
+claim = "Only Linux has such a clock, so on other systems a suspend is not seen."
+file = "crates/server/felix-common/src/clock.rs"
+pattern = "let rc = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };"
+
+[[pin]]
+claim = "the check refuses with `WOKE`."
+file = "crates/server/felix-replication/src/raft/lease.rs"
+pattern = "pub(crate) const WOKE: &str = \"this broker was suspended less than one lease ago\";"
+
+[[pin]]
+claim = "| The publish timeout, 5 s by default |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_PUBLISH_QUORUM_TIMEOUT_MS: u64 = 5_000;"
+
+[[pin]]
+claim = "| 6 s | The member ends its subscribers and refuses new ones as not ready |"
+file = "docs/per-shard-raft.md"
+pattern = "intervals (6 s at the default). A new term no majority has answered yet"
+
+[[pin]]
+claim = "The shard's lane asks for a heartbeat first and waits for a majority to answer it."
+file = "crates/server/felix-replication/src/raft/propose.rs"
+pattern = "/// heartbeat first and waits for the answer, for up to one lease. The"
+
+[[pin]]
+claim = "One kind of read uses the lease too: a read that could start below a head trim's floor skips its round while the lease holds"
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "if let Some(bound) = self.leased_index(term) {"
+
+[[pin]]
+claim = "The Raft engine opens and closes it through two calls, `opened` and `deposed`."
+file = "crates/server/felix-replication/src/engine/host.rs"
+pattern = "fn deposed(&self, _key: &ShardKey, _generation: u64) {}"
+
+[[pin]]
+claim = "the end of the lease and the end of the promise: 0.15 to 0.5 seconds."
+file = "docs/per-shard-raft.md"
+pattern = "of real time. With the shipped timers that is 0.15 s at the drift bound"

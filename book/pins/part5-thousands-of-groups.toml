@@ -1,0 +1,101 @@
+# Facts stated in book/src/part5/thousands-of-groups.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The ticker wakes every 50 ms."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "tick: Duration::from_millis(50),"
+
+[[pin]]
+claim = "A busy leader's heartbeat is due 200 ms after the last one"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "heartbeat: Duration::from_millis(200),"
+
+[[pin]]
+claim = "so a busy leader heartbeats every 250 ms."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "default tick a busy leader sends one every 250 ms."
+
+[[pin]]
+claim = "A group is **idle** when its leader has sent no entry for 5 seconds."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "idle_after: Duration::from_secs(5),"
+
+[[pin]]
+claim = "An idle leader heartbeats every 2 seconds instead of every 250 ms."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "idle_heartbeat: Duration::from_secs(2),"
+
+[[pin]]
+claim = "At the idle heartbeat gap it waits three idle intervals"
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = ".max(promised.saturating_mul(3))"
+
+[[pin]]
+claim = "Dropped checks are counted, in `felix_broker_raft_dropped_ticks_total`."
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "pub(super) const DROPPED_TICKS_TOTAL: &str = \"felix_broker_raft_dropped_ticks_total\";"
+
+[[pin]]
+claim = "counts it in `felix_broker_raft_ticker_restarts_total`"
+file = "crates/server/felix-replication/src/raft/ticker.rs"
+pattern = "const TICKER_RESTARTS_TOTAL: &str = \"felix_broker_raft_ticker_restarts_total\";"
+
+[[pin]]
+claim = "One bound for a broker waits up to 1 ms for others bound for the same broker"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "beat_window: Duration::from_millis(1),"
+
+[[pin]]
+claim = "One message holds at most 512 heartbeats."
+file = "crates/server/felix-replication/src/raft/wire.rs"
+pattern = "pub(crate) const MAX_BEATS: usize = 512;"
+
+[[pin]]
+claim = "A member still silent 50 ms after the first one answered is answered **slow**"
+file = "crates/server/felix-replication/src/raft/beats.rs"
+pattern = "(config.heartbeat / 4).max(config.beat_window)"
+
+[[pin]]
+claim = "So Felix holds a commit-only append for up to 1 ms."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "commit_hold: Duration::from_millis(1),"
+
+[[pin]]
+claim = "The bound starts at 64 places."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "max_elections_at_once: 64,"
+
+[[pin]]
+claim = "It falls, to no fewer than 8"
+file = "crates/server/felix-replication/src/raft/ticker.rs"
+pattern = "const FLOOR: usize = 8;"
+
+[[pin]]
+claim = "It rises, to at most four times the starting figure"
+file = "crates/server/felix-replication/src/raft/ticker.rs"
+pattern = "const PROBE: usize = 4;"
+
+[[pin]]
+claim = "one per four cores, and at most eight"
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "if cores < 8 { 0 } else { (cores / 4).min(8) }"
+
+[[pin]]
+claim = "All the shard logs on a broker share one budget, 256 MiB by default"
+file = "crates/server/felix-storage/src/raft_log/tail_cache.rs"
+pattern = "pub const DEFAULT_LIMIT_BYTES: u64 = 256 << 20;"
+
+[[pin]]
+claim = "Count six open files and about 150 KB of memory for each"
+file = "crates/server/felix-storage/src/log.rs"
+pattern = "pub const FDS_PER_SHARD_LOG: usize = 6;"
+
+[[pin]]
+claim = "leave `FELIX_SHARD_RAFT_ELECTIONS_AT_ONCE` at its default of 64"
+file = "docs-site/src/content/docs/reference/environment-variables.md"
+pattern = "| `FELIX_SHARD_RAFT_ELECTIONS_AT_ONCE` | `64` |"
+
+[[pin]]
+claim = "placement refuses to put more on it with `at_capacity`"
+file = "services/felix-controlplane-service/src/cluster/placement/operator.rs"
+pattern = "Self::AtCapacity(_) => \"at_capacity\","

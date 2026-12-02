@@ -1,0 +1,131 @@
+# Facts stated in book/src/part9/tla-models.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "sets it `FALSE`, and must violate `NoDuplicate`"
+file = "scripts/check_tla.sh"
+pattern = "\"FelixRaftIdempotentMemory violates NoDuplicate\""
+
+[[pin]]
+claim = "`FelixRaftIdempotent.cfg` sets it `TRUE` and must pass."
+file = "scripts/check_tla.sh"
+pattern = "\"FelixRaftIdempotent pass\""
+
+[[pin]]
+claim = "is the same with `RestartForgetsWindow = TRUE`, and must violate `LeaseExclusive`."
+file = "scripts/check_tla.sh"
+pattern = "\"FelixRaftLeaseRestartForgets violates LeaseExclusive\""
+
+[[pin]]
+claim = "is the same with `RestartForgetsWindow = TRUE`"
+file = "docs/formal/FelixRaftLeaseRestartForgets.cfg"
+pattern = "RestartForgetsWindow = TRUE"
+
+[[pin]]
+claim = "has three brokers, two terms, one restart, a lease of 2 and an election timeout of 4, and must pass."
+file = "scripts/check_tla.sh"
+pattern = "\"FelixRaftLeaseRestart pass\""
+
+[[pin]]
+claim = "one restart, a lease of 2 and an election timeout of 4"
+file = "docs/formal/FelixRaftLeaseRestart.cfg"
+pattern = "MaxRestarts = 1"
+
+[[pin]]
+claim = "a lease of 2 and an election timeout of 4"
+file = "docs/formal/FelixRaftLeaseRestart.cfg"
+pattern = "ElectionTimeout = 4"
+
+[[pin]]
+claim = "`FelixRaftLeaseVoteInWindow.cfg` is that twin"
+file = "scripts/check_tla.sh"
+pattern = "\"FelixRaftLeaseVoteInWindow violates LeaseExclusive\""
+
+[[pin]]
+claim = "which fetches the TLA+ tools at a pinned release and checksum, v1.7.4."
+file = "scripts/check_tla.sh"
+pattern = "TLA_VERSION=\"v1.7.4\""
+
+[[pin]]
+claim = "`task tla:check` runs every configuration through `scripts/check_tla.sh`"
+file = "Taskfile.yml"
+pattern = "tla:check:"
+
+[[pin]]
+claim = "checks the configurations its diff can affect that take ten minutes or less"
+file = ".github/workflows/ci.yml"
+pattern = "# A pull request checks its affected configurations of ten minutes or less,"
+
+[[pin]]
+claim = "The largest run nightly with a six-hour limit"
+file = ".github/workflows/tla-walk.yml"
+pattern = "timeout-minutes: 360"
+
+[[pin]]
+claim = "carries a `Spec-Unaffected:` line saying why"
+file = "scripts/check_spec_pairing.py"
+pattern = "MARKER = re.compile(r\"^\\s*Spec-Unaffected:\\s*\\S\", re.MULTILINE)"
+
+[[pin]]
+claim = "A twin that models behaviour the code does not have says `Evidence: none` and why."
+file = "scripts/check_spec_evidence.py"
+pattern = "EXEMPT = re.compile(r\"^\\s*\\\\\\*\\s*Evidence:\\s*none\\b\", re.IGNORECASE)"
+
+[[pin]]
+claim = "which `Group::open` sets one `election_max` after the start, 2 seconds by default."
+file = "crates/server/felix-replication/src/raft/runtime.rs"
+pattern = "election_max: Duration::from_secs(2),"
+
+[[pin]]
+claim = "which `Group::open` sets one `election_max` after the start"
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "let until = timers.now() + timers.election_max;"
+
+[[pin]]
+claim = "`TLA_COVERAGE=1` makes the script print how often each action fired"
+file = "scripts/check_tla.sh"
+pattern = "# `TLA_COVERAGE=1` prints how often each action fired"
+
+[[pin]]
+claim = "Sleep and wake of idle groups, deferred to a later release"
+file = "docs/formal/FelixRaftSleep.tla"
+pattern = "Sleep and wake are deferred to v0.9.0"
+
+[[pin]]
+claim = "in one shard per 30 minutes of them"
+file = ".github/workflows/ci.yml"
+pattern = "# in one shard per 30 minutes of them, and none when it affects nothing."
+
+[[pin]]
+claim = "The configurations of the unbuilt cross-shard commit design run nightly in TLC's simulation mode"
+file = "scripts/check_tla.sh"
+pattern = "\"FelixCrossShardCommit pass\""
+
+[[pin]]
+claim = "with `RestartRenewsFollowed` off as in these configurations"
+file = "docs/formal/FelixRaftLeaseRestart.cfg"
+pattern = "RestartRenewsFollowed = FALSE"
+
+[[pin]]
+claim = "has three brokers, two terms, one restart, a lease of 2"
+file = "docs/formal/FelixRaftLeaseRestart.cfg"
+pattern = "MaxTerm = 2"
+
+[[pin]]
+claim = "a lease of 2 and an election timeout of 4"
+file = "docs/formal/FelixRaftLeaseRestart.cfg"
+pattern = "Lease = 2"
+
+[[pin]]
+claim = "lists it as issue #2307, one of six holes"
+file = "docs/per-shard-raft.md"
+pattern = "**Rules the model found.** The first run of these modules found six holes"
+
+[[pin]]
+claim = "`FelixRaftIdempotent.cfg` names `a_batch_resent_to_the_next_leader_is_not_written_again` and two more."
+file = "docs/formal/FelixRaftIdempotent.cfg"
+pattern = "\\* Evidence: `a_batch_resent_to_the_next_leader_is_not_written_again` (a"
+
+[[pin]]
+claim = "the vote hold in `raft/group.rs` cites the model's `MayGrant`"
+file = "crates/server/felix-replication/src/raft/group.rs"
+pattern = "// MayGrant has it."

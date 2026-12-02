@@ -1,8 +1,16 @@
 # Idempotent producers
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 20 lines here rest on the mechanism it replaces. Also felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 1 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. All are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How does a resent batch land exactly once, across a leader change?
 
-*Terms used here:* [idempotent producer](../appendices/glossary.md#idempotent-producer), [unknown outcome](../appendices/glossary.md#unknown-outcome), [Raft](../appendices/glossary.md#raft), [leader](../appendices/glossary.md#leader), [term](../appendices/glossary.md#term), [committed](../appendices/glossary.md#committed), [purge](../appendices/glossary.md#purge).
+*Terms used here:* [idempotent producer](../appendices/glossary.md#idempotent-producer), [unknown outcome](../appendices/glossary.md#unknown-outcome), [Raft](../appendices/glossary.md#raft), [leader](../appendices/glossary.md#leader), [term](../appendices/glossary.md#term), [committed](../appendices/glossary.md#committed), [purge](../appendices/glossary.md#purge), [sequence](../appendices/glossary.md#sequence), [producer mark](../appendices/glossary.md#producer-mark), [producer state](../appendices/glossary.md#producer-state), [cut batch](../appendices/glossary.md#cut-batch), [lane](../appendices/glossary.md#lane).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -16,6 +24,7 @@ Because the answer comes from the log, and Raft gives every leader the same comm
 
 ### The problem: a retry that lands twice
 
+[Brokers talking to brokers](brokers-talking-to-brokers.md) ended with a client told that its batch's outcome is unknown.
 [The kind of system Felix is](../part1/distributed-systems-primer.md#an-error-is-not-a-no) said that an error is not a "no".
 A publish whose answer never arrives has an unknown outcome.
 The connection may have dropped after the leader wrote the batch, or the leader may have stopped before a majority confirmed it in time.
@@ -36,7 +45,7 @@ Ids are random so that producers created on different brokers, or before and aft
 
 The producer then counts its batches on each shard, starting at zero.
 That count is the batch's sequence.
-A publish carries both numbers: [Frames and flags](frames-and-flags.md) showed `FLAG_BINARY_PUBLISH_IDEMPOTENT`, which adds them to a binary batch, and [Event and ack frames](event-and-ack-frames.md) covers the layouts.
+A publish carries both numbers: [Frames and flags](frames-and-flags.md) showed `FLAG_BINARY_PUBLISH_IDEMPOTENT`, which adds them to a binary batch.
 
 The producer follows four rules:
 
@@ -46,7 +55,7 @@ The producer follows four rules:
 - It sends to the shard's leader. An idempotent publish is never forwarded.
 
 The last rule is the one place this chapter departs from [A publish arrives](../part2/a-publish-arrives.md).
-A broker that does not lead the shard refuses an idempotent publish with `not_leader`, and names the leader and its address.
+A broker that does not lead the shard refuses an idempotent publish with `not_leader`, and names the leader and, when it knows it, the leader's client address.
 If it forwarded instead, one batch could reach the leader through two brokers at once.
 
 ### The sequences live in the log
@@ -64,7 +73,6 @@ On a Raft shard, each record is a log entry, and the mark is part of the entry.
 So the mark is replicated with the record, and every member's log holds it.
 Each member reads the marks in its own log and derives a small table from them, the **producer state**: for every producer, the newest sequence the log holds and where its recent batches landed.
 
-Nothing about a producer exists outside the log.
 A restarted broker rebuilds the table by reading its log.
 A log that a later leader cuts back forgets exactly the batches that were cut.
 
@@ -111,7 +119,7 @@ Without it, a producer that reused a sequence for different records would be tol
 
 A resend is answered only once the batch it repeats is committed.
 If the leader wrote the batch in this term and it has not committed yet, the answer waits for that commit.
-For the same reason an idempotent batch is never answered early on a `Leader` stream: it always waits for its commit.
+For the same reason an idempotent batch is never answered early on a `Leader` stream ([Making it durable](../part2/making-it-durable.md)): it always waits for its commit.
 
 ### Across a leader change
 
@@ -141,7 +149,7 @@ The log learns a batch when openraft writes it, not when the batch is handed ove
 So one producer's batches take turns.
 The next batch is checked only once the one before it has been written to this leader's log, or given up on.
 Two sends of the same sequence therefore cannot both find it missing.
-A batch that waits for its producer's turn waits off the shard's lane, so other connections' publishes go ahead.
+A batch that waits for its producer's turn waits off the shard's [lane](../part2/a-publish-arrives.md), so other connections' publishes go ahead.
 
 ### A batch cut in half
 
@@ -176,7 +184,7 @@ The Rust client keeps at most 64 batches unanswered for that reason.
 
 The tombstone closes a gap that retention would open.
 Suppose every batch of a producer has been purged, and it then resends its first batch, sequence 0.
-A log that had simply forgotten the producer would take that as a new producer's first batch and write it again.
+A log that had forgotten the producer would take that as a new producer's first batch and write it again.
 The tombstone makes the log refuse it as expired.
 
 ### What the guarantee does not cover
@@ -253,7 +261,7 @@ Suppose each leader kept the producers in memory and started with an empty table
 Leader A commits sequence 4 and stops before answering.
 Leader B knows nothing of producer 7, or believes its newest sequence is 3.
 The resend of sequence 4 is written a second time.
-Felix's TLA+ model has a twin, `FelixRaftIdempotentMemory`, that makes exactly this change, and the model checker finds the duplicate.
+Felix's TLA+ model has a configuration, `FelixRaftIdempotentMemory.cfg`, that makes exactly this change, and the model checker finds the duplicate.
 
 **Checking before the batch before it is written.**
 If sequence 5 were checked while sequence 4 was still on its way to the log, the log would call 5 a gap.
@@ -314,15 +322,14 @@ It gets a new offset, 4, and no such mark.
 The resend was written, so the batch is in the log twice.
 Revert the change when you are done.
 
-**What an operator would see.** Nothing on the broker: every publish is answered `publish_ok`. Consumers would see the same records twice after any failover or lost connection, with different offsets.
+**What an operator would see.** Nothing on the broker: every publish is answered `publish_ok`.
+Consumers would see the same records twice after any failover or lost connection, with different offsets.
 
 The design also has a TLA+ model, `docs/formal/FelixRaftIdempotent.tla`.
 It checks, over elections and resends to any leader, that no record is committed twice.
-*TLA+ models*, in Part 9, explains what such a model checks.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Resend only through the producer
 
@@ -346,8 +353,8 @@ Felix's production advice on this chapter's topics, kept here so it does not int
 
 ## Further reading
 
-- [Wire protocol](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/protocol.md), "Idempotent producers": the contract, each refusal, and why answers keep their order.
-- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Idempotent publishes": turns, cut batches, and what a purge and a snapshot carry.
+- [Wire protocol](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/protocol.md), "Idempotent producers": the contract, each refusal, and why answers keep their order. Parts of this page are out of date at this release.
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Idempotent publishes": turns, cut batches, and what a purge and a snapshot carry. Parts of this page are out of date at this release.
 - [Felix durable segment format](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/storage-format.md), "Producer marks" and "`producers`: the producer snapshot".
 - [Writes whose outcome is unknown](https://docs.getfelix.dev/clients/resilient-clients/#writes-whose-outcome-is-unknown): using an idempotent producer from each client.
 

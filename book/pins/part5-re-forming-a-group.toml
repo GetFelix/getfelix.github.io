@@ -1,0 +1,96 @@
+# Facts stated in book/src/part5/re-forming-a-group.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Each broker polls the control plane every two seconds"
+file = "services/felix-broker-service/src/shards/raft/reform_survey.rs"
+pattern = "pub(crate) const INTERVAL: Duration = Duration::from_secs(2);"
+
+[[pin]]
+claim = "keeps a `raft-epoch` file in its directory"
+file = "crates/server/felix-storage/src/raft_copy/epoch_file.rs"
+pattern = "pub(crate) const FILE_NAME: &str = \"raft-epoch\";"
+
+[[pin]]
+claim = "syncs a `raft-stopped` file in the copy's directory"
+file = "crates/server/felix-storage/src/raft_copy/stop_file.rs"
+pattern = "pub(crate) const FILE_NAME: &str = \"raft-stopped\";"
+
+[[pin]]
+claim = "sets `FOLLOWS_GAP` in its header"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const FOLLOWS_GAP: u16 = 1;"
+
+[[pin]]
+claim = "`gap_from` names where the epoch gap began"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub gap_from: u32,"
+
+[[pin]]
+claim = "2^40 offsets by default"
+file = "crates/server/felix-storage/src/raft_copy/vouch.rs"
+pattern = "pub const DEFAULT_OFFSET_GAP: u64 = 1 << 40;"
+
+[[pin]]
+claim = "This needs the fleet feature `raft_alone_reform`"
+file = "crates/server/felix-common/src/fleet.rs"
+pattern = "FleetFeature::new(\"raft_alone_reform\")"
+
+[[pin]]
+claim = "The control plane commits one command, `StartReformedEpoch`."
+file = "services/felix-controlplane-service/src/store/raft/command.rs"
+pattern = "    StartReformedEpoch {"
+
+[[pin]]
+claim = "the line says `MAY LOSE ACKNOWLEDGED RECORDS`"
+file = "crates/tools/felixctl/src/reform.rs"
+pattern = "format!(\"MAY LOSE ACKNOWLEDGED RECORDS: {why}\")"
+
+[[pin]]
+claim = "plan 3f2a9c (cluster): done; 1 to re-form, 0 blocked, 2 left alone"
+file = "crates/tools/felixctl/src/reform.rs"
+pattern = "\"plan {} ({scope}): {}; {} to re-form, {} blocked, {} left alone\","
+
+[[pin]]
+claim = "SHARD           EPOCH  STATE       SOURCE    VOTERS              NOTE"
+file = "crates/tools/felixctl/src/reform.rs"
+pattern = "&[\"SHARD\", \"EPOCH\", \"STATE\", \"SOURCE\", \"VOTERS\", \"NOTE\"],"
+
+[[pin]]
+claim = "felixctl raft reform apply 3f2a9c --accept-loss t1/ns/orders/2"
+file = "crates/tools/felixctl/src/cli/reform.rs"
+pattern = "felixctl raft reform apply 3f2a9c --accept-loss t1/payments/orders/2"
+
+[[pin]]
+claim = "`felixctl raft reform plan --restore-point` re-forms each shard"
+file = "crates/tools/felixctl/src/cli/reform.rs"
+pattern = "felixctl raft reform plan --restore-point nightly.backup-point.json"
+
+[[pin]]
+claim = "the shard is skipped as `changed`"
+file = "services/felix-controlplane-service/src/store/reform/apply.rs"
+pattern = "SurveyStep::Blocked(why) => ended(\"changed\", format!(\"after the stop: {why}\")),"
+
+[[pin]]
+claim = "This is the check in `admit_message`"
+file = "crates/server/felix-replication/src/raft/runtime/admission.rs"
+pattern = "if member.reform_epoch != request.reform_epoch {"
+
+[[pin]]
+claim = "This is `AcceptLoss::of`"
+file = "crates/server/felix-storage/src/raft_copy/start.rs"
+pattern = "pub(crate) fn of<B>(plan: &ReformPlan<B>, accepted: bool) -> Result<Self, LossNotAccepted> {"
+
+[[pin]]
+claim = "The value it returns is `needs`, not `accepted`."
+file = "crates/server/felix-storage/src/raft_copy/start.rs"
+pattern = "Ok(Self(needs))"
+
+[[pin]]
+claim = "One fails, `accept_loss_needs_the_operator_for_a_lossy_plan`:"
+file = "crates/server/felix-storage/src/raft_copy/tests/start.rs"
+pattern = "fn accept_loss_needs_the_operator_for_a_lossy_plan"
+
+[[pin]]
+claim = "This needs the fleet feature `raft_alone_reform`, which a new cluster starts with."
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "    felix_common::fleet::RAFT_ALONE_REFORM,"

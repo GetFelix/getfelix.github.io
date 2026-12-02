@@ -1,0 +1,12 @@
+--- a/crates/server/felix-authz/src/matcher.rs	2026-12-02 10:27:34
++++ b/crates/server/felix-authz/src/matcher.rs	2026-12-02 10:27:34
+@@ -51,7 +51,8 @@
+     /// tenant admin could write for themselves must not reach it.
+     pub fn allows_cluster(&self, action: Action) -> bool {
+         self.grants().any(|pattern| {
+-            action.is_granted_by(pattern.action) && pattern.resource_pattern == CLUSTER_RESOURCE
++            action.is_granted_by(pattern.action)
++                && wildcard_match(&pattern.resource_pattern, CLUSTER_RESOURCE)
+         })
+     }
+ 

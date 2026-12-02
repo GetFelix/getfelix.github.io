@@ -1,8 +1,16 @@
 # Subscribing across brokers
 
+<!-- Revisit before v0.8.0. felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 3 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. Decided for 0.8 and not built at v0.8.0-preview.2. -->
+
 > Where does a subscription go, and how does it survive a leader change?
 
 *Terms used here:* [cluster client](../appendices/glossary.md#cluster-client), [shard](../appendices/glossary.md#shard), [offset](../appendices/glossary.md#offset), [leader](../appendices/glossary.md#leader), [Raft group](../appendices/glossary.md#raft-group), [event stream](../appendices/glossary.md#event-stream), [lag report](../appendices/glossary.md#lag-report), [durable stream](../appendices/glossary.md#durable-stream), [fleet feature](../appendices/glossary.md#fleet-feature).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -32,15 +40,13 @@ So a broker that does not hold the shard answers the subscribe with `not_leader`
 The message names the leader's node id and the address clients reach it on, and the client opens its subscription there.
 After that, records travel straight from a broker that holds them to the client.
 
-The cost falls on the client.
-It has to follow redirects, hold a connection to each broker it reads from, and reconnect when a shard moves.
-The rest of this chapter is that work.
+The cost falls on the client, which has to follow redirects, hold a connection to each broker it reads from, and reconnect when a shard moves.
 
 ### Which broker serves a subscription
 
 <div class="in-production">
 
-**In production:** set `FELIX_CLIENT_ADVERTISE_ADDR` on every broker to a `host:port` that clients can reach, and make sure clients can reach every broker, not only one address in front of them. See the [environment variable reference](https://docs.getfelix.dev/reference/environment-variables/).
+**In production:** set `FELIX_CLIENT_ADVERTISE_ADDR` on every broker to a `host:port` that clients can reach, and make sure clients can reach every broker, not only one address in front of them. See the [environment variable reference](https://docs.getfelix.dev/reference/environment-variables/#node-identity-and-membership).
 
 **Why:** A redirect names the leader's client-facing address, which is a different listener from the one brokers use among themselves. A client that cannot reach that address cannot follow the redirect, and nothing falls back to relaying. A DNS name survives a broker moving to a new IP address.
 
@@ -61,7 +67,7 @@ flowchart TD
     K -->|"it knows no leader"| N["shard_unavailable: not_ready,<br/>retryable"]
 ```
 
-<p class="figure-caption">What a broker does with a subscribe. Only a broker with no copy of the shard redirects.</p>
+<p class="figure-caption">What a broker does with a subscribe when it first checks it. A follower can still redirect once it looks at the offset asked for, as below.</p>
 
 **A leader** serves the subscription live, as Part 2 described.
 
@@ -69,16 +75,16 @@ flowchart TD
 It delivers a record only once its member knows the record is committed, so its subscribers can trail the leader's by a moment and never see a record the group later takes back.
 Before it reads from an offset, a follower asks the leader how far it must have caught up, and waits until it has.
 That question is a message an older build does not know, so it waits for the fleet feature `raft_follower_read`.
-Until that is finalized, a follower redirects such a subscribe to its leader.
+Every 0.8 cluster finalizes it by itself; only where the control plane logged that it gave up does a follower redirect such a subscribe to its leader, until an operator finalizes it ([Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself)).
 
 **A follower that is behind the client** redirects as well.
 A resume offset past the end of the follower's log came from a broker that was ahead of it.
-The honest answer is "ask the leader", not "that offset is in the future".
+So the follower sends the client to the leader, instead of reporting the offset as in the future.
 
 **A member that knows no leader** serves no reader.
 It may be cut off from its group, reading a log the group has moved past.
 It refuses with `shard_unavailable` and the reason `not_ready`, which is retryable.
-It does not redirect either: the last leader it heard of may be the one that is gone.
+It does not redirect either, unless placement has moved the shard off this broker: the last leader it heard of may be the one that is gone.
 
 **A broker with no member** redirects to the leader that placement names.
 If the cluster reports that broker down, it refuses with a retryable error, because sending a client to a dead broker helps nobody.
@@ -91,7 +97,7 @@ Three rules keep that from going wrong:
 
 - **At most three redirects per attempt.** A cluster that keeps pointing elsewhere has not settled, and the attempt fails saying so.
 - **No broker is asked twice in one attempt.** During a rebalance two brokers can each name the other. The client keeps a list of the brokers it has asked, and a redirect back to one of them ends the attempt.
-- **A redirect target that refuses sends the client back once.** A broker reached by redirect that answers `shard_unavailable` has lost the shard since it was named. The entry broker routes by the current placement, so the client asks it one more time.
+- **A redirect target that refuses sends the client back once.** A broker reached by redirect that answers `shard_unavailable` or `draining` has lost the shard since it was named. The entry broker routes by the current placement, so the client asks it one more time.
 
 A `not_ready` is a moment, not an answer about the stream.
 A leader that has just won its election refuses until its term opens.
@@ -103,8 +109,7 @@ The client keeps its entry broker for everything else, because one shard living 
 
 ### Every shard of a stream
 
-A stream with four shards is four logs, possibly led by four brokers.
-So there is no subscription to "the stream".
+A stream with four shards is four logs, possibly led by four brokers, so there is no subscription to "the stream".
 The cluster client's `subscribe_sharded` asks a broker how many shards the stream has, then opens one subscription per shard, each following its own redirect.
 
 It opens them all before it returns, and it fails if any one cannot be opened.
@@ -140,13 +145,12 @@ From there the broker's own queue for each subscription fills, and the overflow 
 A shard that fails does not take the others with it.
 Its task reports the loss as an item, `ShardLost`, and keeps trying to re-establish that one shard.
 When it succeeds it reports `ShardRecovered`, and the records written meanwhile are read then.
-A loss is an item and not an error on purpose: a consumer that ignored it would read part of a stream while believing it read all of it.
+A loss is an item and not an error, so the other shards carry on; the operating notes below say how to handle it.
 
 ### The checkpoint is one offset per shard
 
 Offsets have meaning only within a shard.
-So a consumer's position in a sharded stream is not a number.
-It is a map from shard to the last offset handled, which this chapter calls the consumer's **checkpoint**.
+So a consumer's position in a sharded stream is not one number but a map from shard to the last offset handled, which this chapter calls the consumer's **checkpoint**.
 
 The sharded subscription keeps that map as it hands records out, not as they arrive.
 A position is therefore never ahead of what the application has seen.
@@ -231,9 +235,10 @@ The function returns the message to refuse a subscribe with, or `None` to serve 
 
 Listing: A broker whose member follows a leader it hears serves the subscribe itself.
 
-Everything after this check in the function is about a broker that does not serve readers that way.
-It is either the leader, a member with no leader, or a broker with no member.
-The last of those is the only one that produces a `not_leader`.
+What to notice:
+
+- Everything after this check in the function is about a broker that does not serve readers that way: the leader, a member with no leader, or a broker with no member.
+- Only a broker with no member produces a `not_leader`, along with a member with no leader whose shard placement has moved elsewhere.
 
 ### Never ask the same broker twice
 
@@ -247,9 +252,10 @@ This is from the client's redirect loop, `subscribe_shard_from`, in `crates/sdk/
 
 Listing: A redirect back to a broker already asked ends the attempt.
 
-`visited` holds the node id of every broker this attempt has been redirected to.
-Without it, two brokers that disagree about a shard would pass a client back and forth until its deadline.
-The error names the broker, so the disagreement shows up in the client's log.
+What to notice:
+
+- `visited` holds the node id of every broker this attempt has been redirected to. Without it, two brokers that disagree about a shard would pass a client back and forth until its deadline.
+- The error names the broker, so the disagreement shows up in the client's log.
 
 ### Where to resume
 
@@ -281,16 +287,17 @@ This is `shard_start`, in `crates/sdk/felix-client/src/cluster/sharded/subscript
 
 Listing: A resumed shard starts after its own last offset. A shard with no position starts where the caller said.
 
-`resume` is the checkpoint, a map from shard to offset.
-A shard missing from it falls through to `start`, never to offset 0.
-Replaying a shard from its beginning would hand the application a history it did not ask for.
+What to notice:
+
+- `resume` is the checkpoint, a map from shard to offset.
+- A shard missing from it falls through to `start`, never to offset 0. Replaying a shard from its beginning would hand the application a history it did not ask for.
 
 ## What goes wrong if you get this wrong
 
 **Relaying a subscription.**
 A broker that relayed would put itself in the path of every record.
 A subscriber would stop when either broker did, and the relay's queue would hide a slow subscriber from the broker that holds the records.
-Felix's design note on this is blunt: an unroutable shard is an error, and nothing falls back to relaying.
+Felix's design note states the rule: an unroutable shard is an error, and nothing falls back to relaying.
 
 **Serving readers from a member with no leader.**
 A member cut off from its group can still read its own log.
@@ -350,8 +357,6 @@ Revert the change when you are done.
 **What an operator would see.** Nothing on the brokers. After each drain or rebalance, consumers would process a few records twice, and only an application that checks its offsets would notice.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### A lost shard is an item
 

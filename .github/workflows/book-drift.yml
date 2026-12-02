@@ -1,0 +1,38 @@
+name: Book drift
+
+# The book (book/) describes felix at the tag in book/FELIX_REF, and the Pages
+# workflow checks it against that tag. This one checks it against felix's
+# default branch instead, every week, and writes what no longer holds to the
+# job summary: excerpts that moved, pinned facts that changed, names that are
+# gone, and the chapters whose quoted code changed. It never fails on drift:
+# the chapters are right for their tag. It is there so maintainers see the
+# work for the next bump (book/bump.sh) build up before a release, not after.
+# See "Keeping the book current" in the README.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: book-drift
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The default branch, not FELIX_REF: the point is to see what changed since.
+      - name: Check out felix at its default branch
+        run: git clone --depth 1 https://github.com/GetFelix/felix felix-src
+
+      # Runs check_excerpts.py, check_pins.py and check_names.py with
+      # BOOK_FELIX_ANY_REF=1, and affected.py from FELIX_REF (which it
+      # fetches) to the clone's commit. Writes $GITHUB_STEP_SUMMARY.
+      - name: Report what has drifted since FELIX_REF
+        run: python3 book/drift_report.py > /dev/null

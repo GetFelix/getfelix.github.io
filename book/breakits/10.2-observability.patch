@@ -1,0 +1,11 @@
+--- a/services/felix-broker-service/src/observability/tenants.rs
++++ b/services/felix-broker-service/src/observability/tenants.rs
+@@ -226,7 +226,7 @@
+             return SharedString::const_str(OVERFLOW_LABEL);
+         }
+         let label: Arc<str> = Arc::from(tenant);
+-        labelled.insert(Arc::clone(&label));
++        let _ = &mut labelled;
+         SharedString::from(label)
+     }
+ 

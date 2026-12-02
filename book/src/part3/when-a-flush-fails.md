@@ -2,14 +2,14 @@
 
 > Why does one failed fsync stop a log for good?
 
-*Terms used here:* [Raft](../appendices/glossary.md#raft), [durable mark](../appendices/glossary.md#durable-mark), [durable bound](../appendices/glossary.md#durable-bound), [group commit](../appendices/glossary.md#group-commit), [storage identity](../appendices/glossary.md#storage-identity), [copy id](../appendices/glossary.md#copy-id), [poisoned log](../appendices/glossary.md#poisoned-log), [learner](../appendices/glossary.md#learner), [re-form](../appendices/glossary.md#re-form).
+*Terms used here:* [Raft](../appendices/glossary.md#raft), [durable mark](../appendices/glossary.md#durable-mark), [durable bound](../appendices/glossary.md#durable-bound), [group commit](../appendices/glossary.md#group-commit), [storage identity](../appendices/glossary.md#storage-identity), [copy id](../appendices/glossary.md#copy-id), [copy root](../appendices/glossary.md#copy-root), [poisoned log](../appendices/glossary.md#poisoned-log), [learner](../appendices/glossary.md#learner), [re-form](../appendices/glossary.md#re-form).
 
 ## The short answer
 
 When an fsync fails, the operating system may have thrown away the data it could not write.
 The next fsync can then succeed without writing anything.
 So Felix never retries: the first failed fsync stops the log for good, and it refuses every later write.
-This is called poisoning the log.
+Felix calls this poisoning the log.
 
 A poisoned log never recovers while it is open.
 It has to be closed and opened again, and the open must not trust the bytes the failed fsync left behind.
@@ -95,7 +95,7 @@ flowchart TD
     F["an fsync fails"] --> P["log poisoned:<br/>later writes refused,<br/>marker written"]
     P --> O{"the next open<br/>finds the marker"}
     O -->|"a Raft copy"| R["rotated: old directory kept,<br/>new copy id, empty log"]
-    O -->|"failed run was OnCommit"| C["cut back to the last sync"]
+    O -->|"failed run was on_commit"| C["cut back to the last sync"]
     O -->|"failed run was relaxed"| W["bytes past the last sync<br/>written again, then synced"]
     C --> S["state files written again,<br/>marker removed last"]
     W --> S
@@ -107,7 +107,7 @@ The first branch is the one a broker's shards take, and the next section explain
 The other two are the storage engine's own repair, for a log that is opened directly and is not a Raft copy.
 That repair goes by the marker's mode, not the mode of the run doing the open:
 
-- **Under `OnCommit`**, nothing past the last sync was acknowledged. The log is cut back to that point, as a power loss would have left it.
+- **Under `on_commit`**, nothing past the last sync was acknowledged. The log is cut back to that point, as a power loss would have left it.
 - **Under a relaxed mode**, those records were acknowledged, so they stay. Every byte past the last sync is written again before the sync, so the sync really reaches the device.
 
 Either way, the state files are written again from the values read.
@@ -117,7 +117,7 @@ The marker is removed last, so a crash part way repeats all of it.
 ### A Raft copy is replaced, not repaired
 
 Neither repair is safe for a per-shard Raft copy.
-Under `Periodic` or `None`, a `Quorum` leader can acknowledge a record once a majority has written it, before any of them has synced it.
+Under `periodic` or `none`, a `Quorum` leader can acknowledge a record once a majority has written it, before any of them has synced it.
 A copy cut back to its last sync could then have lost a record its group counted:
 
 1. The leader and one follower write a record, and it is acknowledged on their two writes.
@@ -126,9 +126,8 @@ A copy cut back to its last sync could then have lost a record its group counted
 
 The record would be lost with no machine losing power.
 So a poisoned log counts as losing the copy.
-The copy root is the code that opens every Raft copy on a broker, and decides whether a directory may keep its copy id.
-It checks for the marker before the log is opened, and rotates the copy.
-It moves the directory aside, unchanged, and starts an empty one under a new copy id.
+The **copy root** is the code that opens every Raft copy on a broker, and decides whether a directory may keep its copy id.
+It checks for the marker before the log is opened, and rotates the copy: it moves the directory aside, unchanged, and starts an empty one under a new copy id.
 
 The broker does not wait for a restart to do this.
 openraft stops a member whose log returns an error, and never starts it again.
@@ -167,7 +166,7 @@ The broker's `/ready` probe stays 200, because its other shards still serve.
 Until the copy hears a leader again, the broker reports it in three places:
 
 - `felix_broker_raft_shards_stopped_on_storage_error` counts it.
-- `felixctl inspect shard`, run against that broker, shows the term the copy stopped at and the storage error.
+- The broker's answer to an inspect request for the shard carries the term the copy stopped at and the storage error, in the `stopped` field of its Raft view. `felixctl inspect shard` does not print that field at this release.
 - A publish or subscribe for the shard on that broker is refused at once with `not_ready`, saying the copy was stopped by a storage error.
 
 The refusal leaves the error itself out, because it can name the broker's data paths.
@@ -325,4 +324,5 @@ Revert the change when you are done.
 ## What comes next
 
 This is the end of Part 3, which kept one copy's bytes honest on disk.
+It is also where the `device-42` record that Parts 2 and 3 followed leaves the story: from Part 4 on, each chapter picks its own examples.
 Part 4, [The wire](../part4/index.md), turns to the bytes between brokers and clients, and how a reader refuses what it cannot interpret.

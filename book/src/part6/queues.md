@@ -1,8 +1,16 @@
 # Queues: claims and the cursor
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 3 lines here rest on the mechanism it replaces. Also felix #3360 (a consumer group's claim becomes leader-held with a visibility lease, not an entry in the log; a failover redelivers claimed records): about 45 lines here rest on claim entries, including the short answer, the poll's steps, the listings and the exercise. Also felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 1 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. All are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How does a consumer group hand out work from a stream's log without copying it?
 
 *Terms used here:* [consumer group](../appendices/glossary.md#consumer-group), [claim](../appendices/glossary.md#claim), [visibility timeout](../appendices/glossary.md#visibility-timeout), [offset](../appendices/glossary.md#offset), [Raft group](../appendices/glossary.md#raft-group), [leader](../appendices/glossary.md#leader), [read index](../appendices/glossary.md#read-index), [snapshot](../appendices/glossary.md#snapshot), [dead letter](../appendices/glossary.md#dead-letter).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will have a shard's leader hold a consumer group's claims itself, under a visibility lease, where today each claim is an entry in the log. A change of leader will then hand claimed records out again ([#3360](https://github.com/GetFelix/felix/issues/3360)). Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). Much of this chapter will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -17,9 +25,11 @@ A poll is answered only once the claims it makes are in the log, and an acknowle
 
 ## How it works
 
+The cache, its watches and its counters each fold a cache shard's own log.
+A consumer group has no log of its own.
 [One kind of log, many semantics](../part1/one-log.md) gave the idea: a queue is a cursor over a stream's log.
-[Working a queue](../part7/working-a-queue.md) followed a worker through a poll, an acknowledgement and a failure.
 This chapter is the broker's side: what is written, what is kept in memory, and what a new leader finds.
+[Working a queue](../part7/working-a-queue.md), in Part 7, follows a worker through the same steps.
 
 ### A table about the log
 
@@ -58,9 +68,9 @@ flowchart LR
 Two things follow from putting them there.
 
 **Every member holds the table.**
-[A Raft group on the segment store](../part5/a-raft-group-on-the-segment-store.md) showed that applying a committed entry is the same act on every member.
-A group entry is folded when it is applied, so two members that applied the same entries hold equal tables.
-Only committed entries are applied, so a log tail that a later leader cuts never reached the table.
+A group entry is folded when it is applied, and applying a committed entry is the same act on every member, as [A Raft group on the segment store](../part5/a-raft-group-on-the-segment-store.md) showed.
+So two members that applied the same entries hold equal tables.
+A log tail that a later leader cuts was never committed, so it never reached the table.
 
 **Group entries take offsets.**
 In the figure, offsets 2 and 4 hold no record a reader receives.
@@ -100,7 +110,7 @@ Only the shard's leader serves its groups.
 For each group it serves, it builds a **tracker** from the table: the table's contents, plus what only a leader can know.
 
 That is mostly time.
-The tracker holds each claim's deadline on the leader's own monotonic clock, and an index of claims by deadline, so finding the lapsed ones costs what lapsed.
+The tracker holds each claim's deadline on the leader's own monotonic clock, and an index of claims by deadline, so finding the lapsed claims takes time in proportion to how many lapsed.
 It also holds the records owed again after a hand-back or a lapse, and the next offset never yet handed to anyone.
 
 A tracker is bound to the term it was built in.
@@ -130,13 +140,14 @@ A poll runs in this order.
 1. **Confirm the term.** The leader takes a read index, as [Reading safely](../part5/reading-safely.md) described, and waits until it has applied that far. A leader that was replaced without knowing it fails here, before it hands anything out.
 2. **Find the end.** Nothing at or past the commit is handed out. A record a later leader could still cut must not become somebody's work.
 3. **Expire.** Each claim whose deadline has passed becomes owed again.
-4. **Choose.** Owed records go first, lowest offset first, then new records from where the group last stopped. A group that preferred new records would starve its redeliveries behind a fast publisher. An owed record that has used up its attempts is not chosen, and becomes a dead letter.
+4. **Choose.** Owed records go first, lowest offset first, then new records from where the group last stopped. An owed record that has used up its attempts is not chosen, and becomes a dead letter.
 5. **Read.** The chosen offsets are read from the log. A data record is added to the answer with its attempt number. Anything else at a chosen offset is marked finished in the tracker and skipped.
 6. **Write the claim.** One claim entry names every record in the answer, with its attempt and the visibility. The poll is answered once that entry has applied.
 
 Three bounds keep one poll and one group from taking too much.
 A poll hands out at most 1,000 records, and stops reading after about 4 MiB of payload.
-A group has at most `FELIX_GROUP_MAX_IN_FLIGHT` records out at once on a shard, 10,000 by default, and a poll past that answers empty.
+A group has at most 10,000 records out at once on a shard, and a poll past that answers empty.
+On a Raft shard that number is fixed at this release: `RaftGroups` takes the built-in default and does not read `FELIX_GROUP_MAX_IN_FLIGHT`.
 
 ### Acknowledge, extend, hand back
 
@@ -145,8 +156,8 @@ If that closes a run from the cursor, the leader proposes an advance.
 If a lower record is still out, it proposes an ack entry for the one offset, so a later leader does not hand a finished record out again.
 The worker is answered once the entry has applied.
 
-The leader proposes while it holds the group's lock, and waits for the commit after releasing it.
-So many acknowledgements on one group are in flight together and commit together.
+The leader proposes while it holds the group's lock, and releases the lock before it waits for the entry to apply.
+So many acknowledgements on one group are in flight at once, and commit together.
 
 An acknowledgement for a record that was never handed out is refused.
 One that arrives after its claim lapsed is accepted: the work was done, and whoever else now holds the record will find it finished.
@@ -201,8 +212,7 @@ A member that installs the snapshot replaces its table with that one, forgets it
 
 ### Where groups are not served
 
-A cluster serves groups on a Raft shard once the fleet feature `raft_consumer_groups` is finalized, as it is in a new cluster.
-A broker built before group entries refuses an append that carries one, and its copy would stop there.
+A cluster serves groups on a Raft shard once the fleet feature `raft_consumer_groups` is finalized, which every 0.8 cluster does by itself when its first broker registers.
 
 An in-memory stream has no log, so a poll on one has nothing to hand out.
 A broker with no durable storage does not offer consumer groups at all.
@@ -312,7 +322,7 @@ cargo test -p felix-replication --features raft --lib raft::tests::groups::
 
 The rules the fold follows have a TLA+ model, `docs/formal/FelixRaftGroups.tla`.
 It has no claims, visibility or attempts in it, so the claim rules rest on the tests above.
-*TLA+ models*, in Part 9, explains what such a model checks.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 **Try breaking it.**
 In `RaftGroups::current_with`, make the new leader forget the claims in the table:
@@ -341,15 +351,13 @@ Revert the change when you are done.
 
 ## Operating notes
 
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
 ### Watch the in-flight limit
 
 <div class="in-production">
 
-**In production:** leave `FELIX_GROUP_MAX_IN_FLIGHT` at its default of 10,000, and watch `felix_group_polls_capped_total`. See [Limits](https://docs.getfelix.dev/features/queues/#limits).
+**In production:** expect a poll to answer empty while a group has 10,000 records out on a shard. Felix's docs name `FELIX_GROUP_MAX_IN_FLIGHT` and `felix_group_polls_capped_total` for this limit, but at this release a Raft shard reads neither: the limit stays at 10,000 and a capped poll there is not counted. See [Limits](https://docs.getfelix.dev/features/queues/#limits).
 
-**Why:** A poll past the limit answers empty until acknowledgements, hand-backs or lapsed claims free room. A count that keeps rising means workers are polling and not settling, and the group is waiting on visibility timeouts.
+**Why:** A poll past the limit answers empty until acknowledgements, hand-backs or lapsed claims free room. Workers that keep polling and do not settle leave the group waiting on visibility timeouts.
 
 </div>
 

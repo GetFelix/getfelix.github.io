@@ -1,0 +1,124 @@
+[[pin]]
+claim = "The listener is set by `FELIX_BROKER_METRICS_BIND`, `0.0.0.0:8080` by default"
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "let metrics_bind = std::env::var(\"FELIX_BROKER_METRICS_BIND\")"
+
+[[pin]]
+claim = "`0.0.0.0:8080` by default"
+file = "services/felix-broker-service/src/config.rs"
+pattern = "metrics_bind: SocketAddr::from(([0, 0, 0, 0], 8080)),"
+
+[[pin]]
+claim = "The control plane has its own listener, set by `FELIX_CONTROLPLANE_METRICS_BIND`, with the same default."
+file = "services/felix-controlplane-service/src/config/env.rs"
+pattern = "let metrics_bind = std::env::var(\"FELIX_CONTROLPLANE_METRICS_BIND\")"
+
+[[pin]]
+claim = "The first `FELIX_TENANT_METRICS_MAX` tenants a broker sees, 100 by default, get their own label."
+file = "services/felix-broker-service/src/config/limits.rs"
+pattern = "const DEFAULT_TENANT_METRICS_MAX: usize = 100;"
+
+[[pin]]
+claim = "every new tenant is counted under the label `_overflow`"
+file = "services/felix-broker-service/src/observability/tenants.rs"
+pattern = "pub(crate) const OVERFLOW_LABEL: &str = \"_overflow\";"
+
+[[pin]]
+claim = "`felix_tenant_metrics_overflow_total` counts each recording that went there"
+file = "services/felix-broker-service/src/observability/tenants.rs"
+pattern = "pub(crate) const OVERFLOW_TOTAL: &str = \"felix_tenant_metrics_overflow_total\";"
+
+[[pin]]
+claim = "keeps up to eight, and records with two atomic adds"
+file = "services/felix-broker-service/src/observability/tenants.rs"
+pattern = "const CACHED_TENANTS: usize = 8;"
+
+[[pin]]
+claim = "`felix_broker_shard_phase` is bounded at six series"
+file = "services/felix-broker-service/src/shards/lifecycle/metrics.rs"
+pattern = "/// Shards this broker holds, by phase. Bounded at six series."
+
+[[pin]]
+claim = "from 5 ms to 30 s for a switch-over"
+file = "services/felix-broker-service/src/shards/lifecycle/metrics.rs"
+pattern = "0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0,"
+
+[[pin]]
+claim = "from 100 ms to an hour for a move"
+file = "services/felix-broker-service/src/shards/lifecycle/metrics.rs"
+pattern = "0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0,"
+
+[[pin]]
+claim = "that folds samples into summaries every five seconds, scraped or not"
+file = "services/felix-broker-service/src/observability.rs"
+pattern = "const METRICS_UPKEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);"
+
+[[pin]]
+claim = "So the broker starts a plain thread, `felix-metrics-upkeep`"
+file = "services/felix-broker-service/src/observability.rs"
+pattern = ".name(\"felix-metrics-upkeep\".into())"
+
+[[pin]]
+claim = "when that is unset or does not parse, a service logs at `info`"
+file = "crates/server/felix-common/src/log_filter.rs"
+pattern = "pub const DEFAULT_LOG: &str = \"info\";"
+
+[[pin]]
+claim = "a bounded queue of 16,384 lines"
+file = "services/felix-broker-service/src/observability/log_writer.rs"
+pattern = "const QUEUED_LINES: usize = 16_384;"
+
+[[pin]]
+claim = "which waits at most 5 s so a dead disk cannot keep a panicking process alive"
+file = "services/felix-broker-service/src/observability/log_writer.rs"
+pattern = "const PANIC_FLUSH: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "a thread called `felix-log-writer` drains it"
+file = "services/felix-broker-service/src/observability/log_writer.rs"
+pattern = ".name(\"felix-log-writer\".into())"
+
+[[pin]]
+claim = "at most every 10 s per log"
+file = "crates/server/felix-storage/src/raft_log/slow.rs"
+pattern = "const WARN_EVERY: Duration = Duration::from_secs(10);"
+
+[[pin]]
+claim = "such as `durable stream shards run on Raft`"
+file = "services/felix-broker-service/src/node.rs"
+pattern = "tracing::info!(\"durable stream shards run on Raft\")"
+
+[[pin]]
+claim = "Tracing export is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set to a non-empty value."
+file = "services/felix-broker-service/src/observability.rs"
+pattern = "\"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT\","
+
+[[pin]]
+claim = "`felix_broker_heartbeat_age_seconds > 10` for 1 minute"
+file = "deploy/observability/prometheus/felix-alerts.yaml"
+pattern = "expr: felix_broker_heartbeat_age_seconds > 10"
+
+[[pin]]
+claim = "Liveness, with a default expiry of 15 s"
+file = "services/felix-controlplane-service/src/config.rs"
+pattern = "pub const DEFAULT_NODE_EXPIRY_TIMEOUT_MS: u64 = 15_000;"
+
+[[pin]]
+claim = "`felix_broker_raft_shards_stopped_on_storage_error > 0` for 15 minutes"
+file = "deploy/observability/prometheus/felix-alerts.yaml"
+pattern = "expr: felix_broker_raft_shards_stopped_on_storage_error > 0"
+
+[[pin]]
+claim = "at most 1000 per page"
+file = "services/felix-broker-service/src/serving/quic/streams/control/inspect.rs"
+pattern = "const MAX_SUBSCRIPTIONS_PAGE: usize = 1000;"
+
+[[pin]]
+claim = "need a token allowed `node.view` on `cluster:*`"
+file = "services/felix-broker-service/src/serving/quic/streams/control/inspect.rs"
+pattern = "/// Answer with this broker's view of `key`. Needs `node.view:cluster:*`, and"
+
+[[pin]]
+claim = "is recorded only when the log runs `OnCommit`"
+file = "crates/server/felix-storage/src/disk_log/sync.rs"
+pattern = "!matches!(self.mode, FsyncMode::OnCommit)"

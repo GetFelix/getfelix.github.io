@@ -1,0 +1,81 @@
+# Facts stated in book/src/part7/bindings.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The status is a 32-bit integer with named values."
+file = "crates/sdk/felix-capi/src/status.rs"
+pattern = "pub type FelixStatus = i32;"
+
+[[pin]]
+claim = "a panic is caught and becomes the status `FELIX_STATUS_PANIC`."
+file = "crates/sdk/felix-capi/src/status.rs"
+pattern = "pub const FELIX_STATUS_PANIC: FelixStatus = 11;"
+
+[[pin]]
+claim = "22 is `FELIX_STATUS_AUTH` and 27 is `FELIX_STATUS_OUTCOME_UNKNOWN`."
+file = "crates/sdk/felix-capi/src/status.rs"
+pattern = "pub const FELIX_STATUS_AUTH: FelixStatus = 22;"
+
+[[pin]]
+claim = "22 is `FELIX_STATUS_AUTH` and 27 is `FELIX_STATUS_OUTCOME_UNKNOWN`."
+file = "crates/sdk/felix-capi/src/status.rs"
+pattern = "pub const FELIX_STATUS_OUTCOME_UNKNOWN: FelixStatus = 27;"
+
+[[pin]]
+claim = "A code this build does not know falls to the general `FELIX_STATUS_ERROR`."
+file = "crates/sdk/felix-capi/src/status.rs"
+pattern = "_ => FELIX_STATUS_ERROR,"
+
+[[pin]]
+claim = "the caller reads it with `felix_last_error_message`."
+file = "crates/sdk/felix-capi/src/error.rs"
+pattern = "pub extern \"C\" fn felix_last_error_message() -> *const c_char {"
+
+[[pin]]
+claim = "An options struct starts with its own size, as the caller compiled it."
+file = "crates/sdk/felix-capi/src/client.rs"
+pattern = "/// `sizeof(FelixConnectOptions)` as the caller compiled it."
+
+[[pin]]
+claim = "`the_checked_in_header_is_current`, in `crates/sdk/felix-capi/tests/header.rs`"
+file = "crates/sdk/felix-capi/tests/header.rs"
+pattern = "fn the_checked_in_header_is_current() {"
+
+[[pin]]
+claim = "`felix-capi`, `felix-python` and `felix-typescript` are Apache-2.0, and that script walks all three."
+file = "scripts/check_license_graph.py"
+pattern = "\"crates/sdk/felix-typescript/Cargo.toml\","
+
+[[pin]]
+claim = "The conformance kit is AGPL-3.0, because it links a broker to run its fixture."
+file = "crates/testing/felix-conformance/Cargo.toml"
+pattern = "license = \"AGPL-3.0-only\""
+
+[[pin]]
+claim = "| Python | `crates/sdk/felix-python` | A native module built with PyO3 |"
+file = "crates/sdk/felix-python/Cargo.toml"
+pattern = "pyo3 = { version = "
+
+[[pin]]
+claim = "| Node.js and TypeScript | `crates/sdk/felix-typescript` | A native addon built with napi-rs |"
+file = "crates/sdk/felix-typescript/Cargo.toml"
+pattern = "napi = { version = \"2\""
+
+[[pin]]
+claim = "Its scenario `error.quorum_timeout_is_outcome_unknown` checks the same rule"
+file = "crates/testing/felix-conformance/scenarios.toml"
+pattern = "id = \"error.quorum_timeout_is_outcome_unknown\""
+
+[[pin]]
+claim = "dropping every packet, resetting connections, or stalling them."
+file = "crates/testing/felix-conformance/src/link.rs"
+pattern = "Self::Stall => \"stall\","
+
+[[pin]]
+claim = "`kind_for_code` in the Python binding and its twin in the Node.js binding have the same shape and the same first line."
+file = "crates/sdk/felix-python/src/errors.rs"
+pattern = "pub(crate) fn kind_for_code(code: &str, retry: RetryClass) -> Kind {"
+
+[[pin]]
+claim = "To read the catalogue itself, run `cargo run -q -p felix-conformance -- scenarios`."
+file = "crates/testing/felix-conformance/src/main.rs"
+pattern = "Some(\"scenarios\") => commands::run_scenarios(),"

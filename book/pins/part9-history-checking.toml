@@ -1,0 +1,131 @@
+# Facts in book/src/part9/history-checking.md, each with the felix line that proves it.
+
+[[pin]]
+claim = "`Campaign::run` starts three brokers and six clients."
+file = "crates/testing/felix-cluster/src/history/campaign.rs"
+pattern = "clients: 6,"
+
+[[pin]]
+claim = "`Campaign::run` starts three brokers and six clients."
+file = "crates/testing/felix-cluster/src/history/campaign.rs"
+pattern = "nodes: 3,"
+
+[[pin]]
+claim = "They write to three single-shard `Quorum` streams, `history-0` to `history-2`"
+file = "crates/testing/felix-cluster/src/history/campaign.rs"
+pattern = "lists: (0..3).map(|i| format!(\"history-{i}\")).collect(),"
+
+[[pin]]
+claim = "About one operation in five is a read instead of an append."
+file = "crates/testing/felix-cluster/src/history/workload.rs"
+pattern = "const READ_PERCENT: u64 = 20;"
+
+[[pin]]
+claim = "N->>N: wait 1 to 4 s"
+file = "crates/testing/felix-cluster/src/history/campaign.rs"
+pattern = "quiet: (Duration::from_secs(1), Duration::from_secs(4)),"
+
+[[pin]]
+claim = "N->>N: hold 2 to 6 s"
+file = "crates/testing/felix-cluster/src/history/campaign.rs"
+pattern = "hold: (Duration::from_secs(2), Duration::from_secs(6)),"
+
+[[pin]]
+claim = "aimed at a list leader 75% of the time"
+file = "crates/testing/felix-cluster/src/history/nemesis.rs"
+pattern = "leader_bias: 75,"
+
+[[pin]]
+claim = "C->>B: stop: wait up to 15 s for answers in flight"
+file = "crates/testing/felix-cluster/src/history/workload.rs"
+pattern = "const SETTLE_SENDS_TIMEOUT: Duration = Duration::from_secs(15);"
+
+[[pin]]
+claim = "the campaign waits up to 60 seconds for each shard to have a leader that takes a probe append"
+file = "crates/testing/felix-cluster/src/history/liveness.rs"
+pattern = "pub(super) const RECOVERY: Duration = Duration::from_secs(60);"
+
+[[pin]]
+claim = "The control plane's placement loop runs every 500 ms throughout"
+file = "crates/testing/felix-cluster/src/history/campaign.rs"
+pattern = "const PLACEMENT_INTERVAL: Duration = Duration::from_millis(500);"
+
+[[pin]]
+claim = "The broker refused with retry class `retry`, `retry_after` or `redirect`"
+file = "crates/testing/felix-cluster/src/history/workload.rs"
+pattern = "RetryClass::Retry | RetryClass::RetryAfter | RetryClass::Redirect"
+
+[[pin]]
+claim = "For 45 seconds it kills, pauses or partitions one broker at a time"
+file = "crates/testing/felix-cluster/tests/history/main.rs"
+pattern = "const DURATION: Duration = Duration::from_secs(45);"
+
+[[pin]]
+claim = "It requires at least 50 acknowledged appends"
+file = "crates/testing/felix-cluster/tests/history/main.rs"
+pattern = "history.acknowledged() >= 50,"
+
+[[pin]]
+claim = "at least 40 appends acknowledged at a known offset and at least half of the acknowledged ones"
+file = "crates/testing/felix-cluster/tests/history/main.rs"
+pattern = "at_known_offsets >= 40 && at_known_offsets * 2 >= history.acknowledged(),"
+
+[[pin]]
+claim = "At most 25 are printed in full, and the rest are counted"
+file = "crates/testing/felix-cluster/src/history/checker.rs"
+pattern = "const PRINTED_VIOLATIONS: usize = 25;"
+
+[[pin]]
+claim = "where a broker logs `a majority took the fence; opening the shard for writes`"
+file = "crates/testing/felix-cluster/src/history/leaders.rs"
+pattern = "a majority took the fence; opening the shard for writes"
+
+[[pin]]
+claim = "the main campaign uses the fixed seed `0x5eed_0001`"
+file = "crates/testing/felix-cluster/tests/history/main.rs"
+pattern = "const SEED: u64 = 0x5eed_0001;"
+
+[[pin]]
+claim = "CI multiplies the harness's waits by `FELIX_TEST_TIMEOUT_SCALE`, set to `3`"
+file = ".github/workflows/ci.yml"
+pattern = "FELIX_TEST_TIMEOUT_SCALE: \"3\""
+
+[[pin]]
+claim = "`history.yml` runs every night at 03:17 UTC"
+file = ".github/workflows/history.yml"
+pattern = "- cron: \"17 3 * * *\""
+
+[[pin]]
+claim = "one job each for the `all`, `adversarial` and `metadata` nemeses, 1,200 seconds each"
+file = ".github/workflows/history.yml"
+pattern = "'[\"all\",\"adversarial\",\"metadata\"]'"
+
+[[pin]]
+claim = "one job each for the `all`, `adversarial` and `metadata` nemeses, 1,200 seconds each"
+file = ".github/workflows/history.yml"
+pattern = "FELIX_HISTORY_DURATION_SECS: ${{ inputs.duration_secs || '1200' }}"
+
+[[pin]]
+claim = "Among them is `Cluster tests`, one job per suite: `routing`, `failures`, `history` and the rest."
+file = ".github/workflows/ci.yml"
+pattern = "suite: [routing, failures, history, rest]"
+
+[[pin]]
+claim = "the harness searches the binary for the partition code's refusal message"
+file = "crates/testing/felix-cluster/src/cluster/faults.rs"
+pattern = "const PARTITION_MARKER: &[u8] = b\"partitioned from this broker (fault injection)\";"
+
+[[pin]]
+claim = "`random_linearizable_histories_are_valid` generates 200 histories from a correct log"
+file = "crates/testing/felix-cluster/src/history/checker/tests.rs"
+pattern = "for seed in 0..200 {"
+
+[[pin]]
+claim = "send the same batch under the same sequence up to three times until a broker answers"
+file = "crates/testing/felix-cluster/src/history/workload.rs"
+pattern = "const IDEMPOTENT_ATTEMPTS: u32 = 3;"
+
+[[pin]]
+claim = "at least 10 acknowledged cache puts and 10 answered gets"
+file = "crates/testing/felix-cluster/tests/history/main.rs"
+pattern = "puts >= 10 && gets >= 10,"

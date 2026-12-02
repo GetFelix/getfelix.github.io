@@ -1,0 +1,76 @@
+# Facts stated in book/src/part3/retention-and-trimming.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "with `FELIX_DURABLE_RETENTION_BYTES` or `FELIX_DURABLE_RETENTION_SECONDS`"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "retention_bytes: parse_env(\"FELIX_DURABLE_RETENTION_BYTES\")?,"
+
+[[pin]]
+claim = "with `FELIX_DURABLE_RETENTION_BYTES` or `FELIX_DURABLE_RETENTION_SECONDS`"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "retention_age: parse_env::<u64>(\"FELIX_DURABLE_RETENTION_SECONDS\")?"
+
+[[pin]]
+claim = "Retention is off by default."
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "retention_bytes: None,"
+
+[[pin]]
+claim = "as `max_size_bytes` and `max_age_seconds`"
+file = "services/felix-controlplane-service/src/model/stream.rs"
+pattern = "pub max_size_bytes: Option<u64>,"
+
+[[pin]]
+claim = "every `FELIX_DURABLE_RETENTION_INTERVAL_SECONDS`, never on an append"
+file = "services/felix-broker-service/src/config/durable.rs"
+pattern = "retention_check_interval: parse_env::<u64>(\"FELIX_DURABLE_RETENTION_INTERVAL_SECONDS\")?"
+
+[[pin]]
+claim = "Retention runs every `FELIX_DURABLE_RETENTION_INTERVAL_SECONDS` (60)"
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "retention_check_interval: Duration::from_secs(60),"
+
+[[pin]]
+claim = "has not finalized the fleet feature `raft_head_trim`"
+file = "crates/server/felix-common/src/fleet.rs"
+pattern = "pub const RAFT_HEAD_TRIM: FleetFeature = FleetFeature::new(\"raft_head_trim\");"
+
+[[pin]]
+claim = "a stream that holds atomic commits, which takes no trim at all"
+file = "crates/server/felix-broker/src/broker/trim/proposed.rs"
+pattern = "refuse_commit_stream(handle, log, tail).await?;"
+
+[[pin]]
+claim = "counts `felix_broker_raft_retention_trims_refused_total`"
+file = "services/felix-broker-service/src/shards/raft/retention.rs"
+pattern = "pub(crate) const RETENTION_TRIMS_REFUSED: &str = \"felix_broker_raft_retention_trims_refused_total\";"
+
+[[pin]]
+claim = "logs a warning when its reason changes"
+file = "services/felix-broker-service/src/shards/raft/retention.rs"
+pattern = "if refused.as_ref() != Some(&why) {"
+
+[[pin]]
+claim = "A subscriber gets `subscribe_cursor_error` with the reason `too_old`, and `available` names the oldest offset still readable."
+file = "crates/protocol/felix-wire/src/client/message.rs"
+pattern = "/// For `too_old`, the oldest offset still retained. For `in_future`,"
+
+[[pin]]
+claim = "The purge waits for the fleet feature `raft_stream_purge`."
+file = "crates/server/felix-common/src/fleet.rs"
+pattern = "pub const RAFT_STREAM_PURGE: FleetFeature = FleetFeature::new(\"raft_stream_purge\");"
+
+[[pin]]
+claim = "The purge waits for the fleet feature `raft_stream_purge`."
+file = "services/felix-broker-service/src/shards/raft/retention.rs"
+pattern = ".supports(felix_common::fleet::RAFT_STREAM_PURGE)"
+
+[[pin]]
+claim = "only if the control plane logged that it gave up does a shard run without it"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "new cluster: gave up finalizing fleet features; finalize them with"
+
+[[pin]]
+claim = "Every 0.8 cluster finalizes it by itself; only if the control plane logged"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "    felix_common::fleet::RAFT_STREAM_PURGE,"

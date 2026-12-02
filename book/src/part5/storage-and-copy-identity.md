@@ -15,7 +15,7 @@ It gives the copy a new **copy id**, which makes it a member the group has never
 The old member id is never used again, so the forgotten promises can never be contradicted.
 The old directory is moved aside, untouched.
 
-Three checks decide when this happens, and all of them run before a copy's log is opened.
+Three checks decide when this happens, and all of them run before a copy's member opens.
 One at the start of the broker judges the last run.
 One in front of Raft judges the whole data directory.
 One per shard judges that shard's directory.
@@ -171,7 +171,7 @@ A directory that held only a copy file has no records, so it is reused.
 The new directory gets a new copy id, and fresh marks are synced before the open returns.
 Each step is synced before the next, and a crash part way leaves a directory that rotates again.
 
-The kept directory is not waste.
+The kept directory is still useful.
 Its records are still the best evidence of what that copy held, and [Re-forming a group](re-forming-a-group.md) reads them.
 
 ### The gate: a directory that went back whole
@@ -205,7 +205,7 @@ The gate has three outcomes:
 | **Behind** | The root is below a copy of its sequence, or older than the node's registration | The root gets a new storage id, the broker stops, and its restart registers under the new id |
 | **Unchecked** | The root holds marks, and nothing outside it has a copy to compare with | No member opens until a copy arrives |
 
-A root that is ahead of a copy simply crashed between its own write and the copy's, so it passes.
+A root that is ahead of a copy crashed between its own write and the copy's, so it passes.
 An unchecked root waits.
 The rule is that a hold ends on evidence, never on silence.
 A broker whose root is held answers "not ready" for its Raft shards, sets `felix_broker_raft_root_held` to 1, and logs why once.
@@ -295,7 +295,7 @@ What to notice:
 - The first eight are the checks in the second diagram. `NoMarks` and `OtherCopy` are its one question about the marks, split in two. The last, `Stopped`, belongs to a re-form.
 - `StorageId` is how one write at the root reaches every shard. No shard is touched until it opens.
 - `VoteBelowMark` and `LogBelowMark` are the two reasons that need the log open. Every other reason is found from the copy file and the marks alone.
-- The reason is stored with the kept directory, in a file named `rotated-by`. A re-form reads it to decide how far to trust what the directory holds.
+- What the reason means is stored with the kept directory, in a file named `rotated-by`: `power-cut` when the copy can have lost only an unsynced tail, as with `LogBelowMark`, and `restore` otherwise. A re-form reads it to decide how far to trust what the directory holds.
 
 ## What goes wrong if you get this wrong
 
@@ -352,7 +352,7 @@ With whole groups, `a_wiped_voter_never_votes_under_its_old_id_and_its_record_su
 The rules also have a TLA+ model, `docs/formal/FelixRaftIdentity.tla`.
 It runs three brokers through a write, a membership change and one fault, and checks that an acknowledged write survives and that each term has one leader.
 The same directory holds twins that drop one rule each, such as `FelixRaftIdentityNoStorageIdCheck.cfg`, and the model checker finds the lost write in each.
-*TLA+ models*, in Part 9, explains how such models are used.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains how such models are used.
 
 **Try breaking it.**
 In `begin_with`, in `run_state.rs`, stop comparing boots, so that a relaxed crash keeps the storage id whenever the crashed run recorded a boot at all:
@@ -379,8 +379,6 @@ Revert the change when you are done.
 **What an operator would see.** Nothing. The broker would start without the `gave it a new storage id` warning it should have logged, and its copies would rejoin their groups as if they had lost nothing. The damage would show only later, as a record a publisher was told is stored and no reader can find.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Putting a data directory back
 

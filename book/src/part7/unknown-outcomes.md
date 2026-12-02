@@ -18,8 +18,7 @@ It keeps the batch, and sends the same batch under the same sequence until a lea
 
 [Event and ack frames](../part4/event-and-ack-frames.md) defined the five retry classes a broker sends with an error.
 [Idempotent producers](../part4/idempotent-producers.md) showed what a shard's leader does with a batch it has seen before.
-This chapter is the client between the two.
-It describes the Rust client, which Felix's other clients are built on.
+This chapter is the Rust client between the two.
 
 ### Two kinds of failure
 
@@ -49,8 +48,7 @@ The broker may have applied it a moment before the connection failed.
 
 </div>
 
-Every retrying call in the cluster client runs under one **reconnect policy**.
-It has four settings:
+Every retrying call in the cluster client runs under the **reconnect policy** that [The cluster client](the-cluster-client.md#when-what-it-knows-is-wrong) introduced:
 
 | Setting | Default | What it bounds |
 | --- | --- | --- |
@@ -59,9 +57,7 @@ It has four settings:
 | `max_backoff` | 2 s | The longest any one wait may be |
 | `deadline` | none | The whole call, across every attempt and every wait |
 
-Each wait is a random time between zero and the ceiling.
-Every client of a cluster notices a failover at the same moment.
-Without the randomness they would all retry in step, and arrive together at the broker that has just taken over.
+Each wait is a random time between zero and the ceiling, so that clients do not retry in step after a failover.
 
 What the client does after a refusal follows from its class:
 
@@ -84,10 +80,8 @@ flowchart TD
 Three details shape those branches.
 
 **A remembered leader that refuses is forgotten.**
-[The cluster client](the-cluster-client.md) showed that the client remembers which broker leads each shard and publishes straight to it.
-A `retry` or a `redirect` from that broker means the client's memory is stale.
-So it drops the entry and sends again at once through the entry broker, which routes by what the cluster knows now.
-The same refusal from the entry broker means the cluster itself has not settled, as when a shard is between leaders, so the client backs off.
+A `retry` or a `redirect` from the broker the client remembered as a shard's leader means its memory is stale, so it sends again at once through the entry broker.
+The same refusal from the entry broker means the cluster has not settled, so the client backs off, as [The cluster client](the-cluster-client.md#when-what-it-knows-is-wrong) described.
 
 **A wait the broker asks for is respected, up to a limit.**
 A `retry_after` refusal may say how long to wait, in `retry_after_ms`.
@@ -188,12 +182,12 @@ The application starts a new producer, and accepts that the batch in question ma
 
 Through a cluster client, the producer does the resending itself.
 An unknown outcome is the one case it was built for, so it retries under the reconnect policy where a plain publish would stop.
-It reconnects between attempts, and forgets the leader it remembered, since that may be the broker that just failed.
+After each backoff it reconnects, and forgets the leader it remembered, since that may be the broker that just failed.
 A `not_leader` refusal names the shard's leader and its address, and the producer connects there and sends the same batch.
 It follows one such hop per attempt: a second refusal means the answer is still moving.
 Only when the policy is spent does the call fail, with the cursor left `InDoubt`.
 
-Two more rules keep the cursor honest.
+Two more rules govern the cursor.
 
 **Dropping a call does not cancel it.**
 Once a batch has been handed to the producer's task, it is sent and answered whether or not anyone is waiting.
@@ -219,7 +213,7 @@ After an unknown outcome on a batch of several records, any prefix of the batch 
 The same split applies to every other write.
 A cache write and a consumer group call are sent again only after a coded refusal that says nothing was applied.
 An atomic commit and a conditional publish are narrower still: only `not_leader` sends them again, because the broker checks that it leads before it applies anything.
-A lost answer to any of them is an `AckLost`, and it is returned.
+A lost answer to any of them is returned, not resent: as an `AckLost` for a commit or a conditional publish, and as a plain error for a cache write or a group call.
 Reads are different: reading twice does no harm, so a read is retried after any error that is not final, such as a refused credential.
 
 One code is made final in the client whatever class it arrives with.
@@ -288,9 +282,8 @@ What to notice:
 ## What goes wrong if you get this wrong
 
 **Resending an unknown outcome.**
-A client that treated `quorum_timeout` as retryable would write a second copy of every batch whose majority was merely slow.
-The application would see one success.
-The stream would hold the record twice, and no error was reported anywhere.
+A client that treated `quorum_timeout` as retryable would write a second copy of every batch whose majority was slow.
+The application would see one success, and the stream would hold the record twice with no error reported anywhere.
 
 **Treating a lost answer as a failure.**
 An application that reads `AckLost` as "not written" and moves on may later meet the record in the stream.
@@ -333,7 +326,6 @@ RetryClass::OutcomeUnknown => backoff,
 ```
 
 Before you run it, predict how many of the twenty codes in the first test now get the wrong answer.
-
 Run the decision tests again.
 Three fail.
 `every_code_from_the_entry_broker` stops at the first code it meets with that class:
@@ -351,8 +343,6 @@ Revert the change when you are done.
 **What an operator would see.** Nothing on the broker, and no errors in the application. After a slow commit or a failover, some records would be in a stream twice, at different offsets.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### A lost answer to a conditional publish
 

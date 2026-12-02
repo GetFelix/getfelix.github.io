@@ -24,13 +24,12 @@ The earlier chapters of this part described one client in detail.
 It finds the leader for every shard, follows a shard that moves, and decides which failures to retry.
 It resumes a subscription at exactly the next offset, and resends a write only where that is safe.
 
-All of that is easy to get nearly right.
-Most systems write a client per language, each speaking the wire protocol itself.
-Those clients then differ in small ways that no demo shows.
-They show when a broker stops at a bad moment, and one language's client loses records another would have kept.
+Small mistakes in that behaviour are easy to make.
+Most systems write a client per language, each speaking the wire protocol itself, and those clients differ in small ways.
+The differences show when a broker stops at a bad moment, and one language's client loses records another would have kept.
 
 Felix writes the behaviour once, and gives each language a **binding**: a thin layer that exposes one language's code to another.
-The cost is real.
+That has a cost.
 Building a binding needs a Rust toolchain, although installing one does not, because the packages ship compiled.
 A language that calls native code awkwardly is harder to serve.
 In return, a fix to reconnection reaches every language in the same release, and no language can drift.
@@ -98,9 +97,9 @@ Each binding maps those calls onto how its own language waits.
 **Python** has two surfaces over one client.
 The blocking surface runs a call to completion and releases the interpreter's global lock while it waits, so other Python threads keep running.
 The `asyncio` surface returns awaitables for the caller's event loop.
-Both run the work on one Tokio runtime shared by the whole process, and both hand back the same Python types.
+Each runs its work on a Tokio runtime shared by the whole process, not one per client, and both hand back the same Python types.
 
-**Node.js** has one surface, and every call returns a `Promise`.
+**Node.js** has one surface, and every call that waits on a broker returns a `Promise`.
 A library may not block Node's event loop, so there is no blocking form.
 napi-rs runs the work on its own Tokio runtime and settles the promise from there.
 
@@ -159,7 +158,7 @@ A client's own test suite tags each test with a scenario id and writes a results
 
 - A required scenario that is missing, failed or skipped fails the client. A skip does not satisfy a requirement.
 - An optional scenario may be left unclaimed, because a binding may not wrap every surface yet. It may not fail.
-- A result that names a scenario the catalogue does not have is reported. A misspelled tag would otherwise look like coverage.
+- A result that names a scenario the catalogue does not have is reported, and fails the client. A misspelled tag would otherwise look like coverage.
 
 The kit also runs a cluster for a suite to test against, and can break the client's link on purpose: dropping every packet, resetting connections, or stalling them.
 Felix's docs say CI is gated on each binding passing every required scenario.
@@ -194,7 +193,7 @@ What to notice:
 
 - `catch_unwind` is the whole reason this function exists. A panic that unwound into the caller's C frames would be undefined behaviour.
 - A failure sets the calling thread's last error, and a success clears it. A message read after a successful call is never a stale one.
-- The third arm reports a panic as a status like any other. The caller's program keeps running, and the message says it is a bug worth reporting.
+- The third arm reports a panic as a status like any other. The caller's program keeps running, and the message starts `felix panicked:`.
 
 ### Exactly one callback
 
@@ -249,9 +248,10 @@ The Python binding's blocking surface runs every call through `block_on`, in `cr
 
 Listing: A blocking Python call waits on the shared runtime with the interpreter's lock released.
 
-`runtime()` returns the one Tokio runtime for the process, created on first use.
-`py.detach` releases Python's global interpreter lock for as long as the closure runs.
-Without it, one thread waiting on a publish would stop every other Python thread in the process.
+What to notice:
+
+- `runtime()` returns the one Tokio runtime for the process, created on first use.
+- `py.detach` releases Python's global interpreter lock for as long as the closure runs. Without it, one thread waiting on a publish would stop every other Python thread in the process.
 
 ## What goes wrong if you get this wrong
 
@@ -306,7 +306,6 @@ match code {
 ```
 
 Before you run it, predict what a C# application is told when a broker answers `forbidden` with the class `outcome_unknown`.
-
 Run the status tests again.
 One fails, `outcome_unknown_wins_over_the_code`:
 
@@ -327,8 +326,6 @@ That last point is what the conformance suite is for.
 Its scenario `error.quorum_timeout_is_outcome_unknown` checks the same rule from outside, in every language, against a real broker.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Which client to use
 
@@ -351,4 +348,4 @@ Felix's production advice on this chapter's topics, kept here so it does not int
 ## What comes next
 
 This is the end of Part 7, which covered how an application reaches a cluster, in whichever language it is written.
-Part 8, *Security*, turns to what a client is allowed to do once it is connected: tokens, permissions, and how tenants are kept apart.
+[Part 8, Security](../part8/index.md), turns to what a client is allowed to do once it is connected: tokens, permissions, and how tenants are kept apart.

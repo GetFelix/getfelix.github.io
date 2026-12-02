@@ -1,8 +1,16 @@
 # A Raft group on the segment store
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 25 lines here rest on the mechanism it replaces. Also felix #3387 (storage reads only the version 9 formats; a segment of versions 2 to 8 is refused at open): about 2 lines here rest on older versions being read. All are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > How does openraft sit on top of a Felix log?
 
 *Terms used here:* [Raft](../appendices/glossary.md#raft), [Raft group](../appendices/glossary.md#raft-group), [openraft](../appendices/glossary.md#openraft), [member](../appendices/glossary.md#member), [term](../appendices/glossary.md#term), [generation](../appendices/glossary.md#generation), [offset](../appendices/glossary.md#offset), [committed](../appendices/glossary.md#committed), [relaxed broker](../appendices/glossary.md#relaxed-broker), [group commit](../appendices/glossary.md#group-commit), [head trim](../appendices/glossary.md#head-trim).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will read only version 9 segments, and will refuse an older one when it opens it ([#3387](https://github.com/GetFelix/felix/issues/3387)). Much of this chapter will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -72,7 +80,6 @@ The adapter is where that is made true:
 
 Nothing else is written.
 There is no second log that holds entries and is later applied to segments.
-A design with one would write every record twice, and would need its own recovery.
 
 The term is stored plus one for a reason from Part 3: a generation of zero already means "writer unknown".
 The adapter never reads such a record as an entry of term 0.
@@ -105,7 +112,6 @@ The codec turns each into a record kind:
 | One record of a conditional batch | A conditional piece, naming its place in the batch |
 | A conditional publish that landed at the wrong offset | A generation-start record: a blank |
 
-The last row needs a word.
 A conditional publish names the offset it expects.
 Only the leader's append knows the index the entry finally got.
 So the decision is made there, from the command and its index alone: at the expected index the record is stored, and anywhere else a blank is stored in its place.
@@ -149,7 +155,7 @@ This is safe only for entries that were never committed, and the adapter does no
 - The cut waits for every append still waiting on a flush. A flush that came back to find its entries gone would report the append as failed, and openraft stops a member whose log fails.
 
 A truncated entry was never committed.
-A `Leader` publisher answered under the lease may have been answered for one, which is the loss `Leader` consistency documents.
+A publisher on `Leader` consistency may still have been answered for one, which is the loss that level documents.
 [Terms, leases and fences](terms-leases-and-fences.md) covers when a leader may answer alone.
 
 ### The vote and the saved commit
@@ -261,7 +267,7 @@ Producer state comes from the producer marks in the records.
 A head trim's floor comes from the trim record, once the commit passes it.
 Delivery to subscribers is the broker's: the leader delivers the publisher's own batch from memory once it is committed, as [Fanout](../part2/fanout.md) showed, and nothing is decoded in apply for it.
 
-What apply must not do matters as much.
+Apply has two rules.
 It never skips an entry it cannot read: a group entry that does not decode stops the member.
 A member that skipped would hold a table unlike the others'.
 And it answers each run of entries only after the commit table has moved, so a publisher woken by its answer finds its commit already there.
@@ -313,7 +319,7 @@ Listing: Each kind of entry is stored as a kind of record.
 What to notice:
 
 - The first arm is the conditional publish. `blank_at` is asked with the entry's final index, and a command that is off its offset is stored as a blank.
-- A blank and a membership entry are written by the adapter itself. The codec is never asked to make one, and a command it encodes as either is refused.
+- The adapter itself picks the record kind for a blank and a membership entry. The codec only encodes the membership's payload, and a command it encodes as either kind is refused.
 - `generation`, computed just above, is the term plus one. It goes in the record's header, not its payload, so the term of an entry can be read without decoding it.
 - A trim is an ordinary command here. Its record sets the floor later, when the entry commits.
 
@@ -401,7 +407,7 @@ Some(generation) => Ok(generation.saturating_sub(1)),
 Before you run it, predict which term a record of unknown writer is now given.
 Run the adapter's tests again.
 One fails, `an_unknown_writer_is_never_a_term_zero_entry`.
-The test appends a record with generation zero under a real entry, and expects every read of it to be an error.
+The test appends a record with generation zero after a real entry, and expects every read of it to be an error.
 It stops at the first, where it asked for the log's state and expected an error.
 The panic message begins `state: LogState`, and prints the state it got instead.
 
@@ -413,7 +419,7 @@ Revert the change when you are done.
 
 ## Further reading
 
-- [Replication engine](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/replication-engine.md), "Raft log on the segment store": how each of openraft's storage calls maps onto the log. Parts of it predate commit on a written majority.
+- [Replication engine](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/replication-engine.md), "Raft log on the segment store": how each of openraft's storage calls maps onto the log. Parts of this page are out of date at this release.
 - [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Writing through openraft" and "Group runtime": the two signals from one append, and how a member is opened.
 - [Felix durable segment format](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/storage-format.md): the record kinds, and each state file in a shard's directory.
 - [openraft](https://github.com/databendlabs/openraft): the library, and the traits this chapter implements.

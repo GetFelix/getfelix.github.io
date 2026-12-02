@@ -2,7 +2,7 @@
 
 > How do a client and a broker agree on what they may send each other, without a version number?
 
-*Terms used here:* [frame](../appendices/glossary.md#frame), [flags](../appendices/glossary.md#flags), [control stream](../appendices/glossary.md#control-stream), [frame shape](../appendices/glossary.md#frame-shape), [fleet feature](../appendices/glossary.md#fleet-feature).
+*Terms used here:* [frame](../appendices/glossary.md#frame), [flags](../appendices/glossary.md#flags), [control stream](../appendices/glossary.md#control-stream), [frame shape](../appendices/glossary.md#frame-shape), [fleet feature](../appendices/glossary.md#fleet-feature), [feature bit](../appendices/glossary.md#feature-bit), [baseline](../appendices/glossary.md#baseline).
 
 ## The short answer
 
@@ -88,7 +88,7 @@ Every later decision reads those stored words, never the sender's own set.
 
 Offers are made per stream, not per connection, because each stream authenticates for itself.
 A one-way publish stream sends `Auth` too.
-It has no way to hear an answer, so a broker that refuses it just closes the stream.
+It has no way to hear an answer, so a broker that refuses it closes the stream without a reply.
 
 ### Which way a bit runs
 
@@ -103,9 +103,8 @@ A broker also advertises only what it can really serve.
 One with no durable storage does not offer consumer groups: a group's position would be lost at every restart.
 One that is not in a cluster does not offer `topology`, the request that lists a cluster's brokers.
 
-Guessing is costly, which is why nobody does it.
 A request type the broker does not know used to end its read loop, and the connection with it.
-`FEATURE_UNSUPPORTED` softened that: a broker that sets it answers an unknown request with an `unsupported` message and reads on.
+`FEATURE_UNSUPPORTED` changed that: a broker that sets it answers an unknown request with an `unsupported` message and reads on.
 Every 0.8 broker sets it, so a request added from here on does not always need a bit of its own.
 
 ### The baseline
@@ -114,8 +113,8 @@ Felix 0.8 starts fresh, with no upgrade path from 0.7.
 So the bits that existed when 0.8 was cut are no longer optional.
 They are the **baseline**:
 
-- A client must offer 13 of the 15 defined flags, and all but three of the features.
-- A broker must advertise all 15 flags, and every feature that does not depend on how it is configured.
+- A client must offer 13 of the 15 flags other than `FLAG_EXTENDED`, and all but three of the features.
+- A broker must advertise all 15 of those flags, and every feature that does not depend on how it is configured.
 
 The broker checks the client's offer first, before it looks at the token.
 An `Auth` that lacks any baseline bit, or carries no `client_flags` at all, is answered with the error `below_baseline`, and the stream is closed.
@@ -135,7 +134,7 @@ flowchart TD
 
 The baseline buys a simpler protocol.
 Neither side keeps a fallback for a peer without a baseline bit, so those branches are gone from the code.
-A broker always sends error codes, and a binary acknowledgement always carries its code and offset.
+A broker always sends error codes, and a binary acknowledgement always carries its code on a failure and its offset on a success that has one.
 [Subscribing](../part2/subscribing.md) relied on this: every 0.8 client reads offsets and the lag report, because both are baseline bits.
 
 What stays optional are the bits a client asks for only when its application wants them, because each costs something on every frame it changes.
@@ -167,10 +166,9 @@ So for a modulo stream the answer is byte for byte what it was before.
 
 Together these give the property in the chapter's title.
 Between two peers that have not agreed a feature, every frame is identical to the one they exchanged before the feature existed.
-There is nothing for an older decoder to trip over, because nothing changed.
 
 Unknown bits are treated by kind.
-An unknown feature bit in an offer is ignored: it names a request the reader will simply never use.
+An unknown feature bit in an offer is ignored: it names a request the reader will never use.
 An unknown flag on a frame is refused, because it changes where the fields are.
 
 ### What `ORIGINAL_V1_FLAGS` was for
@@ -327,15 +325,14 @@ That is `0x3FFF` against the frozen `0x1FFF`.
 A broker built this way would answer every default client with `below_baseline`, because a default client does not ask for the publisher.
 Revert the change when you are done.
 
-**What an operator would see.** Every client that had not asked for publishers would fail to connect, with a `below_baseline` error naming `missing flags 0x2000`. The broker would log `auth refused: client below the 0.8 baseline` for each attempt.
+**What an operator would see.** Every client that had not asked for publishers would fail to connect, with a `below_baseline` error naming `missing flags 0x2000`.
+The broker would log `auth refused: client below the 0.8 baseline` for each attempt.
 
 The refusal itself is checked from outside the broker by Felix's conformance runner.
 Its `a_peer_below_the_baseline_is_refused` case sends one `Auth` that lacks a single baseline flag and one that offers nothing.
 It expects `below_baseline` for both, never an `auth_ok`.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### A client refused with `below_baseline`
 

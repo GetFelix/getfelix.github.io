@@ -1,0 +1,86 @@
+# Facts stated in book/src/part4/negotiation-not-versions.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "The last bit of the feature word, `FEATURE_EXTENDED`, marks a second word of features."
+file = "crates/protocol/felix-wire/src/client/features.rs"
+pattern = "pub const FEATURE_EXTENDED: u32 = 0x8000_0000;"
+
+[[pin]]
+claim = "A client must offer 13 of the 15 flags other than `FLAG_EXTENDED`, and all but three of the features."
+file = "crates/protocol/felix-wire/src/client/baseline/tests.rs"
+pattern = "assert_eq!(CLIENT_BASELINE_FLAGS, 0x1FFF);"
+
+[[pin]]
+claim = "A client must offer 13 of the 15 flags other than `FLAG_EXTENDED`, and all but three of the features."
+file = "crates/protocol/felix-wire/src/client/baseline/tests.rs"
+pattern = "assert_eq!(CLIENT_BASELINE_FEATURES, 0x7B77_FFFF);"
+
+[[pin]]
+claim = "A broker must advertise all 15 of those flags"
+file = "crates/protocol/felix-wire/src/client/baseline/tests.rs"
+pattern = "assert_eq!(BROKER_BASELINE_FLAGS, 0x7FFF);"
+
+[[pin]]
+claim = "is answered with the error `below_baseline`, and the stream is closed."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::BelowBaseline => \"below_baseline\","
+
+[[pin]]
+claim = "One with no durable storage does not offer consumer groups"
+file = "crates/protocol/felix-wire/src/client/features.rs"
+pattern = "/// A broker with no durable storage never advertises it. A group whose position"
+
+[[pin]]
+claim = "Every 0.8 broker sets it, so a request added from here on does not always need a bit of its own."
+file = "crates/protocol/felix-wire/src/client/baseline.rs"
+pattern = "    | FEATURE_UNSUPPORTED"
+
+[[pin]]
+claim = "There are six: the publisher and the append time on delivered events"
+file = "crates/protocol/felix-wire/src/client/baseline.rs"
+pattern = "/// asks for only when its application wants them (`FEATURE_ACK_ON_COMMIT`,"
+
+[[pin]]
+claim = "It sends the field only for a jump-hash stream, and absent means modulo"
+file = "crates/protocol/felix-wire/src/client/message.rs"
+pattern = "/// How the stream maps routing keys to shards. Absent is `modulo`,"
+
+[[pin]]
+claim = "The only safe reading was the three flags that existed at the time, named `ORIGINAL_V1_FLAGS`."
+file = "crates/protocol/felix-wire/src/client/baseline/tests.rs"
+pattern = "assert_eq!(ORIGINAL_V1_FLAGS, 0x0007);"
+
+[[pin]]
+claim = "A head trim is one such request."
+file = "crates/protocol/felix-wire/src/client/features.rs"
+pattern = "/// it may still refuse every trim with `feature_not_enabled` until its fleet"
+
+[[pin]]
+claim = "`the_baselines_are_frozen` pins all six baseline words to literal values"
+file = "crates/protocol/felix-wire/src/client/baseline/tests.rs"
+pattern = "fn the_baselines_are_frozen() {"
+
+[[pin]]
+claim = "`bits_past_the_baseline_are_still_negotiated` offers a feature bit this build does not know"
+file = "crates/protocol/felix-wire/src/client/baseline/tests.rs"
+pattern = "fn bits_past_the_baseline_are_still_negotiated() {"
+
+[[pin]]
+claim = "`an_extension_word_goes_only_to_a_peer_that_offered_the_flag` covers each case of `answer_flags`."
+file = "crates/protocol/felix-wire/src/client/flags/tests.rs"
+pattern = "fn an_extension_word_goes_only_to_a_peer_that_offered_the_flag() {"
+
+[[pin]]
+claim = "with a `below_baseline` error naming `missing flags 0x2000`."
+file = "services/felix-broker-service/src/serving/quic/client_error.rs"
+pattern = "\"client does not offer the 0.8 baseline: missing flags {flags:#06x}, \\"
+
+[[pin]]
+claim = "The broker would log `auth refused: client below the 0.8 baseline` for each attempt."
+file = "services/felix-broker-service/src/serving/quic/streams/control/session.rs"
+pattern = "tracing::info!(?missing, \"auth refused: client below the 0.8 baseline\");"
+
+[[pin]]
+claim = "Its `a_peer_below_the_baseline_is_refused` case sends one `Auth` that lacks a single baseline flag"
+file = "crates/testing/felix-conformance/src/suite/commit.rs"
+pattern = "async fn a_peer_below_the_baseline_is_refused("

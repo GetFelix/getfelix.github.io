@@ -1,0 +1,81 @@
+# Facts stated in book/src/part7/unknown-outcomes.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "| `attempts` | 5 | How many times a call tries |"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "attempts: 5,"
+
+[[pin]]
+claim = "| `backoff` | 200 ms | The ceiling of the first wait. It doubles on each attempt |"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "backoff: Duration::from_millis(200),"
+
+[[pin]]
+claim = "| `max_backoff` | 2 s | The longest any one wait may be |"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "max_backoff: Duration::from_secs(2),"
+
+[[pin]]
+claim = "| `deadline` | none | The whole call, across every attempt and every wait |"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "deadline: None,"
+
+[[pin]]
+claim = "The client retries that for 5 seconds, counted from the first such answer."
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "pub(crate) const NOT_FOUND_GRACE: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "an acknowledgement that did not arrive within 30 seconds"
+file = "crates/sdk/felix-client/src/publish/ack.rs"
+pattern = "const ACK_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);"
+
+[[pin]]
+claim = "| `quorum_timeout` | The leader wrote the batch, and a majority did not confirm it in time |"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::QuorumTimeout"
+
+[[pin]]
+claim = "| `internal` | Something failed inside the broker, at a point it cannot place |"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "| ErrorCode::Internal"
+
+[[pin]]
+claim = "| `storage` | The storage layer failed, or a forwarded write did not commit in time |"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "| ErrorCode::Storage => RetryClass::OutcomeUnknown,"
+
+[[pin]]
+claim = "`every_code_from_the_entry_broker` lists all twenty codes with what follows each"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "pub const ALL: [ErrorCode; 20] = ["
+
+[[pin]]
+claim = "**At most 64 batches are in flight on a shard.**"
+file = "crates/sdk/felix-client/src/publish/idempotent.rs"
+pattern = "publish window and never more than 64 at once; against any other"
+
+[[pin]]
+claim = "A leader remembers a producer's newest 64 sequences."
+file = "crates/server/felix-broker/src/stream/producers.rs"
+pattern = "pub(crate) const WINDOW: usize = 64;"
+
+[[pin]]
+claim = "One code is made final in the client whatever class it arrives with."
+file = "crates/sdk/felix-client/src/error.rs"
+pattern = "retry: if code == ErrorCode::StaleClaim {"
+
+[[pin]]
+claim = "`stale_width` is excluded from the reroute."
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "&& !matches!(broker.code, ErrorCode::StaleClaim | ErrorCode::StaleWidth) =>"
+
+[[pin]]
+claim = "It follows one such hop per attempt: a second refusal means the answer is still moving."
+file = "crates/sdk/felix-client/src/publish/idempotent.rs"
+pattern = "// rather than through a forward. One hop: a correct cluster needs"
+
+[[pin]]
+claim = "holds a refusal from the leader, such as `sequence_gap` or `unknown_producer`."
+file = "crates/protocol/felix-wire/src/client/message/fields.rs"
+pattern = "UnknownProducer,"

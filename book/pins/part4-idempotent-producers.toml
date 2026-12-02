@@ -1,0 +1,79 @@
+[[pin]]
+claim = "showed `FLAG_BINARY_PUBLISH_IDEMPOTENT`"
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const FLAG_BINARY_PUBLISH_IDEMPOTENT: u16 = 0x0100;"
+
+[[pin]]
+claim = "The broker answers with 64 random bits."
+file = "crates/server/felix-broker/src/broker/publish.rs"
+pattern = "pub fn new_producer_id(&self) -> u64 {"
+
+[[pin]]
+claim = "the table is saved to a `producers` file each time a segment is sealed"
+file = "crates/server/felix-storage/src/disk_log/producers.rs"
+pattern = "    \"producers\""
+
+[[pin]]
+claim = "S -->|\"one of the last 64\"| D{\"same payloads?\"}"
+file = "crates/server/felix-storage/src/disk_log/producers.rs"
+pattern = "pub(crate) const WINDOW: usize = 64;"
+
+[[pin]]
+claim = "| A producer's recent batches | The newest 64 |"
+file = "crates/server/felix-storage/src/disk_log/producers.rs"
+pattern = "pub(crate) const WINDOW: usize = 64;"
+
+[[pin]]
+claim = "| Producers per shard | 4,096. Past that, the one written longest ago is forgotten |"
+file = "crates/server/felix-storage/src/disk_log/producers.rs"
+pattern = "pub(crate) const MAX_PRODUCERS: usize = 4096;"
+
+[[pin]]
+claim = "The Rust client keeps at most 64 batches unanswered for that reason."
+file = "crates/sdk/felix-client/src/publish.rs"
+pattern = "pub(crate) const IDEMPOTENT_PIPELINE_MAX: usize = 64;"
+
+[[pin]]
+claim = "a CRC-64 over the batch's record lengths and bytes"
+file = "crates/server/felix-storage/src/log.rs"
+pattern = "digest.update(&(payload.len() as u64).to_be_bytes());"
+
+[[pin]]
+claim = "refuses an idempotent publish with `not_leader`"
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/control/batch.rs"
+pattern = "reason: felix_wire::PublishRefusalReason::NotLeader {"
+
+[[pin]]
+claim = "A refusal reaches the client as a `publish_refused` message."
+file = "crates/protocol/felix-wire/src/client/message.rs"
+pattern = "    PublishRefused {"
+
+[[pin]]
+claim = "| A producer whose batches a purge removed | Its newest sequence only, as a tombstone |"
+file = "crates/server/felix-storage/src/disk_log/producers.rs"
+pattern = "Some(tombstone) if sequence <= tombstone.sequence => ProducerSequence::Retired,"
+
+[[pin]]
+claim = "When a log cannot tell what it holds of a cut batch, it refuses the resend with `sequence_expired`."
+file = "crates/server/felix-broker/src/broker/publish/proposed.rs"
+pattern = "None => return Err(BrokerError::SequenceExpired { sequence }),"
+
+[[pin]]
+claim = "`Unknown` is refused unless the sequence is 0."
+file = "crates/server/felix-broker/src/broker/publish/proposed.rs"
+pattern = "ProducerSequence::Unknown if sequence != 0 => {"
+
+[[pin]]
+claim = "A new leader answers `unknown_producer`."
+file = "crates/server/felix-broker/src/broker/publish.rs"
+pattern = "/// memory, and last as long as this leader does."
+
+[[pin]]
+claim = "`FelixRaftIdempotentMemory.cfg`"
+file = "docs/formal/FelixRaftIdempotentMemory.cfg"
+pattern = "TableFromLog = FALSE"
+
+[[pin]]
+claim = "The design also has a TLA+ model, `docs/formal/FelixRaftIdempotent.tla`."
+file = "docs/formal/FelixRaftIdempotent.tla"
+pattern = "MODULE FelixRaftIdempotent"

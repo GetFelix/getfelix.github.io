@@ -138,6 +138,13 @@ the site it loads Inter and JetBrains Mono from `/assets/fonts/`.
   the recommended or default setting, both taken from felix's docs. At most
   two per chapter; other advice goes in an "Operating notes" section before
   "Further reading". The markup is in `book/chapter-template.md`.
+- **Changes coming before the release.** The book targets a felix release, and
+  is written against a preview of it. When felix has decided to change
+  something a chapter describes before that release, the chapter says so: a
+  `<div class="coming-change">` box under its "Terms used here" line, for
+  readers, and a `<!-- Revisit before v0.8.0. ... -->` comment under its
+  title, naming the felix issue. `grep -rl "Revisit before" book/src` lists
+  them. Rewrite those chapters, and remove both, before the book is merged.
 - **Excerpts.** Quote felix with a line range from `felix-src/`, under an
   `expect` comment holding text from the first line, under an `expect-end`
   comment holding text from the last:
@@ -154,9 +161,7 @@ the site it loads Inter and JetBrains Mono from `/assets/fonts/`.
 
   The `Listing:` line becomes a numbered caption with a link to the quoted
   lines (`book/felix_book.py`). Line ranges keep book markers out of felix's source. `book/check_excerpts.py`
-  fails when a range has moved at either end, a felix path in backticks does not exist at
-  `FELIX_REF`, a felix source link names a tag or branch instead of
-  `{{felix_ref}}`, or an excerpt has no caption. Code written wrong on purpose
+  fails when a range has moved at either end, or an excerpt has no caption. Code written wrong on purpose
   for an exercise goes in a ` ```rust,broken ` fence, which labels it.
 - **Figures, appendices and glossary.** `book/felix_book.py` also numbers
   each `<p class="figure-caption">` as "Figure 2.3.1". It fills the appendix
@@ -166,13 +171,9 @@ the site it loads Inter and JetBrains Mono from `/assets/fonts/`.
   (`book/src/appendices/glossary.md`) and the file layout are written by hand.
   Each chapter opens with a "Terms used here" line linking glossary entries.
 - **Break-it exercises.** Each "Try breaking it" change is kept as a patch in
-  `book/breakits/`. After bumping `FELIX_REF`, run `python3 book/run_breakits.py`
-  to apply each one, run its tests, and compare the failures with the chapter.
+  `book/breakits/`, with what the chapter predicts in `breakits.toml`.
 - **Source links.** Write `https://github.com/GetFelix/felix/blob/{{felix_ref}}/<path>#L133-L144`;
   the `book/felix_book.py` preprocessor fills in the tag at build time.
-- **New felix release.** Bump `book/FELIX_REF` in a PR of its own. The excerpt
-  check lists each excerpt that moved; reread the chapters around them, don't
-  just fix the ranges.
 - **Diagrams.** Mermaid, in ` ```mermaid ` fences. `book/mermaid.min.js` and
   `book/mermaid-init.js` are written by `mdbook-mermaid install book`; rerun it
   when bumping mdbook-mermaid.
@@ -180,6 +181,51 @@ the site it loads Inter and JetBrains Mono from `/assets/fonts/`.
   quoted felix code keeps felix's licences. The rest of this repo is MIT.
 
 Pull requests upload the rendered book as the `book` artifact of the Pages run.
+
+### Keeping the book current
+
+The book states facts about one felix tag, `book/FELIX_REF`. Each kind of fact
+has a check that fails when felix no longer agrees, and names the line to reread:
+
+| Check | What it catches |
+| --- | --- |
+| `check_excerpts.py` | Quoted code moved or changed; a felix path no longer exists; a source link names a tag instead of `{{felix_ref}}`. |
+| `check_pins.py` | A number, default or limit a chapter states changed. Each is a "pin" in `book/pins/<part>-<slug>.toml`: the chapter's words, a felix file, and the line that proves them. |
+| `check_names.py` | A test, `FELIX_*` setting, metric, error code or `felixctl` command was renamed or removed. |
+| `check_docs_links.py` | A linked docs.getfelix.dev page or heading is gone. |
+| `check_style.py` | House rules: banned words, chapter shape, glossary links, a coming-change box without its comment (`--words` counts words). |
+| `run_breakits.py` | An exercise's promised test failure changed. Slow: it compiles felix. |
+
+Before a pull request, run `book/check.sh`. It runs the first five in a few
+seconds and prints PASS or FAIL for each; `--full` also builds the site and
+checks its links, `--breakits` also runs the exercises. CI runs the same quick
+checks on pull requests. Each script's docstring says how to read its output.
+
+**A new felix release.** With `book/` committed, run:
+
+```sh
+book/bump.sh v0.8.0
+```
+
+It fetches the tag, writes the worklist `book/bump-worklist.txt`, moves
+`felix-src/` and `FELIX_REF` to the tag, and runs `book/check.sh`. It does not
+commit. The worklist comes from `python3 book/affected.py OLD NEW`, which
+diffs the two tags and sorts the chapters: "reread fully" (lines they quote
+changed), "check these listings and pins" (their files changed elsewhere, with
+each excerpt's new line range), and "untouched". Reread the first group whole,
+fix what `check.sh` reports, run `python3 book/run_breakits.py`, and rewrite
+any chapter whose coming-change box (above) the release has made true.
+Reread around a moved excerpt before changing its numbers. Commit `FELIX_REF`
+and the fixes as one pull request.
+
+**Between releases.** The "Book drift" workflow runs the checks every Monday
+against felix's default branch. It never fails; its job summary lists what
+has drifted since `FELIX_REF`, so the work for the next bump is visible early.
+
+**What the checks cannot see.** Behaviour a chapter describes in prose, with no
+number, name or quoted line. Only a reread finds that, and `affected.py` says
+which chapters need one. When you write such a sentence, pin a line of felix
+that would change if it stopped being true.
 
 ## Search
 

@@ -1,0 +1,71 @@
+# Facts stated in book/src/part7/publishing-from-a-client.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "leave `FELIX_PUB_SHARD_STREAMS` at its default of 4"
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_PUB_SHARD_STREAMS: usize = 4;"
+
+[[pin]]
+claim = "about 97 MB/s with 16 shard streams, 125 MB/s with 4 and 162 MB/s with none"
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "/// (Azure, 48 shards, 256 B acked: 16 about 97 MB/s, 4 about 125, 0 about"
+
+[[pin]]
+claim = "The streams are capped, at 4 per broker by default."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_PUB_SHARD_STREAMS: usize = 4;"
+
+[[pin]]
+claim = "`publish_inflight_bytes`, 4 MiB by default."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_PUBLISH_INFLIGHT_BYTES: usize = 4 * 1024 * 1024;"
+
+[[pin]]
+claim = "at most `publish_queue_depth` frames, 64 by default."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_PUBLISH_QUEUE_DEPTH: usize = 64;"
+
+[[pin]]
+claim = "a **publish window**, 256 by default"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_PUBLISH_WINDOW: u32 = 256;"
+
+[[pin]]
+claim = "any name starting with `felix.`, which the broker keeps for itself."
+file = "crates/sdk/felix-client/src/publish/headers.rs"
+pattern = "const RESERVED_PREFIX: &str = \"felix.\";"
+
+[[pin]]
+claim = "it counts these in `felix_client_publish_cancelled_after_enqueue_total`."
+file = "crates/sdk/felix-client/src/publish/send.rs"
+pattern = "t_counter!(\"felix_client_publish_cancelled_after_enqueue_total\").increment(1);"
+
+[[pin]]
+claim = "- **`HashStream`**, the default, picks the writer by hashing the stream's name."
+file = "crates/sdk/felix-client/src/publish/routing.rs"
+pattern = "/// publishes share one writer and stay in order. The default."
+
+[[pin]]
+claim = "with the error code `stale_width`, and writes none of it."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "StaleWidth,"
+
+[[pin]]
+claim = "answered with the code `overloaded` and the retry class `retry_after`"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "/// - `retry_after` (`overloaded`, `not_found`): back off, for at least as long"
+
+[[pin]]
+claim = "the binary layout has no field for a shard, so the client sends that one as JSON."
+file = "crates/sdk/felix-client/src/publish.rs"
+pattern = "/// Sent as JSON, since the binary frames have no room for a shard. Fails"
+
+[[pin]]
+claim = "their answers keep the order they were sent in, because the producer depends on it."
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/order.rs"
+pattern = "//! request order only among its idempotent publishes, which need it: a"
+
+[[pin]]
+claim = "let wire_bytes = wire_bytes.clamp(1, self.limit).min(1);"
+file = "crates/sdk/felix-client/src/publish/admission.rs"
+pattern = "let wire_bytes = wire_bytes.clamp(1, self.limit);"

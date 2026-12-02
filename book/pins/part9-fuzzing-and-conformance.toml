@@ -1,0 +1,101 @@
+# Facts stated in book/src/part9/fuzzing-and-conformance.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Felix has seventeen targets"
+file = ".github/workflows/ci.yml"
+pattern = "# Seventeen targets; keep the whole job inside a few minutes."
+
+[[pin]]
+claim = "runs `task fuzz` with `FUZZ_SECONDS=30`"
+file = ".github/workflows/ci.yml"
+pattern = "FUZZ_SECONDS: \"30\""
+
+[[pin]]
+claim = "`fuzz-nightly.yml` starts at 03:17 UTC"
+file = ".github/workflows/fuzz-nightly.yml"
+pattern = "- cron: \"17 3 * * *\""
+
+[[pin]]
+claim = "a default budget of 1500 seconds each"
+file = ".github/workflows/fuzz-nightly.yml"
+pattern = "SECONDS_PER_TARGET: ${{ inputs.seconds || '1500' }}"
+
+[[pin]]
+claim = "On Sundays, `cargo fuzz cmin` drops inputs that add no coverage."
+file = ".github/workflows/fuzz-nightly.yml"
+pattern = "echo \"cmin runs on Sundays or on request\""
+
+[[pin]]
+claim = "an input that takes longer than 30 seconds counts as a crash"
+file = ".github/workflows/fuzz-nightly.yml"
+pattern = "-max_total_time=\"$SECONDS_PER_TARGET\" -timeout=30 -print_final_stats=1"
+
+[[pin]]
+claim = "A run started by hand with `task fuzz` defaults to 60 seconds a target."
+file = "Taskfile.yml"
+pattern = "SECONDS: '{{.FUZZ_SECONDS | default \"60\"}}'"
+
+[[pin]]
+claim = "capped at 10 seconds"
+file = "crates/server/felix-replication/src/peer.rs"
+pattern = "pub(crate) const RAFT_MAX_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);"
+
+[[pin]]
+claim = "No batch inflates past 16 MiB."
+file = "crates/server/felix-kafka/src/records/decode.rs"
+pattern = "pub(crate) const MAX_BATCH_BYTES: usize = 16 * 1024 * 1024;"
+
+[[pin]]
+claim = "have a `fuzzing` feature for this"
+file = "crates/server/felix-kafka/Cargo.toml"
+pattern = "fuzzing = []"
+
+[[pin]]
+claim = "The `kafka_records` target found two faults in version 0.18 of it."
+file = "vendor/VENDORED.toml"
+pattern = "version = \"0.18.0\""
+
+[[pin]]
+claim = "holds 55 packets written by rumqttc 0.25.1"
+file = "crates/protocol/felix-mqtt-wire/tests/vectors/rumqttc.txt"
+pattern = "# Encodings written by rumqttc 0.25.1, one per line: version, name, hex."
+
+[[pin]]
+claim = "runs 2,000 seeds of noise"
+file = "crates/protocol/felix-wire/tests/wire_fuzz.rs"
+pattern = "for seed in 0..2_000 {"
+
+[[pin]]
+claim = "A client that does not offer the 0.8 baseline must get `below_baseline`"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::BelowBaseline => \"below_baseline\","
+
+[[pin]]
+claim = "must be refused with `invalid_request`"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::InvalidRequest => \"invalid_request\","
+
+[[pin]]
+claim = "the source of truth for cross-language encoding/decoding"
+file = "crates/protocol/felix-wire/tests/vectors/README.md"
+pattern = "These vectors are the source of truth for cross-language encoding/decoding."
+
+[[pin]]
+claim = "The exception is four MQTT 5 packets where rumqttc orders properties differently"
+file = "crates/protocol/felix-mqtt-wire/tests/golden.rs"
+pattern = "/// Vectors whose property order differs from ours."
+
+[[pin]]
+claim = "At this release all 16 header bits are defined or are `FLAG_EXTENDED`"
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "| FLAG_EVENT_BATCH_TIMESTAMPS;"
+
+[[pin]]
+claim = "`raft_deadline` reads the sender's deadline from bytes 2 to 6 without a full decode."
+file = "crates/server/felix-replication/src/peer.rs"
+pattern = "body.get(2..6)"
+
+[[pin]]
+claim = "The input is a file in `tests/fixtures/`, not bytes rebuilt by a helper."
+file = "crates/server/felix-kafka/tests/decode_bounds.rs"
+pattern = "include_bytes!(\"fixtures/record_delta_overflow\")"

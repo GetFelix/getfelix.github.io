@@ -142,7 +142,7 @@ sequenceDiagram
 
 <p class="figure-caption">Reads share rounds. A burst costs two rounds at most, however many reads are in it.</p>
 
-The rule about a round already out is the important one.
+A late read waits for the next round for this reason.
 That round's heartbeat was sent before the late read began.
 A write answered between the heartbeat and the read would be missing from its answer.
 Only a round asked after a read arrived can confirm it.
@@ -164,8 +164,8 @@ A stream read that fails this way is answered `not_ready`, which a client retrie
 ### Followers serve readers too
 
 A subscription does not have to be on the shard's leader.
-[Subscribing across brokers](../part7/subscribing-across-brokers.md) covered which broker a client ends up on.
-This is what a follower may serve.
+[Subscribing across brokers](../part7/subscribing-across-brokers.md) covers which broker a client ends up on.
+Here is what a follower may serve.
 
 A follower delivers from its own log, up to its own read bound.
 Its subscribers see only committed records, in the same order, at the same offsets.
@@ -230,8 +230,8 @@ If the follower's log holds a trim that its commit has not yet passed, a read be
 
 The `ReadIndex` message is one that an older build does not know.
 So it waits for the fleet feature `raft_follower_read`.
-Until that is finalized, a follower does not pass the barrier at all.
-It answers these reads with a redirect to the leader when it knows one, and with `not_ready` otherwise.
+Every 0.8 cluster finalizes it by itself, and only a cluster whose control plane logged that it gave up runs without it until an operator finalizes it ([Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself)).
+Without it, a follower does not pass the barrier at all: it answers these reads with a redirect to the leader when it knows one, and with `not_ready` otherwise.
 A broker that runs alone has the feature from the start.
 
 ### What a consistency level promises a reader
@@ -249,8 +249,10 @@ That is the property the round exists for.
 
 ### Watches are not gets
 
-A cache watch is served by any member that knows its leader, and takes no round.
+A cache watch is served by any member that knows its leader.
+A watch that asks only for changes takes no round.
 It starts at that member's applied edge and follows the changes from there.
+A watch that first asks for the current values passes the read barrier above, so those values include every put answered before it began.
 A follower that is behind can hand a watch a value older than one the client just read with a get.
 The newer value is committed, and arrives as a change once the follower applies it.
 [Caches and watches from a client](../part7/cache-and-watches.md#what-a-reader-can-rely-on) covers what an application may rely on.
@@ -349,7 +351,7 @@ The exercise below makes this change.
 **Letting a late read join a round already out.**
 The round's heartbeat left before the read began.
 A write answered in between is not covered, and the read is confirmed without it.
-Batching reads invites exactly this, and it is why a late read waits for the next round.
+Batching reads makes this easy to get wrong, and it is why a late read waits for the next round.
 
 **A follower that reads without asking.**
 The leader answers a trim to offset 100.
@@ -414,21 +416,7 @@ It has a twin for each step this chapter described.
 `FelixRaftReadsNoRound` skips the majority, `FelixRaftReadsNoBlankBarrier` reads before the term has opened, and `FelixRaftReadsSkipsAnswered` is the exercise above.
 The model checker finds a stale read in each.
 `docs/formal/FelixHeadTrim.tla` does the same for the barrier, with `FelixHeadTrimFollowerNoReadIndex`, `FelixHeadTrimLeaderNoReadIndex` and `FelixHeadTrimTailNoReadIndex`.
-*TLA+ models*, in Part 9, explains what such a model checks.
-
-## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
-### Finalize `raft_follower_read` after an upgrade
-
-<div class="in-production">
-
-**In production:** once every broker runs a release that has it, finalize `raft_follower_read`. A new cluster starts with it finalized. See [Upgrades](https://docs.getfelix.dev/deployment/upgrades/#raft_follower_read).
-
-**Why:** Until it is finalized, a follower sends every resume from an offset to the shard's leader, so the leader serves all of a shard's catch-up reads. Afterwards a follower serves them itself, once it has applied a read index its leader gave it.
-
-</div>
+[TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 ## Further reading
 

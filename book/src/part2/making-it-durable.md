@@ -1,8 +1,16 @@
 # Making it durable
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 1 lines here rest on the mechanism it replaces. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > When is a record safe, and how does one fsync serve many publishers?
 
-*Terms used here:* [Raft](../appendices/glossary.md#raft), [committed](../appendices/glossary.md#committed), [quorum consistency](../appendices/glossary.md#quorum-consistency), [leader consistency](../appendices/glossary.md#leader-consistency), [lease](../appendices/glossary.md#lease), [fleet feature](../appendices/glossary.md#fleet-feature), [finalize](../appendices/glossary.md#finalize), [relaxed broker](../appendices/glossary.md#relaxed-broker), [storage identity](../appendices/glossary.md#storage-identity), [poisoned log](../appendices/glossary.md#poisoned-log).
+*Terms used here:* [Raft](../appendices/glossary.md#raft), [committed](../appendices/glossary.md#committed), [quorum consistency](../appendices/glossary.md#quorum-consistency), [leader consistency](../appendices/glossary.md#leader-consistency), [lease](../appendices/glossary.md#lease), [fleet feature](../appendices/glossary.md#fleet-feature), [finalize](../appendices/glossary.md#finalize), [relaxed broker](../appendices/glossary.md#relaxed-broker), [storage identity](../appendices/glossary.md#storage-identity), [copy id](../appendices/glossary.md#copy-id), [learner](../appendices/glossary.md#learner), [segment](../appendices/glossary.md#segment), [sealed segment](../appendices/glossary.md#sealed-segment), [group commit](../appendices/glossary.md#group-commit), [durable bound](../appendices/glossary.md#durable-bound), [poisoned log](../appendices/glossary.md#poisoned-log).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -44,7 +52,7 @@ The fsync mode, `FELIX_DURABLE_FSYNC_MODE`, sets when a broker's logs move recor
 | `on_commit` | As part of every append | Nothing that was acknowledged |
 
 A shard's Raft log follows these modes only once the fleet feature `raft_written_commit` is finalized.
-A new cluster finalizes it at once. An upgraded cluster waits for an operator to do so.
+Every 0.8 cluster starts as a new cluster, and finalizes it by itself when its first broker registers.
 Without it, a Raft log fsyncs on every commit, whatever the mode.
 Under `none`, a Raft log flushes once a second instead of only at a seal, because nothing else would move its flushed position.
 
@@ -77,7 +85,8 @@ And a stream answers early only while it is keeping up: once 256 of its batches 
 That slows the publishers to the pace at which the group commits.
 
 In every row, subscribers still get the batch only once it is committed.
-The answer can come early. Delivery never does.
+The answer can come early.
+Delivery never does.
 
 ### What Raft counts
 
@@ -88,9 +97,9 @@ On a broker that fsyncs on commit, the callback waits for the fsync.
 So a commit means a majority of copies have the entry on their devices, and so does every follower's answer to the leader.
 
 A broker on `periodic` or `none` is a **relaxed** broker.
-In a new cluster, the fleet feature `raft_written_commit` is finalized at the start.
-A relaxed broker's Raft logs then report an entry as soon as it is written, before the fsync.
-That makes commits faster, and it would be unsafe on its own: a power cut could take an entry the group counted.
+With `raft_written_commit` finalized, as it is in every 0.8 cluster, a relaxed broker's Raft logs report an entry as soon as it is written, before the fsync.
+That makes commits faster.
+On its own it would be unsafe, because a power cut could take an entry the group counted.
 What makes it safe is that a relaxed broker that comes back from a machine crash takes a new storage identity.
 Each of its copies comes back under a new copy id that has never voted, and rejoins its group as a learner.
 The old copy id never votes again, so a copy that may have lost counted entries cannot vote with them.
@@ -102,7 +111,7 @@ With the feature finalized, an acknowledged record is lost only if a majority of
 
 **In production:** check that group commit is working with the dashboard's group-commit panel. Under concurrent publishers, `felix_storage_sync_batch_appends` should be well above 1. See [Fsync mode](https://docs.getfelix.dev/deployment/production/#fsync-mode).
 
-**Why:** `on_commit` costs one device flush per commit, about 4 ms on typical NVMe. Shared by many publishers, that cost is paid once per flush, not once per publish. A value near 1 means appends are waiting on the device one at a time.
+**Why:** `on_commit` costs one device flush per commit, and how long that takes depends on the device and the OS ([Measuring performance honestly](../part9/measuring-performance.md#the-numbers-this-book-has-quoted) gives the measured figures). Shared by many publishers, that cost is paid once per flush, not once per publish. A value near 1 means appends are waiting on the device one at a time.
 
 </div>
 

@@ -1,0 +1,86 @@
+# Facts stated in book/src/part2/a-publish-arrives.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Every message on it is a **frame**: a 12-byte header, then a body."
+file = "crates/protocol/felix-wire/src/client/frame.rs"
+pattern = "pub const LEN: usize = 12;"
+
+[[pin]]
+claim = "The header's 16 **flags** say how the body is laid out"
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const FLAG_EXTENDED: u16 = 0x8000;"
+
+[[pin]]
+claim = "`felix_broker_json_publishes_total` counts the JSON publishes a broker receives"
+file = "services/felix-broker-service/src/serving/quic/handlers/publish.rs"
+pattern = "metrics::counter!(\"felix_broker_json_publishes_total\", \"frame\" => frame).increment(1);"
+
+[[pin]]
+claim = "Felix measured 895.6 and 925.8 MB/s for binary frames against 645.8 MB/s for JSON"
+file = "docs/perf-investigation-sharding-ceiling.md"
+pattern = "| keyed | 645.8 MB/s (us=28) | **895.6 / 925.8 MB/s** (us=21) |"
+
+[[pin]]
+claim = "The Rust client also still has explicit JSON publish methods, marked deprecated."
+file = "crates/sdk/felix-client/src/publish.rs"
+pattern = "#[deprecated("
+
+[[pin]]
+claim = "An idempotent publish, which a client may safely send again, is refused with `not_leader`"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::NotLeader => \"not_leader\","
+
+[[pin]]
+claim = "set tenant quotas (`FELIX_TENANT_PUBLISH_BYTES_PER_SEC`"
+file = "services/felix-broker-service/src/config/limits.rs"
+pattern = "bytes_per_sec: number(\"FELIX_TENANT_PUBLISH_BYTES_PER_SEC\", 0)?,"
+
+[[pin]]
+claim = "`FELIX_TENANT_PUBLISH_MSGS_PER_SEC` or `FELIX_TENANT_PUBLISH_QUOTAS`"
+file = "services/felix-broker-service/src/config/limits.rs"
+pattern = "tenant_publish_overrides: match get(\"FELIX_TENANT_PUBLISH_QUOTAS\") {"
+
+[[pin]]
+claim = "up to 64 publishes or 1 MiB"
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/worker.rs"
+pattern = "const CLAIM_MAX_JOBS: usize = 64;"
+
+[[pin]]
+claim = "up to 64 publishes or 1 MiB"
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/worker.rs"
+pattern = "const CLAIM_MAX_BYTES: usize = 1024 * 1024;"
+
+[[pin]]
+claim = "It is dropped, unless `FELIX_PUB_INGRESS_WAIT` is on"
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "std::env::var(\"FELIX_PUB_INGRESS_WAIT\")"
+
+[[pin]]
+claim = "It is refused at once with a retryable `overloaded`"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::Overloaded => \"overloaded\","
+
+[[pin]]
+claim = "The one for this chapter is `a_flooding_tenant_is_refused_and_counted_while_a_quiet_one_gets_in`."
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/tests.rs"
+pattern = "fn a_flooding_tenant_is_refused_and_counted_while_a_quiet_one_gets_in() {"
+
+[[pin]]
+claim = "It builds a queue with room for 8 jobs and a share of 2"
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/tests.rs"
+pattern = "super::super::tests::context_with(Arc::new(PublishScheduler::new(1, 8, 2)));"
+
+[[pin]]
+claim = "the test expects 14 of them to be refused"
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/tests.rs"
+pattern = "assert_eq!(flooded, 14);"
+
+[[pin]]
+claim = "A second test of the same rule, `a_flooding_tenant_does_not_starve_a_quiet_one`, fails with it."
+file = "services/felix-broker-service/src/serving/quic/handlers/publish/scheduler/fair_queue/tests.rs"
+pattern = "fn a_flooding_tenant_does_not_starve_a_quiet_one() {"
+
+[[pin]]
+claim = "**What an operator would see.** `felix_tenant_publish_queue_full_total`, labelled by tenant"
+file = "services/felix-broker-service/src/observability/tenants.rs"
+pattern = "pub(crate) const QUEUE_FULL_TOTAL: &str = \"felix_tenant_publish_queue_full_total\";"

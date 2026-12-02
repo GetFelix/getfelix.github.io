@@ -1,0 +1,91 @@
+# Facts stated in book/src/part4/frames-and-flags.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Every message between a client and a broker is a frame: a 12-byte header, then a body."
+file = "crates/protocol/felix-wire/src/client/frame.rs"
+pattern = "/// The fixed 12-byte header in front of every frame, in network byte order."
+
+[[pin]]
+claim = "- **Magic** is the bytes `FLX1`."
+file = "crates/protocol/felix-wire/src/client/frame.rs"
+pattern = "pub const MAGIC: u32 = 0x464C5831;"
+
+[[pin]]
+claim = "- **Version** is the frame format's version, 1."
+file = "crates/protocol/felix-wire/src/client/frame.rs"
+pattern = "pub const VERSION: u16 = 1;"
+
+[[pin]]
+claim = "With no flags set, the body is a JSON message"
+file = "crates/protocol/felix-wire/src/client/message.rs"
+pattern = "Frame::new(0, Bytes::from(payload))"
+
+[[pin]]
+claim = "| `FLAG_BINARY_PUBLISH_BATCH` | The body is a binary batch of records, not JSON."
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const FLAG_BINARY_PUBLISH_BATCH: u16 = 0x0001;"
+
+[[pin]]
+claim = "| `FLAG_BINARY_PUBLISH_ACKED` | The batch starts with a request id and an ack mode"
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const FLAG_BINARY_PUBLISH_ACKED: u16 = 0x0008;"
+
+[[pin]]
+claim = "| `FLAG_BINARY_PUBLISH_KEYED` | A routing key follows, and it picks the batch's shard. |"
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const FLAG_BINARY_PUBLISH_KEYED: u16 = 0x0040;"
+
+[[pin]]
+claim = "| `FLAG_BINARY_PUBLISH_IDEMPOTENT` | A producer id and a sequence number follow"
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const FLAG_BINARY_PUBLISH_IDEMPOTENT: u16 = 0x0100;"
+
+[[pin]]
+claim = "The last one, `FLAG_EXTENDED`, adds a further 32-bit word of extension flags at the start of the body"
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "pub const FLAG_EXTENDED: u16 = 0x8000;"
+
+[[pin]]
+claim = "All 16 bits of the flag word are defined."
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "/// the decoders check its extension word. With all sixteen bits defined nothing"
+
+[[pin]]
+claim = "the four publish flags above belong to a baseline that every 0.8 client and broker must offer"
+file = "crates/protocol/felix-wire/src/client/baseline.rs"
+pattern = "pub const CLIENT_BASELINE_FLAGS: u16 = FLAG_BINARY_PUBLISH_BATCH"
+
+[[pin]]
+claim = "`FLAG_EXTENDED` is outside the baseline"
+file = "crates/protocol/felix-wire/src/client/baseline/tests.rs"
+pattern = "assert_eq!(BROKER_BASELINE_FLAGS & FLAG_EXTENDED, 0);"
+
+[[pin]]
+claim = "The loop answers with an error and `continue`s."
+file = "services/felix-broker-service/src/serving/quic/streams/control.rs"
+pattern = "ClientError::invalid(\"unsupported frame flags\"),"
+
+[[pin]]
+claim = "`the_extended_flag_is_refused_until_an_extension_is_negotiated` checks that the bit is refused on a connection that agreed nothing."
+file = "services/felix-broker-service/src/serving/quic/codec/tests.rs"
+pattern = "fn the_extended_flag_is_refused_until_an_extension_is_negotiated() {"
+
+[[pin]]
+claim = "`the_extended_flag_is_refused_off_a_binary_publish_batch` checks that it is refused on any other kind of frame, even once agreed."
+file = "services/felix-broker-service/src/serving/quic/codec/tests.rs"
+pattern = "fn the_extended_flag_is_refused_off_a_binary_publish_batch() {"
+
+[[pin]]
+claim = "`the_extended_flag_passes_on_a_negotiated_connection` still passes"
+file = "services/felix-broker-service/src/serving/quic/codec/tests.rs"
+pattern = "fn the_extended_flag_passes_on_a_negotiated_connection() {"
+
+[[pin]]
+claim = "an extension word of zero or with a bit the broker does not know"
+file = "crates/protocol/felix-wire/src/client/binary.rs"
+pattern = "if ext == 0 || ext & !KNOWN_EXT_FLAGS != 0 {"
+
+[[pin]]
+claim = "All 16 bits are defined at this release, and the last, `FLAG_EXTENDED`, opens a 32-bit word of further layout bits."
+file = "crates/protocol/felix-wire/src/client/flags.rs"
+pattern = "/// The last free flag bit, so it opens a second word instead of taking another"

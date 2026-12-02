@@ -1,6 +1,6 @@
 # G. Files on disk
 
-What a broker keeps under `FELIX_DURABLE_STORAGE_DIR`, for a cluster on per-shard Raft.
+What a broker keeps under `FELIX_DURABLE_STORAGE_DIR`.
 [Felix durable segment format](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/storage-format.md) gives each file's exact layout.
 Never edit, move or delete one of these files by hand.
 [Recovery](../part3/recovery.md) explains why.

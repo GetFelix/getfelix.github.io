@@ -1,0 +1,31 @@
+--- a/services/felix-controlplane-service/src/raft/peer.rs
++++ b/services/felix-controlplane-service/src/raft/peer.rs
+@@ -160,26 +160,8 @@
+ impl PeerMember {
+     /// The refusal for a request that speaks for a member other than the
+     /// caller, or `None` when it may go on.
+-    pub(super) fn refusal(caller: Option<&Self>, claimed: super::NodeId) -> Option<Response> {
+-        match caller {
+-            Some(Self(id)) if *id != claimed => {
+-                metrics::counter!("felix_meta_raft_peer_rejected_total", "reason" => "member")
+-                    .increment(1);
+-                tracing::warn!(
+-                    caller = id,
+-                    claimed,
+-                    "raft peer request speaking for another member refused"
+-                );
+-                Some(
+-                    (
+-                        StatusCode::FORBIDDEN,
+-                        format!("raft member {id} may not speak for member {claimed}"),
+-                    )
+-                        .into_response(),
+-                )
+-            }
+-            _ => None,
+-        }
++    pub(super) fn refusal(_caller: Option<&Self>, _claimed: super::NodeId) -> Option<Response> {
++        None
+     }
+ }
+ 

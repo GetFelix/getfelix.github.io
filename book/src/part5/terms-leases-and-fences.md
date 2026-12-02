@@ -12,7 +12,7 @@ It makes sure only one of them can get a write committed, and that the other fin
 Three things do that.
 A **term** has one leader, and a write is appended only in the term it was accepted for.
 A **write fence** in the broker opens when a term's first entry commits, and closes the moment the broker's Raft member stops leading that term.
-A **lease** covers the one case where a leader answers before a majority has confirmed anything: a `Leader`-consistency acknowledgement.
+A **lease** covers the times a leader answers before a majority has confirmed anything, such as a `Leader`-consistency acknowledgement.
 It is shorter than the time a follower waits before it will vote for anyone else.
 
 ## How it works
@@ -102,7 +102,8 @@ The role watcher closes the fence, once, for a term it opened, when any of these
 
 A lapsed lease is not in the table.
 A leader whose lease has run out is still the leader until Raft says otherwise, and its shard stays open.
-The lease decides when a `Leader` write is answered, and nothing else.
+The lease decides when a `Leader` write is answered, and when a leader may skip a read's round.
+It closes nothing.
 
 When the fence closes, the broker also ends that term's subscribers on this broker with a "shard moved" message.
 A batch the old term was still holding may settle as a gap, which a live subscriber would see as a drop.
@@ -186,8 +187,7 @@ When the check fails, nothing is refused.
 The publisher is answered where a `Quorum` publisher on the same stream would be, and the next commit renews the lease.
 A `Leader` write therefore never waits longer than a `Quorum` one.
 
-Nothing else rests on the lease.
-`Quorum` writes never use it, and neither do reads, which ask a majority each time.
+One kind of read uses the lease too: a read that could start below a head trim's floor skips its round while the lease holds, as [Reading safely](reading-safely.md) covers.
 
 **Giving a term up.**
 The leader's role reaches the check through a channel, a moment after it changes.
@@ -211,7 +211,7 @@ It does not catch a hypervisor pausing the virtual machine under that kernel.
 Both of the guest's clocks stop together, and to the broker no time has passed.
 The room for error is what the inequality leaves between the end of the lease and the end of the promise: 0.15 to 0.5 seconds.
 A leader paused for longer than that can acknowledge `Leader` writes that a new leader's log will replace.
-This is an assumption Felix states, not a rule its code keeps, and it is why the advice in chapter 1.2 is a lease of `0` on hosts that can be paused.
+This is an assumption Felix states, not a rule its code keeps, and it is why [The kind of system Felix is](../part1/distributed-systems-primer.md#leases-acting-without-asking) advises a lease of `0` on hosts that can be paused.
 
 ### A leader cut off from its majority
 
@@ -361,7 +361,7 @@ cargo test -p felix-replication --features raft --lib raft::tests::lease::
 The rules are also modelled, in `docs/formal/FelixRaftLease.tla`.
 The model has a configuration for each rule taken away, and each one fails.
 `FelixRaftLeaseSuspendUnchecked.cfg` is the paused virtual machine.
-*TLA+ models*, in Part 9, explains what such a model checks.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 **Try breaking it.**
 In `Lease::admit`, stop refusing after a suspend, and treat a refusal as no time slept:
@@ -389,8 +389,6 @@ Revert the change when you are done.
 **What an operator would see.** Nothing, until a broker's host was suspended and resumed while it led a `Leader` stream. Publishers would then hold acknowledgements for records that no subscriber ever received and that the log does not have.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### When writes to one shard are refused
 

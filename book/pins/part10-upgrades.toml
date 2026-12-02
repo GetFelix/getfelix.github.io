@@ -1,0 +1,139 @@
+[[pin]]
+claim = "The internal protocol's version, `INTERNAL_VERSION`, is 1"
+file = "crates/protocol/felix-wire/src/internal/header.rs"
+pattern = "pub const INTERNAL_VERSION: u16 = 1;"
+
+[[pin]]
+claim = "At this tag the newest level is 57."
+file = "services/felix-controlplane-service/src/store/raft/command.rs"
+pattern = "pub const METADATA_VERSION: u16 = 57;"
+
+[[pin]]
+claim = "| `jump_hash_routing` | 3 |"
+file = "services/felix-controlplane-service/src/store/raft/command.rs"
+pattern = "// members before level 3 would store as modulo."
+
+[[pin]]
+claim = "| `stream_incarnations` | 10 |"
+file = "services/felix-controlplane-service/src/store/raft/command.rs"
+pattern = "// before level 10 would drop."
+
+[[pin]]
+claim = "| `cache_incarnations` | 14 |"
+file = "services/felix-controlplane-service/src/store/raft/command.rs"
+pattern = "// The same for caches, which members before level 14 would drop."
+
+[[pin]]
+claim = "| `raft_alone_reform` | 55 |"
+file = "services/felix-controlplane-service/src/store/raft/command.rs"
+pattern = "// that members before level 55 would refuse."
+
+[[pin]]
+claim = "| any other feature | 2 |"
+file = "services/felix-controlplane-service/src/store/raft/command.rs"
+pattern = "Self::RegisterNodeInFleet { .. } | Self::FinalizeFleetFeature { .. } => 2,"
+
+[[pin]]
+claim = "sets `felix_meta_raft_member_below_floor` to 1 for it"
+file = "services/felix-controlplane-service/src/raft/hold.rs"
+pattern = "metrics::gauge!(\"felix_meta_raft_member_below_floor\""
+
+[[pin]]
+claim = "Check that `felix_broker_raft_shards_stopped_on_storage_error` is 0"
+file = "services/felix-broker-service/src/shards/raft.rs"
+pattern = "\"felix_broker_raft_shards_stopped_on_storage_error\";"
+
+[[pin]]
+claim = "sets the gauge `felix_broker_fleet_feature_enabled{feature=\"...\"}` to 1"
+file = "services/felix-broker-service/src/cluster/membership/metrics.rs"
+pattern = "pub const FLEET_FEATURE_ENABLED: &str = \"felix_broker_fleet_feature_enabled\";"
+
+[[pin]]
+claim = "logs \"an operator finalized this fleet feature; enabled\""
+file = "services/felix-broker-service/src/cluster/membership.rs"
+pattern = "\"an operator finalized this fleet feature; enabled\""
+
+[[pin]]
+claim = "Finalize <feature>? This is one-way: brokers without it are refused from then on."
+file = "crates/tools/felixctl/src/features.rs"
+pattern = "\"Finalize {feature}? This is one-way: brokers without it are refused from \\"
+
+[[pin]]
+claim = "`felixctl features ls` asks the control plane's `GET /v1/fleet/features`"
+file = "crates/tools/felixctl/src/features.rs"
+pattern = "let features = api.get(\"/v1/fleet/features\", &[]).await?;"
+
+[[pin]]
+claim = "first after 1 second and doubling up to 30 seconds between tries, for up to 600 seconds"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "const GIVE_UP_AFTER: Duration = Duration::from_secs(600);"
+
+[[pin]]
+claim = "first after 1 second and doubling up to 30 seconds"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "const RETRY_MAX: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "first after 1 second"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "const RETRY_FIRST: Duration = Duration::from_secs(1);"
+
+[[pin]]
+claim = "A build reads versions 2 to 9"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const OLDEST_READABLE_VERSION: u16 = 2;"
+
+[[pin]]
+claim = "A build reads versions 2 to 9"
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "pub const FORMAT_VERSION: u16 = 9;"
+
+[[pin]]
+claim = "Its log reports a segment version \"written by a newer build\""
+file = "crates/server/felix-storage/src/error/corruption.rs"
+pattern = "was written by a newer build; this one reads up to {}"
+
+[[pin]]
+claim = "except two, which stay the operator's: `publisher_principal`"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "pub(crate) const NEW_CLUSTER: [felix_common::fleet::FleetFeature; 21] = ["
+
+[[pin]]
+claim = "refused with `feature_not_enabled` before `raft_head_trim`"
+file = "crates/server/felix-broker/src/broker/trim/proposed.rs"
+pattern = "feature: felix_common::fleet::RAFT_HEAD_TRIM.name(),"
+
+[[pin]]
+claim = "After it, `is_new_cluster` also needs every broker record at incarnation 0."
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = ".all(|node| node.status.incarnation == 0))"
+
+[[pin]]
+claim = "A record's incarnation goes up each time its broker registers again"
+file = "services/felix-controlplane-service/src/store/memory/nodes.rs"
+pattern = "incarnation: existing.status.incarnation + 1,"
+
+[[pin]]
+claim = "Before the registration lands, `never_placed` checks that the store was never restored from a backup"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "if store.placement_incarnation().await? != 0 {"
+
+[[pin]]
+claim = "Before the registration lands, `never_placed` checks"
+file = "services/felix-controlplane-service/src/api/nodes.rs"
+pattern = "let never_placed = crate::cluster::fleet::never_placed(store.as_ref()).await;"
+
+[[pin]]
+claim = "must not go back below the build that carries the copy's `raft-reserved` reservation"
+file = "crates/server/felix-common/src/fleet.rs"
+pattern = "and the copy's `raft-reserved` covers it"
+
+[[pin]]
+claim = "and prints three lines: how many brokers are serving"
+file = "crates/tools/felixctl/src/features.rs"
+pattern = "\"serving brokers: {}\\nsupported: {}\\nenabled:   {}\","
+
+[[pin]]
+claim = "Pass `--yes` to skip the question"
+file = "crates/tools/felixctl/src/cli/root.rs"
+pattern = "pub(crate) yes: bool,"

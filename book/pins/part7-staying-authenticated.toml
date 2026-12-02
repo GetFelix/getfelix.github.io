@@ -1,0 +1,96 @@
+# Facts stated in book/src/part7/staying-authenticated.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A token lasts 900 seconds by default."
+file = "services/felix-controlplane-service/src/auth/exchange.rs"
+pattern = ".unwrap_or(900),"
+
+[[pin]]
+claim = "a longer-lived secret that lasts 30 days by default"
+file = "services/felix-controlplane-service/src/auth/refresh.rs"
+pattern = "const DEFAULT_REFRESH_TTL_SECONDS: u64 = 30 * 24 * 60 * 60;"
+
+[[pin]]
+claim = "The usual provider replaces its token two thirds of the way through the token's life."
+file = "crates/sdk/felix-client/src/auth.rs"
+pattern = "now + exp.saturating_sub(now).max(0) * 2 / 3"
+
+[[pin]]
+claim = "tries again five seconds later"
+file = "crates/sdk/felix-client/src/auth.rs"
+pattern = "const RETRY_AFTER: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "A fetch that takes longer than 30 seconds fails its callers"
+file = "crates/sdk/felix-client/src/auth.rs"
+pattern = "pub const FETCH_TIMEOUT: Duration = Duration::from_secs(30);"
+
+[[pin]]
+claim = "`TOKEN_LEEWAY_SECS` is 60."
+file = "services/felix-broker-service/src/serving/auth.rs"
+pattern = "const TOKEN_LEEWAY_SECS: i64 = 60;"
+
+[[pin]]
+claim = "with a leeway of 2 seconds."
+file = "services/felix-broker-service/src/serving/lease.rs"
+pattern = "pub(crate) const LEEWAY_SECS: i64 = 2;"
+
+[[pin]]
+claim = "brokers learn it from a feed they poll every two seconds by default"
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = ".unwrap_or(2000);"
+
+[[pin]]
+claim = "a token of that principal issued at or before the cutoff is refused"
+file = "services/felix-broker-service/src/serving/revocation.rs"
+pattern = ".any(|cutoff| issued_at <= cutoff)"
+
+[[pin]]
+claim = "which it is at most every five seconds."
+file = "crates/sdk/felix-client/src/connection/renewal.rs"
+pattern = "const CHECK_EVERY: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "It then waits, for up to five seconds, for the broker to end the old stream."
+file = "crates/sdk/felix-client/src/connection/renewal.rs"
+pattern = "const DRAIN_WAIT: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "A check waits at most one second for a `RefreshingToken`."
+file = "crates/sdk/felix-client/src/connection/renewal.rs"
+pattern = "const FETCH_WAIT: Duration = Duration::from_secs(1);"
+
+[[pin]]
+claim = "A provider that is down is not asked again for about half a minute."
+file = "crates/sdk/felix-client/src/connection/renewal.rs"
+pattern = "const FAILED_CHECK_BACKOFF: Duration = Duration::from_secs(25);"
+
+[[pin]]
+claim = "The broker refuses a second `Auth` on it"
+file = "services/felix-broker-service/src/serving/quic/streams/control/session.rs"
+pattern = "ClientError::invalid(\"auth already established\"),"
+
+[[pin]]
+claim = "its retry class is `fatal`."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "| ErrorCode::Revoked"
+
+[[pin]]
+claim = "with the QUIC close code 2 and the reason `credential expired`."
+file = "services/felix-broker-service/src/serving/quic/preauth.rs"
+pattern = "pub(crate) const CREDENTIAL_EXPIRED_CLOSE_CODE: u32 = 2;"
+
+[[pin]]
+claim = "apart from a grace window of 30 seconds (`FELIX_REFRESH_REUSE_GRACE_SECONDS`)"
+file = "services/felix-controlplane-service/src/auth/refresh.rs"
+pattern = "const DEFAULT_REUSE_GRACE_SECONDS: i64 = 30;"
+
+[[pin]]
+claim = "alert on `time() - felix_revocation_feed_last_success_seconds`"
+file = "services/felix-broker-service/src/cluster/revocation_sync.rs"
+pattern = "const LAST_SUCCESS_GAUGE: &str = \"felix_revocation_feed_last_success_seconds\";"
+
+[[pin]]
+claim = "`is_auth_refusal` is true for `unauthenticated`, `forbidden` and a refusal with no code."
+file = "crates/sdk/felix-client/src/connection/handshake.rs"
+pattern = "felix_wire::ErrorCode::Unauthenticated | felix_wire::ErrorCode::Forbidden"

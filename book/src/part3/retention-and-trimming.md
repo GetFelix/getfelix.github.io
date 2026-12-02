@@ -47,7 +47,7 @@ Records are never rewritten, which is what lets [recovery](recovery.md) trust th
 Cutting inside a segment would break that, so a segment is kept or dropped whole.
 
 Retention runs on its own timer, every `FELIX_DURABLE_RETENTION_INTERVAL_SECONDS`, never on an append.
-Deleting files is bulk work, and on the publish path it would trade a bounded disk for unbounded tail latency.
+Deleting files is bulk work, and doing it on the publish path would make the publishes behind it wait for it.
 
 ### The trim hides, and every member agrees
 
@@ -76,15 +76,13 @@ Two things refuse it: a fleet that has not finalized the fleet feature `raft_hea
 A pass that cannot trim counts `felix_broker_raft_retention_trims_refused_total`, and logs a warning when its reason changes.
 
 A client's trim is conditional on the tail, like a conditional publish.
-Retention's is not.
-On a busy shard a publish would land first nearly every time, and the trim would never succeed.
-It does not need the condition.
+Retention's is not, because on a busy shard a publish would land first nearly every time, and a conditional trim would never succeed.
+Retention's trim does not need the condition either.
 The cut is at or below the tail the leader read, and the trim entry goes after every entry the leader holds.
 So the entry always lands past the floor it sets.
 
 A Raft log applies a trim's floor only once the trim entry is committed.
-A later leader may still cut an entry above the commit.
-A floor from that entry would hide records nobody asked to hide.
+A later leader may still cut an entry above the commit, and a floor from a cut entry would hide records nobody asked to hide.
 Once a member's commit passes the trim, it hides exactly what every other member hides.
 
 ### What a reader sees
@@ -123,7 +121,7 @@ When it comes back behind the purge, it installs the leader's snapshot and keeps
 
 The purge waits for the fleet feature `raft_stream_purge`.
 A build older than it refuses every stream snapshot, and would be stuck behind its leader after a purge.
-Until the feature is finalized, a Raft shard hides what retention drops but keeps all of it on disk.
+Every 0.8 cluster finalizes it by itself; only if the control plane logged that it gave up does a shard run without it, hiding what retention drops but keeping all of it on disk, until an operator finalizes it ([Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself)).
 
 The size bound counts hidden segments too, until a purge deletes them.
 So it keeps about that many bytes readable, not that many bytes on disk.
@@ -284,16 +282,6 @@ Revert the change when you are done.
 **In production:** size each shard's log at its retention bound plus `FELIX_DURABLE_SEGMENT_BYTES`, and leave room for overshoot between passes. See [Disk](https://docs.getfelix.dev/deployment/production/#disk).
 
 **Why:** The active segment is never deleted, so a log never settles below one segment. Retention runs every `FELIX_DURABLE_RETENTION_INTERVAL_SECONDS` (60), so usage overshoots between passes.
-
-</div>
-
-### Finalize `raft_stream_purge` once every broker supports it
-
-<div class="in-production">
-
-**In production:** once every broker is upgraded, finalize `raft_stream_purge` with `felixctl features finalize`. A new cluster starts with it finalized. See [Upgrades](https://docs.getfelix.dev/deployment/upgrades/#raft_stream_purge).
-
-**Why:** Until it is finalized, a Raft shard hides what retention drops but keeps its whole log on disk. A build older than the feature refuses stream snapshots, so the purge waits for the whole fleet.
 
 </div>
 

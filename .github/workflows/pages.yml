@@ -1,8 +1,9 @@
 name: Pages
 
 # Builds the site with Zola and the book (book/) with mdBook. Pull requests
-# build both, check the book's excerpts against felix and the links in the
-# result, and upload the rendered book for review; main and manual runs also
+# build both, check the book against felix (excerpts, pinned facts, names,
+# docs links), its style and the links in the result, and upload the rendered
+# book for review; main and manual runs also
 # deploy it. The Pages source in the repo settings must be "GitHub Actions" for
 # the deploy to take effect.
 
@@ -60,6 +61,23 @@ jobs:
         run: git clone --depth 1 --branch "$(cat book/FELIX_REF)" https://github.com/GetFelix/felix felix-src
 
       - run: python3 book/check_excerpts.py
+
+      # The other quick checks on the book (README, "Keeping the book
+      # current"). Pull requests only, so they never stand between main and a
+      # deploy; each runs even if an earlier one failed.
+      - name: Check the book's pinned facts against felix
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: python3 book/check_pins.py
+      - name: Check the names the book takes from felix
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: python3 book/check_names.py
+      - name: Check the book's house style
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: python3 book/check_style.py
+      - name: Check the book's links to felix's docs
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: python3 book/check_docs_links.py
+
       - run: .github/scripts/build.sh
       - run: python3 .github/scripts/check_links.py public
 

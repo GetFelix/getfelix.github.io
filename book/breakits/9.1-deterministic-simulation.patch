@@ -1,0 +1,11 @@
+--- a/crates/testing/felix-sim/src/raft/deliveries.rs
++++ b/crates/testing/felix-sim/src/raft/deliveries.rs
+@@ -45,7 +45,7 @@
+         }
+         let held = log.binary_search_by_key(&delivery.offset, |element| element.offset);
+         let held = held.ok().map(|at| log[at].value);
+-        if held != Some(delivery.value) {
++        if held.is_some_and(|held| held != delivery.value) {
+             let held = held.map_or("no record".to_string(), |value| format!("value {value}"));
+             findings.push(format!(
+                 "{}: {} delivered value {} at offset {}, where the log holds {held}",

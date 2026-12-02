@@ -1,0 +1,91 @@
+# Facts stated in book/src/part7/slow-consumers.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "| Subscriber queue, on the broker | 512 batches and 128 MiB |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SUBSCRIBER_QUEUE_CAPACITY: usize = 512;"
+
+[[pin]]
+claim = "| Subscriber queue, on the broker | 512 batches and 128 MiB |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SUBSCRIBER_QUEUE_MAX_BYTES: usize = 128 * 1024 * 1024;"
+
+[[pin]]
+claim = "By default the batch is dropped for this subscriber."
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SUBSCRIBER_QUEUE_POLICY: SubQueuePolicy = SubQueuePolicy::DropNew;"
+
+[[pin]]
+claim = "| Feeder's share of the connection's egress budget | 256 MiB, divided among the connection's subscriptions |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SUBSCRIBER_EGRESS_MAX_BYTES: usize = 256 * 1024 * 1024;"
+
+[[pin]]
+claim = "| Writer lane | 64 frames | The feeder waits. |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SUBSCRIBER_LANE_QUEUE_DEPTH: usize = 64;"
+
+[[pin]]
+claim = "| Connection writer, per subscription | 64 frames | By default the frame is dropped for this subscription. |"
+file = "services/felix-broker-service/src/serving/quic/handlers/subscribe/lane.rs"
+pattern = "max_queued_per_subscriber: self.connection_queue_capacity,"
+
+[[pin]]
+claim = "| Connection writer, per subscription | 64 frames | By default the frame is dropped for this subscription. |"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SUBSCRIBER_LANE_QUEUE_POLICY: SubQueuePolicy = SubQueuePolicy::DropNew;"
+
+[[pin]]
+claim = "The Rust client grants 64 MiB to each event stream, and 256 MiB to a connection that carries events."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_EVENT_STREAM_RECV_WINDOW: u64 = 64 * 1024 * 1024;"
+
+[[pin]]
+claim = "The Rust client grants 64 MiB to each event stream, and 256 MiB to a connection that carries events."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_EVENT_CONN_RECV_WINDOW: u64 = 256 * 1024 * 1024;"
+
+[[pin]]
+claim = "Both queues have the same capacity, `client_sub_queue_capacity`, which is 256 by default."
+file = "crates/sdk/felix-client/src/config/defaults.rs"
+pattern = "pub(crate) const DEFAULT_CLIENT_SUB_QUEUE_CAPACITY: usize = 256;"
+
+[[pin]]
+claim = "| `DropNew`, the default | Drops the arriving frame or record. |"
+file = "crates/sdk/felix-client/src/config.rs"
+pattern = "client_sub_queue_policy: ClientSubQueuePolicy::DropNew,"
+
+[[pin]]
+claim = "`block` is the broker's lane setting, `FELIX_SUB_QUEUE_MODE`."
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "let subscriber_lane_queue_policy = std::env::var(\"FELIX_SUB_QUEUE_MODE\")"
+
+[[pin]]
+claim = "| Client | `felix_client_sub_queue_dropped_total`, `felix_client_sub_dispatch_dropped_total` | Frames, and records, the client dropped |"
+file = "crates/sdk/felix-client/src/subscribe/pipeline.rs"
+pattern = "\"felix_client_sub_dispatch_dropped_total\","
+
+[[pin]]
+claim = "**What an operator would see.** `felix_client_sub_queue_dropped_total` would rise on the client"
+file = "crates/sdk/felix-client/src/subscribe/pipeline.rs"
+pattern = "\"felix_client_sub_queue_dropped_total\","
+
+[[pin]]
+claim = "| Broker | `felix_sub_egress_bytes` | Bytes built and not yet written |"
+file = "services/felix-broker-service/src/serving/quic/handlers/subscribe/egress.rs"
+pattern = "gauge: metrics::gauge!(\"felix_sub_egress_bytes\"),"
+
+[[pin]]
+claim = "| Broker | `felix_sub_queue_dropped_total` | Records dropped for subscribers, by a queue or a writer |"
+file = "services/felix-broker-service/src/serving/quic/handlers/subscribe/writer.rs"
+pattern = "metrics::counter!(\"felix_sub_queue_dropped_total\")"
+
+[[pin]]
+claim = "| Broker | `felix_subscription_lagged_total` | Subscriptions ended with a lag report |"
+file = "services/felix-broker-service/src/serving/quic/handlers/subscribe/feeder.rs"
+pattern = "metrics::counter!(\"felix_subscription_lagged_total\").increment(1);"
+
+[[pin]]
+claim = "| Client | `felix_client_sub_queue_len` | Frames waiting in the frame queue |"
+file = "crates/sdk/felix-client/src/subscribe/pipeline.rs"
+pattern = "metrics::gauge!(\"felix_client_sub_queue_len\")"

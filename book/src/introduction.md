@@ -1,5 +1,7 @@
 # Introduction
 
+<!-- Revisit before v0.8.0. "This edition" says the book is written against a preview of 0.8, and "Conventions" shows an example "Changing before 0.8.0" box: about 3 lines here. Update them at the release, and remove the example box once no chapter carries one. -->
+
 <p class="book-cover"><img src="images/felix-cover.png" alt="The Felix logo, a black cat reaching for a ball of teal yarn, beside the words: One system for your events, state and work. Streams, caches, queues and counters, all on one replicated log. The yarn trails off into a dashed line, like records in a log." width="1280" height="640"></p>
 
 *Felix: Design and Internals* explains how [Felix](https://github.com/GetFelix/felix) works and why it is built the way it is.
@@ -22,24 +24,26 @@ Where a chapter depends on a guarantee, it links to the docs instead of restatin
 ## How to use this book
 
 The book has ten parts, and each part opens with a short page saying what it covers.
-It is written to be read in order.
+Read Parts 1 and 2 first, in order.
 Part 1 sets up the vocabulary the rest uses, and Part 2 follows one record through a broker, a stage per chapter.
-From Part 3 on, the parts stand more on their own, so you can go straight to the one you need.
-
-There is no wrong way to read it, though.
+From Part 3 on, you can enter the book anywhere and go straight to the part you need.
 If you came for one question, the table on each part's opening page says which chapter answers it.
 Each chapter's short answer is written so that you can stop there.
 
+Two pages have a different shape from the rest.
+The closing chapter and 2.6 are summary pages: the closing chapter gathers the design rules the book keeps returning to, and 2.6 puts the stages of a record's path back together on one page, with the rules that keep its order.
+
 ## How each chapter works
 
-Every chapter opens with one question and answers it in the same order:
+Every chapter opens with one question and a *Terms used here* line, which links each term the chapter relies on to its entry in the [glossary](appendices/glossary.md).
+It then answers the question in the same order:
 
 - **The short answer**, in a few sentences.
 - **How it works**: the mechanism, with a diagram where its shape matters.
 - **The code**: short excerpts from the source, each followed by what to notice.
 - **What goes wrong if you get this wrong**: the failure the design prevents.
-- **Proving it**: the test that guards the behaviour, and a change you can make to watch that test fail.
-- **Operating notes**, in some chapters: production advice on the chapter's topics that did not belong inside the explanation.
+- **Proving it**: the test that guards the behaviour, and a change you can make to watch that test fail. Where the change would show on a running cluster, a short paragraph, **What an operator would see**, says how.
+- **Operating notes**, in some chapters: Felix's production advice on the chapter's topics, each note under its own heading, kept out of the explanation so it does not interrupt it.
 - **Further reading** in the reference docs.
 - **What comes next**: where the next chapter picks up.
 
@@ -71,6 +75,12 @@ self.committed = self.committed.max(offset + 1);
 
 Diagrams have their captions underneath, as listings do.
 
+<div class="coming-change">
+
+**Changing before 0.8.0:** a box like this one sits at the top of a chapter that describes something Felix has decided to change before the 0.8.0 release. It says what will change, and links to the Felix issue that decides it. The chapter still describes the release this edition is written against, and will be rewritten when the change lands.
+
+</div>
+
 ## Running the code
 
 Every excerpt is real Felix code, and every exercise runs against a checkout of Felix.
@@ -87,8 +97,18 @@ The exercises run one crate's tests, or one of Felix's own check scripts, so the
 
 ## This edition
 
-This edition describes Felix [{{felix_ref}}](https://github.com/GetFelix/felix/tree/{{felix_ref}}).
-Every code excerpt and source link points at that release.
+This is the first edition, written for Felix 0.8.0.
+Until 0.8.0 is released, it tracks the newest preview, Felix [{{felix_ref}}](https://github.com/GetFelix/felix/tree/{{felix_ref}}).
+Every code excerpt and source link points at that preview.
+Where Felix has decided to change something before 0.8.0, the chapter that describes it carries a "Changing before 0.8.0" box, like the one under [Conventions](#conventions).
+
+## The appendices
+
+The appendices are for looking things up.
+[Appendix C](appendices/glossary.md), the glossary, defines every term the book uses and links each to the chapter that explains it.
+[Appendix G](appendices/files-on-disk.md) lays out the files a broker keeps on disk.
+The others are indexes built from the chapters each time the book is built: the tests the book cites, the source files it quotes, the settings, metrics, error codes and `felixctl` commands it names, the production checklist of every "In production" box, and every listing and figure.
+Only the glossary and the file layout are written by hand.
 
 ## About the author
 

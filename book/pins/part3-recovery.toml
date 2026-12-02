@@ -1,0 +1,71 @@
+# Facts stated in book/src/part3/recovery.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "leave `FELIX_DURABLE_REPAIR_CHECKSUM_TAIL` unset, so it stays `false`"
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "repair_checksum_tail: false,"
+
+[[pin]]
+claim = "The zeros may also start at a 512-byte boundary inside the damaged record."
+file = "crates/server/felix-storage/src/segment/scan.rs"
+pattern = "const SECTOR_BYTES: u64 = 512;"
+
+[[pin]]
+claim = "Each shard keeps a small file, `durable.mark`"
+file = "crates/server/felix-storage/src/disk_log/durable_mark.rs"
+pattern = "\"durable.mark\""
+
+[[pin]]
+claim = "corruption detected: record checksum mismatch (expected 0x1c2b9e04, found 0x9d0e71aa)"
+file = "crates/server/felix-storage/src/error/corruption.rs"
+pattern = "\"record checksum mismatch (expected {expected:#010x}, found {found:#010x})\""
+
+[[pin]]
+claim = "corruption detected: record checksum mismatch"
+file = "crates/server/felix-storage/src/error.rs"
+pattern = "write!(f, \"corruption detected: {detail}\")"
+
+[[pin]]
+claim = "STORE   SHARD                                   SEGMENTS  RECORDS  BYTES      STARTUP"
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "&[\"STORE\", \"SHARD\", \"SEGMENTS\", \"RECORDS\", \"BYTES\", \"STARTUP\"],"
+
+[[pin]]
+claim = "refuse: segment 1 at byte 50331712"
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "\"refuse: segment {} at byte {}: {}\","
+
+[[pin]]
+claim = "0 for clean, 6 for a repair, 7 for a refusal"
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "pub const EXIT_WOULD_REPAIR: u8 = 6;"
+
+[[pin]]
+claim = "0 for clean, 6 for a repair, 7 for a refusal"
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "pub const EXIT_DAMAGED: u8 = 7;"
+
+[[pin]]
+claim = "Pass `--repair-checksum-tail`, `--index-spacing` and `--verify-all-on-open` to match the broker."
+file = "services/felix-broker-service/src/inspect.rs"
+pattern = "\"--verify-all-on-open\" => parsed.verify_all_on_open = true,"
+
+[[pin]]
+claim = "`--damage` reads the shard from its start"
+file = "services/felix-broker-service/src/inspect/records.rs"
+pattern = "\"--damage\" => damage = true,"
+
+[[pin]]
+claim = "leave `FELIX_DURABLE_VERIFY_ALL_ON_OPEN` off"
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "verify_all_on_open: false,"
+
+[[pin]]
+claim = "That is about one index interval, 4 KiB by default."
+file = "crates/server/felix-storage/src/log/config.rs"
+pattern = "index_spacing_bytes: 4 * 1024,"
+
+[[pin]]
+claim = "`felix_storage_recovery_truncated_bytes` rising"
+file = "crates/server/felix-storage/src/metrics_names.rs"
+pattern = "pub const RECOVERY_TRUNCATED_BYTES: &str = \"felix_storage_recovery_truncated_bytes\";"

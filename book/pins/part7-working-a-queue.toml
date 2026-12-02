@@ -1,0 +1,91 @@
+# Facts stated in book/src/part7/working-a-queue.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A poll can ask the broker to wait for work, up to 30 seconds by default"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_GROUP_MAX_WAIT_MS: u64 = 30_000;"
+
+[[pin]]
+claim = "`FELIX_GROUP_VISIBILITY_TIMEOUT_MS` on the broker, 30 seconds by default"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_GROUP_VISIBILITY_TIMEOUT_MS: u64 = 30_000;"
+
+[[pin]]
+claim = "The broker caps all three at `FELIX_GROUP_MAX_VISIBILITY_MS`, 12 hours by default."
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_GROUP_MAX_VISIBILITY_MS: u64 = 12 * 60 * 60 * 1000;"
+
+[[pin]]
+claim = "A group on a shard hands out at most 10,000 unsettled records at once"
+file = "crates/server/felix-broker/src/queue/reader.rs"
+pattern = "pub(crate) const DEFAULT_MAX_IN_FLIGHT: usize = 10_000;"
+
+[[pin]]
+claim = "On a Raft shard that cap is fixed at this release: `FELIX_GROUP_MAX_IN_FLIGHT` does not reach it."
+file = "crates/server/felix-broker/src/queue/raft.rs"
+pattern = "max_in_flight: super::reader::DEFAULT_MAX_IN_FLIGHT,"
+
+[[pin]]
+claim = "After `FELIX_GROUP_MAX_ATTEMPTS` deliveries, 5 by default"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_GROUP_MAX_ATTEMPTS: u32 = 5;"
+
+[[pin]]
+claim = "five attempts by default"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "attempts: 5,"
+
+[[pin]]
+claim = "a jittered backoff that grows from 200 ms to 2 seconds"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "backoff: Duration::from_millis(200),"
+
+[[pin]]
+claim = "a jittered backoff that grows from 200 ms to 2 seconds"
+file = "crates/sdk/felix-client/src/cluster/retry.rs"
+pattern = "max_backoff: Duration::from_secs(2),"
+
+[[pin]]
+claim = "both are refused with the error code `stale_claim`"
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::StaleClaim => \"stale_claim\","
+
+[[pin]]
+claim = "`stale_claim` is made `fatal` here, whatever class arrived with it."
+file = "crates/sdk/felix-client/src/error.rs"
+pattern = "retry: if code == ErrorCode::StaleClaim {"
+
+[[pin]]
+claim = "This is `retryable_ack`, in `services/felix-broker-service/src/serving/group_ops/raft.rs`."
+file = "services/felix-broker-service/src/serving/group_ops/raft.rs"
+pattern = "pub(super) fn retryable_ack(err: BrokerError) -> BrokerError {"
+
+[[pin]]
+claim = "A plain nack and a nack's delay are not written to the log."
+file = "crates/server/felix-broker/src/queue/raft.rs"
+pattern = "/// shard. Claims are leader memory, so nothing is proposed."
+
+[[pin]]
+claim = "so it gives each one its full visibility again from when it takes over"
+file = "crates/server/felix-broker/src/queue/raft.rs"
+pattern = "let lapses = now + Duration::from_millis(claim.visibility_ms);"
+
+[[pin]]
+claim = "It needs only the `group.consume` permission a worker has."
+file = "crates/server/felix-authz/src/action.rs"
+pattern = "Action::GroupConsume => \"group.consume\","
+
+[[pin]]
+claim = "- `group_discard`, which needs `group.manage` too"
+file = "crates/server/felix-authz/src/action.rs"
+pattern = "Action::GroupManage => \"group.manage\","
+
+[[pin]]
+claim = "Every 0.8 cluster finalizes it by itself when its first broker registers."
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "    felix_common::fleet::RAFT_CONSUMER_GROUPS,"
+
+[[pin]]
+claim = "Groups also wait for the fleet feature `raft_consumer_groups`"
+file = "services/felix-broker-service/src/serving/group_ops/raft.rs"
+pattern = ".fleet_supports(felix_common::fleet::RAFT_CONSUMER_GROUPS)"

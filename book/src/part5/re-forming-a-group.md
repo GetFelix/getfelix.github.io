@@ -1,8 +1,16 @@
 # Re-forming a group
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 1 lines here rest on the mechanism it replaces. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > What can be done for a shard whose Raft group has lost its majority for good?
 
 *Terms used here:* [re-form](../appendices/glossary.md#re-form), [Raft group](../appendices/glossary.md#raft-group), [member](../appendices/glossary.md#member), [copy id](../appendices/glossary.md#copy-id), [storage identity](../appendices/glossary.md#storage-identity), [learner](../appendices/glossary.md#learner), [term](../appendices/glossary.md#term), [committed](../appendices/glossary.md#committed), [relaxed broker](../appendices/glossary.md#relaxed-broker), [fleet feature](../appendices/glossary.md#fleet-feature).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -120,9 +128,9 @@ flowchart TD
 Each shard gets one line:
 
 ```text
-plan 3f2a9c (all): done; 1 to re-form, 0 blocked, 2 left alone
-SHARD           EPOCH  STATE       SOURCE    VOTERS             NOTE
-t1/ns/orders/0  0      reform      broker-1  broker-1,broker-3  keeps every acknowledged record
+plan 3f2a9c (cluster): done; 1 to re-form, 0 blocked, 2 left alone
+SHARD           EPOCH  STATE       SOURCE    VOTERS              NOTE
+t1/ns/orders/0  0      reform      broker-1  broker-1, broker-3  keeps every acknowledged record
 t1/ns/orders/1  0      left_alone
 t1/ns/orders/2  0      left_alone
 ```
@@ -163,10 +171,10 @@ So the plan sets the epoch's **first index** above all of these:
 - every **reservation** a copy holds. Each copy keeps on disk the highest index it may report as written, and raises that file before it reports past it. A reservation survives when the entries under it do not;
 - every record any copy read still holds, and the first index of every earlier epoch.
 
-The offsets between the end of the base and the first index are a **gap**.
+The offsets between the end of the base and the first index are an **epoch gap**.
 No record is ever written there.
-[Segments and the byte format](../part3/segments-and-the-byte-format.md#the-segment-header) showed how a log holds one: the first segment of the new epoch sets `FOLLOWS_GAP` in its header, and `gap_from` names where the gap began.
-A reader steps over the gap as over any offset that holds no record.
+[Segments and the byte format](../part3/segments-and-the-byte-format.md#the-segment-header) showed how a log holds one: the first segment of the new epoch sets `FOLLOWS_GAP` in its header, and `gap_from` names where the epoch gap began.
+A reader steps over the epoch gap as over any offset that holds no record.
 A subscriber sees it as a jump in offsets, which is how a lost record already looks.
 
 The floor is the last value the control plane stored.
@@ -222,7 +230,7 @@ In the same write it records the next epoch, appends the base to the record's li
 **Start.**
 Each broker sees the new epoch in its shard feed, with its own part of the plan.
 A voter keeps the base's records, cuts anything it holds past the base, and writes its `raft-epoch`.
-It stores a snapshot of the group's state as of the base, placed at the end of the gap, so the first leader appends at the first index.
+It stores a snapshot of the group's state as of the base, placed at the end of the epoch gap, so the first leader appends at the first index.
 A learner empties its log and catches up from the new leader, as [Snapshots and catching up](snapshots-and-catching-up.md) describes.
 
 A plan lives in the memory of the control plane's leader, so a change of leader drops it.
@@ -261,12 +269,12 @@ A standalone broker, with no control plane, does the same for each of its groups
 ### Re-forming from a backup point
 
 A whole-cluster restore is a re-form too.
-`felixctl raft reform plan --restore-point` re-forms each shard from the copy a backup restored, and starts the new epoch far past the backup point, 2^40 offsets by default, because the files alone cannot say what was acknowledged after the backup was taken.
-*Backup, restore and disaster recovery*, in Part 10, covers the procedure.
+`felixctl raft reform plan --restore-point` re-forms each shard from the copy a backup restored, and starts the new epoch on a line set by the control plane's clock, plus a gap of 2^40 offsets by default, because the files alone cannot say what was acknowledged after the backup was taken.
+[Backup, restore and disaster recovery](../part10/backup-and-restore.md), in Part 10, covers the procedure.
 
 ### What is lost, and what is not
 
-| | |
+| The record | What happens to it |
 | --- | --- |
 | A record on a copy the plan reached, in an unmarked plan | Kept if it committed. An entry that is dropped was never committed. |
 | A record only brokers declared dead held | Lost |
@@ -344,7 +352,7 @@ This is `AcceptLoss::of`, in `crates/server/felix-storage/src/raft_copy/start.rs
 
 Listing: A start may lower a saved commit only when the plan needs it and the operator accepted it.
 
-`AcceptLoss` can be built only here, from the plan and the operator's answer together.
+An `AcceptLoss` that allows a lower can be built only here, from the plan and the operator's answer together.
 The value it returns is `needs`, not `accepted`.
 So an operator who names a shard whose plan is unmarked accepts nothing: a start that then finds a commit to lower still fails.
 
@@ -400,7 +408,7 @@ cargo test -p felix-replication --features raft --lib reform_epoch
 The design has a TLA+ model, `docs/formal/FelixRaftReform.tla`.
 It checks that a record is lost only when a disk that held it was lost, and that no offset is given out twice.
 Several of its configurations are expected to fail: each drops one rule, such as the term in the floor, and shows the loss that follows.
-*TLA+ models*, in Part 9, explains how such models are read.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains how such models are read.
 
 Felix also re-forms real groups in its cluster harness, in `crates/testing/felix-cluster/tests/raft_shards/reform.rs`.
 `a_group_whose_relaxed_followers_lose_power_re_forms_with_every_ack` cuts the power to two relaxed followers while the leader's process is killed.
@@ -431,23 +439,9 @@ Revert the change when you are done.
 
 **What an operator would see.** `apply` would still skip the shard, because the control plane checks `--accept-loss` before it writes. The guard this exercise removes is the broker's own, the last one before records are cut. It matters when the first is wrong.
 
-## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
-
-### Check the group of one after an upgrade
-
-<div class="in-production">
-
-**In production:** on a cluster upgraded from an older release, finalize `raft_alone_reform` once every control-plane member supports it. See [Upgrades](https://docs.getfelix.dev/deployment/upgrades/#raft_alone_reform).
-
-**Why:** Until it is finalized, a shard with a replication factor of 1 stays not ready after a machine crash rotates its copy, and waits for the operator's command. A new cluster starts with the feature finalized.
-
-</div>
-
 ## Further reading
 
-- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Re-forming a group": the decision to leave it to an operator, the vouch rule, what a start writes, and each crash point. Parts of it were written before `apply` was built and still say so.
+- [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Re-forming a group": the decision to leave it to an operator, the vouch rule, what a start writes, and each crash point. Parts of this page are out of date at this release.
 - [`felixctl raft reform`](https://docs.getfelix.dev/reference/felixctl/#felixctl-raft-reform): the commands, their options and each state they print.
 - [Felix durable segment format](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/storage-format.md), "Gap segments" and "`raft-epoch`: a Raft copy's group epoch".
 - [Restoring a Raft cluster](https://docs.getfelix.dev/deployment/backup-and-restore/#restoring-a-raft-cluster): a re-form from a backup point, step by step.

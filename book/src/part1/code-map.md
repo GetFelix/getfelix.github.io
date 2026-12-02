@@ -117,7 +117,7 @@ Listing: Every runtime dependency of `felix-broker`.
 What to notice: `tokio` is there for tasks and channels, but there is no `quinn`, no `felix-transport`, and no HTTP client.
 The only first-party crates are `felix-common`, `felix-storage` and `felix-wire`.
 
-The client's first-party dependencies, from `crates/sdk/felix-client/Cargo.toml`, are just the two protocol crates:
+The client's first-party dependencies, from `crates/sdk/felix-client/Cargo.toml`, are only the two protocol crates:
 
 <!-- expect-end: felix-wire = { path = "../../protocol/felix-wire", -->
 <!-- expect: felix-transport = -->
@@ -127,7 +127,7 @@ The client's first-party dependencies, from `crates/sdk/felix-client/Cargo.toml`
 
 Listing: The client's first-party dependencies: the two protocol crates.
 
-The payoff is tests like the one in [What Felix is for](what-felix-is-for.md).
+The split is what makes tests like the one in [What Felix is for](what-felix-is-for.md) possible.
 `slow_subscriber_drops_messages_without_blocking_publish` builds a whole `Broker` inside a unit test, with an in-memory cache and no listener.
 It runs in milliseconds and needs no ports, certificates or control plane.
 The queue and cache tests in [One kind of log, many semantics](one-log.md) run the same way, inside one process.
@@ -141,12 +141,12 @@ Worse, the rules would be harder to see, because a reader would have to separate
 
 **An arrow pointing the wrong way.**
 If `felix-client` ever depended on `felix-broker`, every application linking the client would link AGPL code.
-Nothing in the compiler would object.
+The compiler would not object.
 The mistake would ship unless something checked the dependency graph.
 
 ## Proving it
 
-felix checks the licence direction with a script that walks the workspace's dependency graph.
+Felix checks the licence direction with a script that walks the workspace's dependency graph.
 `task publish:check` runs it along with the publish metadata checks; on its own it is:
 
 ```sh
@@ -177,5 +177,5 @@ Revert the change, and restore `Cargo.lock` if Cargo rewrote it.
 
 ## What comes next
 
-One chapter of Part 1 is left.
-[The design rules](design-rules.md) names the few choices Felix's code keeps making, before Part 2 shows them in action.
+This is the end of Part 1.
+Part 2, [The life of a record](../part2/index.md), follows one record through a broker, from the publish that brings it in to the subscriber that reads it.

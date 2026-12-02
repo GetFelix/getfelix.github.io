@@ -1,0 +1,61 @@
+# Facts stated in book/src/part2/claiming-a-place-in-line.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Keep `FELIX_PUBLISH_QUORUM_TIMEOUT_MS` at its default of 5 seconds"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_PUBLISH_QUORUM_TIMEOUT_MS: u64 = 5_000;"
+
+[[pin]]
+claim = "the publish timeout, `FELIX_PUBLISH_QUORUM_TIMEOUT_MS`."
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "let publish_quorum_timeout_ms = std::env::var(\"FELIX_PUBLISH_QUORUM_TIMEOUT_MS\")"
+
+[[pin]]
+claim = "It reaches the client as `shard_unavailable`."
+file = "crates/protocol/felix-wire/src/client/error_code.rs"
+pattern = "ErrorCode::ShardUnavailable => \"shard_unavailable\","
+
+[[pin]]
+claim = "Once 256 batches are unsettled (`ANSWERED_AHEAD`)"
+file = "crates/server/felix-broker/src/stream/committed.rs"
+pattern = "pub const ANSWERED_AHEAD: usize = 256;"
+
+[[pin]]
+claim = "or the oldest has waited more than a quarter of the stall time"
+file = "crates/server/felix-broker/src/stream/committed.rs"
+pattern = "const ANSWERED_LAG_SHARE: u32 = 4;"
+
+[[pin]]
+claim = "The turns are kept by a `CommitSequencer`, in felix-storage."
+file = "crates/server/felix-storage/src/commit_order.rs"
+pattern = "pub struct CommitSequencer {"
+
+[[pin]]
+claim = "A batch that comes just after such entries carries a count of them, `skipped_before`."
+file = "crates/server/felix-broker/src/stream/committed.rs"
+pattern = "pub(crate) skipped_before: u64,"
+
+[[pin]]
+claim = "`CommitSequencer::reserve` documents this bug: an abandoned range was never released, and it stranded the stream."
+file = "crates/server/felix-storage/src/commit_order.rs"
+pattern = "/// stranded the stream: an abandoned range never released, and every"
+
+[[pin]]
+claim = "The one for this chapter is `batches_go_out_in_hand_over_order_whoever_hears_first`."
+file = "crates/server/felix-broker/src/broker/publish/proposed/tests.rs"
+pattern = "async fn batches_go_out_in_hand_over_order_whoever_hears_first() {"
+
+[[pin]]
+claim = "It fails with `delivered before it was committed`, holding the record `b` at offset 1."
+file = "crates/server/felix-broker/src/broker/publish/proposed/tests.rs"
+pattern = "assert!(got.is_err(), \"delivered before it was committed: {got:?}\");"
+
+[[pin]]
+claim = "`a_dropped_turn_never_strands_the_stream` guards the second failure above."
+file = "crates/server/felix-storage/src/commit_order/tests.rs"
+pattern = "async fn a_dropped_turn_never_strands_the_stream() {"
+
+[[pin]]
+claim = "`a_cancelled_range_does_not_let_later_ranges_overtake_an_unfinished_one` guards the first."
+file = "crates/server/felix-storage/src/commit_order/tests.rs"
+pattern = "async fn a_cancelled_range_does_not_let_later_ranges_overtake_an_unfinished_one() {"

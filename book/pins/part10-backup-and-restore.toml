@@ -1,0 +1,114 @@
+[[pin]]
+claim = "It writes `NAME.backup-point.json` unless `--out` names another file."
+file = "crates/tools/felixctl/src/backup_point.rs"
+pattern = "format!(\"{}.backup-point.json\", args.name)"
+
+[[pin]]
+claim = "it needs a control-plane token allowed `node.view` on the cluster"
+file = "crates/tools/felixctl/src/cli/root.rs"
+pattern = "allowed node.view on the cluster.\\n\\n\\"
+
+[[pin]]
+claim = "Each broker answers `GET /backup/offsets` on its metrics listener"
+file = "crates/tools/felixctl/src/backup_point.rs"
+pattern = ".get(format!(\"{url}/backup/offsets\"))"
+
+[[pin]]
+claim = "port 8080 unless `--metrics-port` says otherwise"
+file = "crates/tools/felixctl/src/cli/reform.rs"
+pattern = "#[arg(long, value_name = \"PORT\", default_value_t = 8080)]"
+
+[[pin]]
+claim = "in up to five rounds"
+file = "crates/tools/felixctl/src/backup_point.rs"
+pattern = "const BROKER_ATTEMPTS: u32 = 5;"
+
+[[pin]]
+claim = "with a pause of 200 ms after the first that doubles each time"
+file = "crates/tools/felixctl/src/backup_point.rs"
+pattern = "const BROKER_BACKOFF: Duration = Duration::from_millis(200);"
+
+[[pin]]
+claim = "after five tries the command fails"
+file = "crates/tools/felixctl/src/backup_point.rs"
+pattern = "const COLLECTION_ATTEMPTS: usize = 5;"
+
+[[pin]]
+claim = "a cache shard's is under `<root>/caches/`"
+file = "services/felix-broker-service/src/restore.rs"
+pattern = "LogKind::Cache => root.join(\"caches\"),"
+
+[[pin]]
+claim = "`felix-broker restore-point` (or `felixctl data restore-point`, which runs it)"
+file = "services/felix-broker-service/src/main.rs"
+pattern = "== Some(\"restore-point\")"
+
+[[pin]]
+claim = "`felix-broker rotate-storage-id` does only that step"
+file = "services/felix-broker-service/src/main.rs"
+pattern = "== Some(\"rotate-storage-id\")"
+
+[[pin]]
+claim = "The plan is marked `MAY LOSE ACKNOWLEDGED RECORDS`"
+file = "crates/tools/felixctl/src/reform.rs"
+pattern = "format!(\"MAY LOSE ACKNOWLEDGED RECORDS: {why}\")"
+
+[[pin]]
+claim = "2^14 offsets for every millisecond of the control plane's clock"
+file = "crates/server/felix-storage/src/raft_copy/vouch.rs"
+pattern = "pub const RESTORE_OFFSETS_PER_MILLI: u64 = 1 << 14;"
+
+[[pin]]
+claim = "plus an offset gap of 2^40 by default"
+file = "crates/server/felix-storage/src/raft_copy/vouch.rs"
+pattern = "pub const DEFAULT_OFFSET_GAP: u64 = 1 << 40;"
+
+[[pin]]
+claim = "never above 2^40"
+file = "crates/server/felix-storage/src/raft_copy/vouch.rs"
+pattern = "pub const MAX_OFFSET_GAP: u64 = DEFAULT_OFFSET_GAP;"
+
+[[pin]]
+claim = "below 2^32 only with `--accept-short-gap`"
+file = "crates/server/felix-storage/src/raft_copy/vouch.rs"
+pattern = "pub const MIN_OFFSET_GAP: u64 = 1 << 32;"
+
+[[pin]]
+claim = "With the default gap that is about 4.4 minutes after the last restore's plan"
+file = "crates/server/felix-storage/src/raft_copy/tests/vouch.rs"
+pattern = "assert!(why.contains(\"clears in about 4.4 min\"), \"{why}\");"
+
+[[pin]]
+claim = "a refusal, `RestoreTooLate`, never a wrap"
+file = "crates/server/felix-storage/src/raft_copy/vouch.rs"
+pattern = "RestoreTooLate { planned_at_millis: u64 },"
+
+[[pin]]
+claim = "The manifest also records `taken_at_millis`, the barrier"
+file = "crates/tools/felixctl/src/backup_point.rs"
+pattern = "pub(crate) taken_at_millis: u64,"
+
+[[pin]]
+claim = "felix-broker restore-point --point FILE --node ID"
+file = "services/felix-broker-service/src/restore.rs"
+pattern = "usage: felix-broker restore-point --point FILE [--node NODE]"
+
+[[pin]]
+claim = "so `apply` needs `--accept-loss` for each shard"
+file = "crates/tools/felixctl/src/cli/reform.rs"
+pattern = "pub(crate) accept_loss: Vec<String>,"
+
+[[pin]]
+claim = "Felix assumes a shard gives out at most 2^13 offsets per millisecond, half the line's slope."
+file = "crates/server/felix-storage/src/raft_copy/vouch.rs"
+pattern = "assumes a shard gives out offsets at no more than half of it, which"
+
+[[pin]]
+claim = "Safety also needs the control plane's clocks to agree within about four minutes."
+file = "crates/server/felix-storage/src/raft_copy/vouch.rs"
+pattern = "/// (about four minutes). With the default gap it is the abandon's bound."
+
+[[pin]]
+claim = "is shown in the plan, and never used for the first offset"
+file = "services/felix-controlplane-service/src/store/reform.rs"
+pattern = "/// point's manifest), by the clock of the host that took it. Shown, not"

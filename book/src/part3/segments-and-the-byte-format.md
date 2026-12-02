@@ -1,8 +1,16 @@
 # Segments and the byte format
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 3 lines here rest on the mechanism it replaces. Also felix #3387 (storage reads only the version 9 formats; a segment of versions 2 to 8 is refused at open): about 9 lines here rest on older versions being read. All are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > What exactly is on disk, byte by byte?
 
 *Terms used here:* [Raft](../appendices/glossary.md#raft), [offset](../appendices/glossary.md#offset), [term](../appendices/glossary.md#term), [generation](../appendices/glossary.md#generation), [shard](../appendices/glossary.md#shard).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will read only version 9 segments, and will refuse an older one when it opens it ([#3387](https://github.com/GetFelix/felix/issues/3387)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -17,6 +25,9 @@ Every integer is big-endian, and the layout is versioned, so a reader that does 
 ## How it works
 
 ### A shard is a directory
+
+Part 2 left each record in its shard's log, on every broker that holds a copy of the shard.
+This chapter opens that log.
 
 Every shard copy on a broker has a directory of its own, under the broker's storage root.
 Inside it, the log's records are split across numbered segments:
@@ -112,6 +123,7 @@ packet-beta
 | `checksum` | A CRC-32 over the 32 bytes before it, then the tag and the whole body. |
 
 The term is stored plus one because openraft's first term is 0, and 0 in this field already means "writer unknown".
+Felix compresses nothing: a payload is stored as the client sent it, and a Kafka producer's compressed batch is decompressed by the Kafka listener before its records are written ([Kafka over the same log](../part6/kafka.md#produce)).
 
 The **kind** says what the record is.
 Most records are data: a plain record, a record of an idempotent producer's batch or of a conditional batch, or an atomic commit's event.
@@ -129,10 +141,10 @@ The vote is kept in a separate small file in the same directory.
 The header checksum is what makes recovery decidable.
 
 Recovery's hardest question is what a record that runs past the end of the file means.
-If the length field is intact, the answer is simple: the broker died mid-write.
+If the length field is intact, the broker died mid-write.
 Nothing can have acknowledged a record that was never finished, so cutting it off is safe.
 
-But a flipped bit in the length field looks exactly the same: a record claiming more bytes than the file holds.
+A flipped bit in the length field looks the same: a record claiming more bytes than the file holds.
 Cutting there could remove a record that was fsynced and acknowledged.
 Before Felix's segment version 2 added the header checksum, recovery had to guess between these.
 
@@ -141,7 +153,7 @@ A damaged length fails the header checksum.
 A record that runs past the file with a good header is a torn write, and only that.
 [Recovery](recovery.md), the next chapter, is built on this difference.
 
-The header comes first for a second reason too.
+The checksummed header has a second use.
 Because `payload_len` is in the checksummed header, a reader can step to the next record without reading the payload.
 Rebuilding an index, or scanning a segment at startup, costs in proportion to the number of records, not the number of bytes.
 
@@ -156,9 +168,9 @@ An entry is only a place to start a scan, and the scan checks every record it pa
 A missing, short or damaged index is rebuilt from its segment.
 
 A sealed version 9 segment also has a `.gen` file.
-It says where the segment's first and last known generations sit, so an open need not walk the segment to find them.
-It is never trusted either: the open checks it against the records it names, and walks the segment if it does not match.
-[Indexes and the read path](indexes-and-the-read-path.md), later in this part, covers why that is safe.
+It says where the segment's first and last known generations sit, so opening the segment does not need to read every record to find them.
+It is never trusted either.
+[Indexes and the read path](indexes-and-the-read-path.md), later in this part, shows how both files are checked, and why that is safe.
 
 ### Versions
 
@@ -242,9 +254,7 @@ It needs a new version, an update to the format document, and a migration path.
 ## What goes wrong if you get this wrong
 
 **Trusting the length before the header is checked.**
-Without the header checksum, a bit flip in a record's length reads as a torn write.
-Recovery would then cut the log at that record, removing it and every record after it in the segment.
-Those records may have been fsynced and acknowledged.
+Recovery would cut the log at a record whose length had rotted, removing it and every record after it in the segment, though they may have been acknowledged.
 That was the format's first, unreleased version, and it is the reason version 2 exists.
 
 **Masking unknown bits.**
@@ -290,8 +300,6 @@ Revert the change when you are done.
 **What an operator would see.** A broker that starts cleanly, with a `repaired a torn tail in the active segment` warning in its log. `felix_storage_recovery_truncated_bytes` would rise. Records that were acknowledged would be gone.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Disk and open files
 

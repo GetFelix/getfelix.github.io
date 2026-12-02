@@ -1,0 +1,20 @@
+--- a/crates/testing/felix-cluster/src/history/checker.rs
++++ b/crates/testing/felix-cluster/src/history/checker.rs
+@@ -589,11 +589,16 @@
+             let Action::Append {
+                 list,
+                 value,
+-                outcome: AppendOutcome::Ok { offset },
++                outcome,
+             } = &op.action
+             else {
+                 continue;
+             };
++            let offset = match outcome {
++                AppendOutcome::Ok { offset } => offset,
++                AppendOutcome::Info => &None,
++                AppendOutcome::Fail => continue,
++            };
+             if list != self.list {
+                 continue;
+             }

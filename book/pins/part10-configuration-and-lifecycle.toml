@@ -1,0 +1,111 @@
+# Facts stated in book/src/part10/configuration-and-lifecycle.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "or `/usr/local/felix/config.yml` when that variable is unset"
+file = "services/felix-broker-service/src/config/file.rs"
+pattern = "const DEFAULT_BROKER_CONFIG_PATH: &str = \"/usr/local/felix/config.yml\";"
+
+[[pin]]
+claim = "because the struct it parses into is marked `deny_unknown_fields`"
+file = "services/felix-broker-service/src/config/file.rs"
+pattern = "#[serde(deny_unknown_fields)]"
+
+[[pin]]
+claim = "of the form `<name> is set and nothing reads it`"
+file = "crates/server/felix-common/src/env_registry.rs"
+pattern = "[] => format!(\"{name} is set and nothing reads it\"),"
+
+[[pin]]
+claim = "with a message that ends `Stop it first, or give this broker a directory of its own`"
+file = "crates/server/felix-storage/src/disk_log/dir_lock.rs"
+pattern = "Stop it first, or give this broker a directory of its own"
+
+[[pin]]
+claim = "FELIX_NODE_ID is set but FELIX_CONTROLPLANE_URL is not; there is nowhere to register"
+file = "services/felix-broker-service/src/config/membership.rs"
+pattern = "\"FELIX_NODE_ID is set but FELIX_CONTROLPLANE_URL is not; \\"
+
+[[pin]]
+claim = "The peer check is lifted by `FELIX_INTERNAL_ALLOW_UNAUTHENTICATED=true`"
+file = "services/felix-broker-service/src/config/validate.rs"
+pattern = "FELIX_INTERNAL_ALLOW_UNAUTHENTICATED=true"
+
+[[pin]]
+claim = "`/ready` answers 503 with `starting: waiting for the control plane or opening storage`"
+file = "services/felix-broker-service/src/observability.rs"
+pattern = "\"starting: waiting for the control plane or opening storage\","
+
+[[pin]]
+claim = "after `FELIX_CONTROLPLANE_STARTUP_WAIT_MS` (10 seconds by default)"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_CONTROLPLANE_STARTUP_WAIT_MS: u64 = 10_000;"
+
+[[pin]]
+claim = "fetches each tenant's signing keys for at most 5 seconds"
+file = "services/felix-broker-service/src/node/sync.rs"
+pattern = "const JWKS_WARM_BUDGET: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "It checks every 100 milliseconds and stops waiting when it leads nothing"
+file = "services/felix-broker-service/src/node/handoff.rs"
+pattern = "const POLL_INTERVAL: Duration = Duration::from_millis(100);"
+
+[[pin]]
+claim = "or when `FELIX_SHUTDOWN_HANDOFF_TIMEOUT_MS` (30 seconds by default) runs out"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SHUTDOWN_HANDOFF_TIMEOUT_MS: u64 = 30_000;"
+
+[[pin]]
+claim = "or when the control plane does not answer within 5 seconds"
+file = "services/felix-broker-service/src/node/handoff.rs"
+pattern = "const CALL_TIMEOUT: Duration = Duration::from_secs(5);"
+
+[[pin]]
+claim = "The broker defaults it to 0, because the Helm chart uses a `preStop` sleep"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SHUTDOWN_PREDRAIN_MS: u64 = 0;"
+
+[[pin]]
+claim = "`FELIX_SHUTDOWN_DRAIN_TIMEOUT_MS`, 25 seconds by default"
+file = "services/felix-broker-service/src/config/defaults.rs"
+pattern = "pub(super) const DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS: u64 = 25_000;"
+
+[[pin]]
+claim = "The control plane marks the node down after 15 seconds without a heartbeat."
+file = "services/felix-controlplane-service/src/config.rs"
+pattern = "pub const DEFAULT_NODE_EXPIRY_TIMEOUT_MS: u64 = 15_000;"
+
+[[pin]]
+claim = "`FELIX_SHARD_RESTORE_AFTER_MS`, 5 minutes by default"
+file = "services/felix-controlplane-service/src/cluster/placement/moves.rs"
+pattern = "pub const DEFAULT_RESTORE_AFTER_MILLIS: u64 = 5 * 60 * 1_000;"
+
+[[pin]]
+claim = "a refused setting stops it with a panic whose message begins `control plane config`"
+file = "services/felix-controlplane-service/src/main.rs"
+pattern = ".expect(\"control plane config\");"
+
+[[pin]]
+claim = "It reads a file only when `FELIX_CONTROLPLANE_CONFIG` names one"
+file = "services/felix-controlplane-service/src/config.rs"
+pattern = "if let Ok(path) = std::env::var(\"FELIX_CONTROLPLANE_CONFIG\") {"
+
+[[pin]]
+claim = "The default is `existing`, which never forms a group."
+file = "services/felix-controlplane-service/src/config/storage.rs"
+pattern = "None | Some(\"existing\") => crate::raft::InitialClusterState::Existing,"
+
+[[pin]]
+claim = "`FELIX_RAFT_BIND_ADDR` is then required too"
+file = "services/felix-controlplane-service/src/config/storage.rs"
+pattern = "\"FELIX_RAFT_BIND_ADDR is required: the Raft RPCs are served on their \\"
+
+[[pin]]
+claim = "named in a warning, and counted in `felix_drain_forced_total`"
+file = "crates/server/felix-common/src/lifecycle.rs"
+pattern = "pub const DRAIN_FORCED_TOTAL: &str = \"felix_drain_forced_total\";"
+
+[[pin]]
+claim = "A root the gate holds back opens no member, and `felix_broker_raft_root_held` says so."
+file = "crates/server/felix-replication/src/raft/root.rs"
+pattern = "const ROOT_HELD: &str = \"felix_broker_raft_root_held\";"

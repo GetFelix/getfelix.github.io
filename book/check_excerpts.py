@@ -20,17 +20,15 @@ For every Markdown file under book/src/, and for book/chapter-template.md:
   rather than a typed-in tag or branch, and the path it names must exist.
 
 Usage: python3 book/check_excerpts.py
+
+Set BOOK_FELIX_ANY_REF=1 to check against whatever felix-src/ holds rather
+than insisting on the tag (the weekly drift job does; see common.py).
 """
 
 import re
-import subprocess
 import sys
-from pathlib import Path
 
-BOOK = Path(__file__).resolve().parent
-REPO = BOOK.parent
-FELIX = REPO / "felix-src"
-REF = (BOOK / "FELIX_REF").read_text(encoding="utf-8").strip()
+from common import BOOK, FELIX, REPO, require_felix
 
 INCLUDE = re.compile(r"\{\{#(?:include|rustdoc_include)\s+([^}\s]+)\s*\}\}")
 EXPECT = re.compile(r"^\s*<!--\s*expect:\s*(.*?)\s*-->\s*$")
@@ -39,21 +37,8 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 PROSE_PATH = re.compile(r"`((?:crates|services|docs|docs-site|scripts)/[^`\s]*)`")
 SOURCE_LINK = re.compile(r"https://github\.com/GetFelix/felix/(?:blob|tree)/([^/\s)]+)(/[^\s)#?]*)?")
 
-
-def git(*args):
-    return subprocess.run(
-        ["git", "-C", str(FELIX), *args], capture_output=True, text=True, check=False
-    ).stdout.strip()
-
-
-if not (FELIX / ".git").exists():
-    sys.exit(
-        "felix-src/ is missing; clone felix at the edition's tag first:\n"
-        "  git clone --depth 1 --branch %s https://github.com/GetFelix/felix felix-src" % REF
-    )
-head, tagged = git("rev-parse", "HEAD"), git("rev-parse", "%s^{commit}" % REF)
-if not tagged or head != tagged:
-    sys.exit("felix-src/ is not checked out at %s (FELIX_REF); check out that tag first" % REF)
+# The tag in FELIX_REF, or with BOOK_FELIX_ANY_REF=1 whatever is checked out.
+REF = require_felix()
 
 
 def felix_path_exists(path):

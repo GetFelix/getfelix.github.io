@@ -1,0 +1,13 @@
+--- a/crates/server/felix-storage/src/raft_copy/vouch.rs
++++ b/crates/server/felix-storage/src/raft_copy/vouch.rs
+@@ -100,9 +100,7 @@
+     /// earlier one gave out. The gap is not added to the point's end as
+     /// well; an epoch started above the line would stay ahead of it.
+     pub fn first_index(&self) -> Option<u64> {
+-        RESTORE_OFFSETS_PER_MILLI
+-            .checked_mul(self.planned_at_millis)?
+-            .checked_add(self.gap)
++        self.end.checked_add(self.gap)
+     }
+ }
+ 

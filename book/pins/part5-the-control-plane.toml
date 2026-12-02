@@ -1,0 +1,81 @@
+# Facts stated in book/src/part5/the-control-plane.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "It then sends a **heartbeat** every 5 seconds."
+file = "services/felix-controlplane-service/src/config.rs"
+pattern = "pub const DEFAULT_NODE_HEARTBEAT_INTERVAL_MS: u64 = 5_000;"
+
+[[pin]]
+claim = "after 15 seconds without a heartbeat, the sweep marks it `down`."
+file = "services/felix-controlplane-service/src/config.rs"
+pattern = "pub const DEFAULT_NODE_EXPIRY_TIMEOUT_MS: u64 = 15_000;"
+
+[[pin]]
+claim = "every 5 seconds and whenever something relevant changes."
+file = "services/felix-controlplane-service/src/config.rs"
+pattern = "pub const DEFAULT_SHARD_RECONCILE_INTERVAL_MS: u64 = 5_000;"
+
+[[pin]]
+claim = "A follower's broker is draining, or has been gone for 5 minutes"
+file = "services/felix-controlplane-service/src/cluster/placement/moves.rs"
+pattern = "pub const DEFAULT_RESTORE_AFTER_MILLIS: u64 = 5 * 60 * 1_000;"
+
+[[pin]]
+claim = "a pass starts at most 16 set changes"
+file = "services/felix-controlplane-service/src/cluster/placement/raft_leaders.rs"
+pattern = "pub(super) const RAFT_REPLACEMENTS_PER_PASS: usize = 16;"
+
+[[pin]]
+claim = "and 64 leader changes."
+file = "services/felix-controlplane-service/src/cluster/placement/raft_leaders.rs"
+pattern = "pub(super) const RAFT_LEADERS_PER_PASS: usize = 64;"
+
+[[pin]]
+claim = "leads two or more shards more than another live member"
+file = "services/felix-controlplane-service/src/cluster/placement/raft_leaders.rs"
+pattern = "/// - A live leader leading two or more shards over a live member moves to"
+
+[[pin]]
+claim = "A heartbeat never revives a node that was marked down."
+file = "services/felix-controlplane-service/src/api/nodes.rs"
+pattern = "//! A heartbeat records liveness only — it never revives a node the cluster"
+
+[[pin]]
+claim = "A broker that registered no zone counts as a zone of its own."
+file = "services/felix-controlplane-service/src/cluster/placement/zones.rs"
+pattern = "//! A broker's zone is what it registered. A broker without one is its own"
+
+[[pin]]
+claim = "`is_serving` is true for a live or a draining broker."
+file = "services/felix-controlplane-service/src/model/node.rs"
+pattern = "matches!(self, NodeLifecycle::Live | NodeLifecycle::Draining)"
+
+[[pin]]
+claim = "`serving == 0` is refused."
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "if serving == 0 {"
+
+[[pin]]
+claim = "It leaves two to the operator, because each has a lasting cost"
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "/// Every implemented feature but `publisher_principal`, which stays the"
+
+[[pin]]
+claim = "A member that cannot be reached counts at what it last said, or at zero if it never answered."
+file = "services/felix-controlplane-service/src/raft/version.rs"
+pattern = "//! A member that cannot be reached counts at what it last reported, or 0 if"
+
+[[pin]]
+claim = "Storing a Raft target is one such command."
+file = "services/felix-controlplane-service/src/store/raft/command.rs"
+pattern = "Self::RecordRaftCopyId { .. } => 36,"
+
+[[pin]]
+claim = "The store calls it each time a broker reports the copy id it holds for a Raft shard:"
+file = "services/felix-controlplane-service/src/store/memory/switch.rs"
+pattern = ".settle_raft_target(hold_formed)"
+
+[[pin]]
+claim = "the control plane finalizes this release's features, by itself and through the same checks."
+file = "services/felix-controlplane-service/src/cluster/fleet.rs"
+pattern = "pub(crate) const NEW_CLUSTER: [felix_common::fleet::FleetFeature; 21] = ["

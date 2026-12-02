@@ -1,8 +1,16 @@
 # Dead letters and redrive
 
+<!-- Revisit before v0.8.0. felix #3360 (a consumer group's claim becomes leader-held with a visibility lease, not an entry in the log; a failover redelivers claimed records): about 6 lines here rest on claim entries, chiefly where the attempt count is kept. Both are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 > What happens to a record that keeps failing, and how does an operator get it back?
 
 *Terms used here:* [consumer group](../appendices/glossary.md#consumer-group), [claim](../appendices/glossary.md#claim), [visibility timeout](../appendices/glossary.md#visibility-timeout), [dead letter](../appendices/glossary.md#dead-letter), [redrive](../appendices/glossary.md#redrive), [Raft group](../appendices/glossary.md#raft-group), [leader](../appendices/glossary.md#leader), [snapshot](../appendices/glossary.md#snapshot).
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will have a shard's leader hold a consumer group's claims itself, under a visibility lease, where today each claim is an entry in the log. A change of leader will then hand claimed records out again ([#3360](https://github.com/GetFelix/felix/issues/3360)). Much of this chapter will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
@@ -18,8 +26,8 @@ Both are entries in the same log, so every copy of the shard agrees on which rec
 ## How it works
 
 [Queues: claims and the cursor](queues.md) showed that a group's cursor moves only over a run of finished records.
-[Working a queue](../part7/working-a-queue.md) showed the worker's side: poll, acknowledge, hand back, give up.
 This chapter is about the record that never finishes, and the other things an operator can do to a group's position.
+[Working a queue](../part7/working-a-queue.md), in Part 7, shows the worker's side: poll, acknowledge, hand back, give up.
 
 ### One record that always fails
 
@@ -28,14 +36,13 @@ Each failure hands it back, or lets its claim lapse, and the group hands it out 
 
 The cursor cannot pass it.
 The cursor rule is what makes a queue at least once: nothing below the cursor is unfinished.
-So one poison record would hold the group's cursor at its offset for ever, while every record behind it piled up as acknowledged and uncommitted.
+So one poison record would hold the group's cursor at its offset for ever, and every record after it would be acknowledged above a cursor that cannot move.
 
 A group needs a third way for a record to be finished, besides being acknowledged: being given up on.
 
 ### Counting attempts
 
-The leader of the shard keeps a **tracker** for each group it serves, in memory.
-The tracker counts how many times each unsettled record has been handed out.
+The leader's **tracker** for a group, from [Queues: claims and the cursor](queues.md), counts how many times each unsettled record has been handed out.
 The count goes with every delivery, so a worker sees `attempts: 1` on a first delivery and a higher number on a retry.
 
 Each of these is one more attempt, because each ends with the record handed out again:
@@ -105,7 +112,7 @@ It does not hold the payload, a reason, the attempt count or a time.
 The payload is where it always was: in the stream's log, at that offset, readable by an ordinary subscription or range read.
 
 Being in the set counts as finished for the cursor rule.
-"Everything below the cursor is settled, dead or redriven" is the rule the table keeps, so the cursor may pass a dead letter as it passes an acknowledged record.
+"Everything below this is settled, dead, or redriven", the table's comment on its cursor, is the rule the table keeps, so the cursor may pass a dead letter as it passes an acknowledged record.
 
 A record can be given up on while an earlier record is still out with a worker.
 The dead letter is then above the cursor.
@@ -123,7 +130,7 @@ felixctl group dead-letters ls orders billing
 felixctl group describe orders billing
 ```
 
-The first prints each dead letter as `SHARD:OFFSET`, the form the other commands take.
+The first prints a row for each dead letter: its shard, its offset, and its claim as `SHARD:OFFSET`, the form the other commands take.
 The second shows, for each shard, the cursor, the lag, and how many dead letters the group holds.
 
 Listing needs the same permission as polling.
@@ -146,7 +153,7 @@ In the tracker the record is owed again, with its attempt count reset to zero.
 
 The cursor does not move back.
 It has already passed that offset, and moving it back would deliver every record the group has finished since.
-The record is simply owed out of order, which a queue never promised to avoid.
+The record is owed out of order, which a queue never promised to avoid.
 
 The redriven set is what makes a redrive survive a leader change.
 A new leader finds the offset there and owes it again.
@@ -324,7 +331,7 @@ cargo test -p felix-broker --lib queue::raft::
 `creation_check_a_late_advance_does_not_undo_a_seek` and `delete_watermark_a_late_write_does_not_revive_a_deleted_group` check the token and the delete index.
 
 The fold's rules are also modelled, in `docs/formal/FelixRaftGroups.tla`.
-The model leaves out discard and claims, and *TLA+ models*, in Part 9, explains what such a model checks.
+The model leaves out discard and claims, and [TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 **Try breaking it.**
 In `GroupTable::apply`, make a redrive delete the dead letter and record nothing else:
@@ -357,8 +364,6 @@ Revert the change when you are done.
 **What an operator would see.** A redrive that answers "taken", and a dead-letter list that no longer shows the record. If the shard's leader changed before a worker finished it, the record would never be delivered, and nothing would list it.
 
 ## Operating notes
-
-Felix's production advice on this chapter's topics, kept here so it does not interrupt the explanation.
 
 ### Who may redrive and discard
 

@@ -1,0 +1,10 @@
+--- a/services/felix-broker-service/src/serving/quic/handlers/publish/worker.rs
++++ b/services/felix-broker-service/src/serving/quic/handlers/publish/worker.rs
+@@ -104,7 +104,6 @@
+                         // fans out job after job while the subscriber feeders
+                         // it just woke wait for its thread, and their bounded
+                         // queues overflow however fast the subscribers read.
+-                        tokio::task::yield_now().await;
+                     }
+                 }
+             };

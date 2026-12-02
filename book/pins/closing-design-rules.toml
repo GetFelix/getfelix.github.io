@@ -1,0 +1,36 @@
+# Facts stated in book/src/closing/design-rules.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A frame that sets `FLAG_EXTENDED` where no extension was agreed"
+file = "services/felix-broker-service/src/serving/quic/codec.rs"
+pattern = "|| (flags & felix_wire::FLAG_EXTENDED != 0"
+
+[[pin]]
+claim = "A segment with an unknown version, or a segment flag the reader does not know, is refused for the same reason."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "if !(OLDEST_READABLE_VERSION..=FORMAT_VERSION).contains(&version) {"
+
+[[pin]]
+claim = "A segment with an unknown version, or a segment flag the reader does not know, is refused for the same reason."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "if flags & !FOLLOWS_GAP != 0 {"
+
+[[pin]]
+claim = "The header checksum exists so that recovery never has to guess what a length means."
+file = "crates/server/felix-storage/src/segment/format.rs"
+pattern = "/// v2 added a record header checksum."
+
+[[pin]]
+claim = "A copy that may have lost counted entries comes back under a new identity, and never votes with them."
+file = "crates/server/felix-storage/src/raft_copy.rs"
+pattern = "//! rotates the copy (new copy id, never voted, empty log) when the directory"
+
+[[pin]]
+claim = "A full subscriber queue drops records for that subscriber alone, by default."
+file = "crates/server/felix-broker/src/broker.rs"
+pattern = "const DEFAULT_SUB_QUEUE_POLICY: SubQueuePolicy = SubQueuePolicy::DropNew;"
+
+[[pin]]
+claim = "or carries an extension bit the broker does not know, is refused"
+file = "crates/protocol/felix-wire/src/client/binary.rs"
+pattern = "if ext == 0 || ext & !KNOWN_EXT_FLAGS != 0 {"

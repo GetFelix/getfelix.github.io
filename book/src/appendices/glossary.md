@@ -1,12 +1,14 @@
 # Glossary
 
+<!-- Revisit before v0.8.0. felix #3359 (a Raft entry becomes a record batch; a record's offset is no longer the entry's index; entries that hold no record stop using up offsets; a batch commits or is cut whole): about 5 lines here rest on the mechanism it replaces. Also felix #3387 (storage reads only the version 9 formats; a segment of versions 2 to 8 is refused at open): about 1 lines here rest on older versions being read. Also felix #3362 (a 0.8 baseline feature set; its remaining work removes the broker's JSON publish path): about 1 lines here rest on brokers accepting JSON publishes. Also felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 3 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. All are decided for 0.8 and were not built at v0.8.0-preview.2. -->
+
 This glossary defines the terms the book uses, each with a link to the chapter that explains it best.
 
+<div class="coming-change">
 
+**Changing before 0.8.0:** this glossary describes Felix at {{felix_ref}}. Felix 0.8.0 will make a Raft entry a batch of records. A record's offset will then no longer be its entry's index, entries that hold no record will stop using up offsets, and a batch will commit or be cut as a whole ([#3359](https://github.com/GetFelix/felix/issues/3359)). Felix 0.8.0 will read only version 9 segments, and will refuse an older one when it opens it ([#3387](https://github.com/GetFelix/felix/issues/3387)). Felix 0.8.0 is set to remove the broker's JSON publish path, as part of making a baseline set of features mandatory ([#3362](https://github.com/GetFelix/felix/issues/3362)). Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The entries that rest on today's behaviour will be rewritten when that lands.
 
-
-
-
+</div>
 
 
 
@@ -18,7 +20,8 @@ See [One implementation, several bindings](../part7/bindings.md).
 
 ### Ack lost
 
-The client's error, `AckLost`, for a write that was sent and never answered.
+The client's error, `AckLost`, for a commit or a conditional publish that was sent and never answered.
+A cache write or a group call whose answer is lost gets a plain error instead.
 The outcome is unknown, as it is for the `outcome_unknown` retry class.
 See [Unknown outcomes and retries](../part7/unknown-outcomes.md).
 
@@ -45,6 +48,12 @@ The part of a TLS handshake where the two ends name the protocol they will speak
 Felix's client protocol is `felix/1`, and a broker can be set to require it.
 See [A connection](../part7/a-connection.md).
 
+### Answer task
+
+The task spawned for each Raft proposal.
+It waits for the commit and the turn, answers the batch's publishers, and usually runs the release.
+See [Tasks, threads and blocking](../part2/tasks-threads-and-blocking.md).
+
 ### Applied edge
 
 One past the last entry a member has applied.
@@ -61,6 +70,12 @@ See [Atomic commits and keyed state](../part6/atomic-commits-and-keyed-state.md)
 
 The most times a consumer group hands a record out before it gives up on it, `FELIX_GROUP_MAX_ATTEMPTS`, 5 by default.
 See [Dead letters and redrive](../part6/dead-letters.md).
+
+### Backup point
+
+A file from `felixctl backup-point` that records, for each shard, an offset its leader had committed and the term of the entry below it.
+A restore cuts each leader's copied directory back to this offset.
+See [Backup, restore and disaster recovery](../part10/backup-and-restore.md).
 
 ### Base
 
@@ -123,6 +138,18 @@ A bit a broker states in its `Hello` for something it can do beyond the base int
 A message that needs one goes only to a peer that offered it.
 See [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md).
 
+### Cardinality
+
+The number of series a metric has, one for each distinct set of label values.
+Felix caps its one unbounded label, `tenant`, at `FELIX_TENANT_METRICS_MAX` tenants per broker.
+See [Observability](../part10/observability.md).
+
+### Catalog
+
+The control plane's tenants, streams and caches, as a broker holds them.
+A durable broker accepts no client, and does not report ready, until its first catalog sync is applied.
+See [Configuration, startup and shutdown](../part10/configuration-and-lifecycle.md).
+
 ### Change
 
 What one applied entry did to one cache key: the new value, or a removal.
@@ -147,6 +174,12 @@ The client Felix provides in every language, built on the Rust `Client`.
 It takes several seed brokers, sends each record to its shard's leader, and follows shards that move.
 On a durable stream it resubscribes after a drop or a lost connection.
 See [The cluster client](../part7/the-cluster-client.md).
+
+### Cluster harness
+
+The `felix-cluster` crate, which starts real broker processes and an in-process control plane on one machine for tests.
+It runs a prebuilt `felix-broker` binary.
+See [History checking and the cluster harness](../part9/history-checking.md).
 
 ### Commit hold
 
@@ -223,6 +256,12 @@ The code that opens every Raft copy on a broker.
 It judges each shard directory before its log is opened, and keeps its copy id or rotates it.
 See [Storage and copy identity](../part5/storage-and-copy-identity.md).
 
+### Corpus
+
+The set of inputs a fuzzer keeps because each reached new code.
+Felix's corpora are not in git; the nightly fuzz runs carry them from one run to the next in the GitHub Actions cache.
+See [Fuzzing and conformance](../part9/fuzzing-and-conformance.md).
+
 ### Correlation id
 
 The number at the start of every message between brokers, chosen by the requester and repeated in the answer.
@@ -253,11 +292,23 @@ An idempotent batch whose leader stopped with only its first records replicated.
 A resend to the next leader writes only the missing records.
 See [Idempotent producers](../part4/idempotent-producers.md).
 
+### Cutoff
+
+The time a revocation records for one principal of a tenant.
+A token of that principal issued at or before it is revoked, and the principal `*` stands for all of them.
+See [Tokens and RBAC](../part8/tokens-and-rbac.md).
+
 ### Dead letter
 
 An offset a consumer group gave up on after too many attempts.
 The record stays in the log, and an operator can redrive it or discard it.
 See [Working a queue](../part7/working-a-queue.md).
+
+### Delivered throughput
+
+The rate at which subscribers receive records, counted over every subscriber.
+At a fanout of N it is about N times the publish throughput.
+See [Measuring performance honestly](../part9/measuring-performance.md).
 
 ### Delivery envelope
 
@@ -330,6 +381,12 @@ The broker a client's request arrived at, when another broker leads the shard.
 It forwards the request to the leader and relays the answer.
 See [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md).
 
+### Epoch gap
+
+The offsets between the end of a re-formed group's base and the first index of its new epoch, where no record is ever written.
+The first segment of the new epoch marks it in its header, and readers step over it.
+See [Re-forming a group](../part5/re-forming-a-group.md).
+
 ### Error code
 
 A stable name for what went wrong, such as `shard_unavailable`.
@@ -353,6 +410,12 @@ A one-way QUIC stream the broker opens for each subscription.
 It starts with `event_stream_hello`, carries event batches, and may end with a JSON message saying why.
 See [Event and ack frames](../part4/event-and-ack-frames.md).
 
+### Executor
+
+One of the publish scheduler's fixed set of tasks, 4 by default for the whole process, that run jobs off its lanes.
+It holds a lane only for the ordered part of a job, such as a Raft proposal.
+See [Tasks, threads and blocking](../part2/tasks-threads-and-blocking.md).
+
 ### Extension word
 
 A 32-bit word of further layout bits at the start of a frame's body, present when `FLAG_EXTENDED` is set.
@@ -370,11 +433,23 @@ Delivering one publish to many subscribers.
 The work is shared by all the readers: the batch is stored once and encoded once.
 See [Fanout](../part2/fanout.md).
 
+### Fault injection
+
+Making a fault happen on purpose in a test, through a seam in the broker's code or from outside it, as with a signal or a proxy.
+Felix builds its in-process seams only into debug builds and builds with the `fault-injection` feature.
+See [Fault injection](../part9/fault-injection.md).
+
 ### Feature bit
 
 A bit a client or broker sets when a stream authenticates, saying that a request or a message exists.
 It never appears on a frame, unlike a flag, which says how a frame's body is laid out.
 See [Negotiation, not versions](../part4/negotiation-not-versions.md).
+
+### Feeder
+
+The task per subscription that drains its subscriber queue into frames.
+It waits on its share of the connection's egress budget.
+See [Tasks, threads and blocking](../part2/tasks-threads-and-blocking.md).
 
 ### Fencing
 
@@ -399,7 +474,8 @@ See [Frames and flags](../part4/frames-and-flags.md).
 ### Fleet feature
 
 A change that alters what one broker expects of another, such as `jump_hash_routing` or `raft_written_commit`.
-It cannot be turned on while any serving broker predates it, so an operator finalizes it once every broker is upgraded.
+It cannot be turned on while any serving broker predates it.
+Every 0.8 cluster starts new and finalizes its release's features by itself; a feature a later release adds waits for an operator to finalize it after the upgrade.
 See [The control plane](../part5/the-control-plane.md).
 
 ### Floor
@@ -445,11 +521,18 @@ Every 0.8 client takes offsets and skips. Publisher, times and headers are optio
 Subscribers with the same shape share the same encoded bytes.
 See [Fanout](../part2/fanout.md).
 
+### Fuzz target
+
+A function that takes arbitrary bytes, hands them to one decoder and asserts properties of the result.
+libFuzzer changes its inputs to reach new code, and records any input that makes it panic.
+See [Fuzzing and conformance](../part9/fuzzing-and-conformance.md).
+
 ### Gap
 
 A turn taken by a batch the group gave up on, because the broker stopped leading before it committed.
 Live subscribers see its offsets as a drop, and a reader resuming below it reads the log.
 A record a subscriber's queue dropped is also called a gap.
+Not to be confused with an [epoch gap](#epoch-gap) or a [heartbeat gap](#heartbeat-gap).
 See [Claiming a place in line](../part2/claiming-a-place-in-line.md).
 
 ### Generation
@@ -470,6 +553,12 @@ See [The kind of system Felix is](../part1/distributed-systems-primer.md).
 A frame or record written out byte by byte, by hand, which the encoder must reproduce exactly.
 It pins a format, so a change to the bytes fails a test.
 See [Event and ack frames](../part4/event-and-ack-frames.md).
+
+### Grant
+
+One `action:resource` string in a token's list of permissions.
+A request is allowed when any grant matches it.
+See [Tokens and RBAC](../part8/tokens-and-rbac.md).
 
 ### Group commit
 
@@ -494,6 +583,12 @@ See [Re-forming a group](../part5/re-forming-a-group.md).
 A stream shard's consumer groups as every member has applied them: each group's cursor, claims, acknowledgements ahead of the cursor, and dead letters.
 It is carried in the shard's snapshot.
 See [Queues: claims and the cursor](../part6/queues.md).
+
+### Group thread
+
+A single-threaded runtime that runs a few Raft groups' tasks.
+A broker has one per four cores, at most 8, and none on a machine with fewer than 8 cores.
+See [Tasks, threads and blocking](../part2/tasks-threads-and-blocking.md).
 
 ### Hand-over
 
@@ -520,11 +615,23 @@ A broker's report to the control plane, every 5 seconds, that it is running. A b
 Inside a Raft group, a heartbeat is the leader's message to its followers when it has no entries to send.
 See [The control plane](../part5/the-control-plane.md).
 
+### Heartbeat gap
+
+The longest a Raft leader may stay silent, carried in a field named `gap` on every append and heartbeat it sends.
+A follower waits by it before it calls the leader dead, so a leader can slow its idle heartbeats without being deposed.
+See [Thousands of groups per broker](../part5/thousands-of-groups.md).
+
 ### High watermark
 
 Kafka's name for the offset a consumer may read up to.
 On Felix's Kafka listener it is the shard's read bound.
 See [Kafka over the same log](../part6/kafka.md).
+
+### History
+
+The record of every client operation in a test run, with its start time, end time and outcome.
+A checker compares it with the final state of the log.
+See [History checking and the cluster harness](../part9/history-checking.md).
 
 ### Idempotent producer
 
@@ -537,6 +644,12 @@ See [Idempotent producers](../part4/idempotent-producers.md).
 The property that a second open of a recovered log finds nothing left to repair.
 It makes a crash during recovery safe, because the next open plans the same repair again.
 See [Recovery](../part3/recovery.md).
+
+### Identity
+
+A tenant and a token subject together, as a broker counts them on one connection.
+Each identity gets its own publish byte budget and subscription cap, so a gateway acting for many users cannot let one starve the rest.
+See [Tenant isolation](../part8/tenant-isolation.md).
 
 ### Idle group
 
@@ -557,11 +670,23 @@ Its batches carry no offsets, so a subscriber cannot see a drop.
 It can be resumed only from what its replay ring still holds.
 See [Subscribing](../part2/subscribing.md).
 
+### Instructions per message
+
+The user-space CPU instructions the broker executes for each acknowledged message, counted under callgrind.
+A CI gate holds it within 3% of a committed baseline.
+See [Measuring performance honestly](../part9/measuring-performance.md).
+
 ### Internal listener
 
 The QUIC listener a broker opens for other brokers, on its own port and in its own protocol.
 A connection on it serves nothing until its `Hello` has named a broker that its certificate carries.
 See [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md).
+
+### Invariant
+
+A property that must hold in every state a model can reach.
+TLC checks it in each state it visits.
+See [TLA+ models](../part9/tla-models.md).
 
 ### Isolation
 
@@ -569,10 +694,17 @@ The property that every subscriber has its own bounded queue.
 By default a full queue drops the record for that subscriber alone, and the publisher does not wait.
 See [What Felix is for](../part1/what-felix-is-for.md).
 
+### Join floor
+
+The lowest metadata level a control-plane member must run to stay in the group: the highest level the applied state already depends on.
+A member below it is held, and the leader sends it no entries and no snapshot.
+See [Upgrades and fleet features](../part10/upgrades.md).
+
 ### Joint consensus
 
-Raft's way of changing voters.
+Raft's way of changing voters when the old and new sets might not share a majority.
 While a joint membership holds both sets, every decision needs a majority of the old voters and a majority of the new.
+openraft writes one only when it has to, as when one follower's seat is swapped for another; adding or removing one voter is a single entry with no joint membership.
 See [Leadership, membership and moves](../part5/leadership-membership-and-moves.md).
 
 ### JSON message
@@ -587,6 +719,12 @@ A mapping from a key's hash to a shard, from Lamping and Veach.
 Growing from `n` to `n + 1` shards moves about one key in `n + 1`, and only to the added shard.
 A stream's mapping is recorded when it is created and never changes.
 See [Keys and shards](../part1/keys-and-shards.md).
+
+### JWKS
+
+A JSON Web Key Set: the public halves of a tenant's signing keys, which the control plane publishes.
+Brokers fetch and cache it to verify tokens.
+See [Tokens and RBAC](../part8/tokens-and-rbac.md).
 
 ### Keyed state
 
@@ -629,7 +767,7 @@ See [Leadership, membership and moves](../part5/leadership-membership-and-moves.
 ### Lease
 
 A leader's permission to act alone, measured from the newest message a majority has answered.
-While it holds, the leader acknowledges `Leader` writes and answers reads without asking a majority.
+While it holds, the leader acknowledges `Leader` writes, and serves a read that could start below a head trim's floor without a read-index round.
 Setting `FELIX_SHARD_RAFT_LEASE_MS=0` turns it off.
 See [Terms, leases and fences](../part5/terms-leases-and-fences.md).
 
@@ -642,6 +780,12 @@ See [Caches](../part6/caches.md).
 
 The 60 seconds of clock difference a broker allows past a token's expiry.
 See [Staying authenticated](../part7/staying-authenticated.md).
+
+### Log thread
+
+A thread owned by one log that runs its fsyncs or its appends, so no task serving network traffic waits on the disk.
+It exits after 10 seconds idle.
+See [Tasks, threads and blocking](../part2/tasks-threads-and-blocking.md).
 
 ### Magic
 
@@ -670,8 +814,8 @@ See [Subscribing across brokers](../part7/subscribing-across-brokers.md).
 ### Membership change
 
 A change to which copies are a Raft group's voters, made when a copy moves to another broker or is replaced.
-The control plane records the new replica set, and the group's leader adds each new copy as a learner, then changes the voters one member at a time.
-The change is an entry in the log, and while it is under way a write must be held by a majority of the old voters and of the new.
+The control plane records the new replica set, one seat at a time, and the group's leader adds each new copy as a learner, then changes the voters.
+Each change is an entry in the log: one entry when a voter is added or removed, and a joint membership and then a leave entry when one is swapped for another.
 See [Leadership, membership and moves](../part5/leadership-membership-and-moves.md).
 
 ### Metadata level
@@ -686,6 +830,12 @@ An MQTT topic prefix tied to one durable stream.
 Every topic that starts with it belongs to that stream, and a tenant's mounts cannot overlap.
 See [MQTT over the same log](../part6/mqtt.md).
 
+### Mutual TLS
+
+TLS in which both ends present a certificate and each checks the other's against a certificate authority.
+Felix uses it between brokers and between control-plane members, with a CA that serves only the cluster.
+See [Trust inside the cluster](../part8/trust-inside-the-cluster.md).
+
 ### Namespace
 
 The level of scope between a tenant and its streams and caches.
@@ -698,11 +848,29 @@ The exchange of flag and feature bits in `Auth` and `AuthOk`, the first messages
 Each side then sends only what the other offered.
 See [Negotiation, not versions](../part4/negotiation-not-versions.md).
 
+### Nemesis
+
+The part of a test run that chooses which fault to inject next, on which target and when, and heals it.
+Felix's simulator has one, and so do the cluster harness's history runs.
+See [Fault injection](../part9/fault-injection.md).
+
+### Network partition
+
+Brokers that are running but cannot reach each other, in one direction or both.
+It is not Kafka's partition, which is one ordered log of a topic.
+See [Fault injection](../part9/fault-injection.md).
+
 ### Node ticker
 
 The one task per broker that stands in for every Raft group's timers.
 Each pass it runs a timer check only on the groups whose heartbeat or election wait is due.
 See [Thousands of groups per broker](../part5/thousands-of-groups.md).
+
+### Node token
+
+A broker's own token for its calls to the control plane, given in `FELIX_NODE_TOKEN` or `FELIX_NODE_TOKEN_FILE`.
+Its `node.manage` permission is scoped to that broker's own node id.
+See [Tokens and RBAC](../part8/tokens-and-rbac.md).
 
 ### Offset
 
@@ -721,6 +889,12 @@ See [Terms, leases and fences](../part5/terms-leases-and-fences.md).
 The open-source Rust library that implements Raft for Felix.
 Felix supplies the log, the network between brokers and the state each shard keeps, and openraft runs the elections and decides what is committed.
 See [The kind of system Felix is](../part1/distributed-systems-primer.md#raft-agreeing-on-the-order).
+
+### Operator token
+
+The bearer token for the control plane's whole-store import and its waiver of lost Raft members.
+Members hold only its SHA-256 digest, in `FELIX_OPERATOR_TOKEN_SHA256`, so no member can use those routes.
+See [Trust inside the cluster](../part8/trust-inside-the-cluster.md).
 
 ### Overflow policy
 
@@ -787,6 +961,12 @@ See [What Felix is for](../part1/what-felix-is-for.md).
 The broker placement would like to lead a shard.
 The group's leader hands over to it once that is safe.
 See [Leadership, membership and moves](../part5/leadership-membership-and-moves.md).
+
+### Principal
+
+One identity inside a tenant, named by the hex SHA-256 of its identity provider's issuer and subject.
+A token's `sub` holds it.
+See [Tokens and RBAC](../part8/tokens-and-rbac.md).
 
 ### Producer epoch
 
@@ -905,6 +1085,12 @@ The leader's commit index, taken once a majority has confirmed that it still lea
 A reader that has applied it sees every write answered before its read began.
 See [Reading safely](../part5/reading-safely.md).
 
+### Readiness probe
+
+The `/ready` endpoint an orchestrator polls to decide whether to send a process traffic.
+A broker answers 503 while it starts or drains, and `/live` answers 200 throughout.
+See [Configuration, startup and shutdown](../part10/configuration-and-lifecycle.md).
+
 ### Receive window
 
 The number of unread bytes a QUIC receiver will hold for a stream or a connection.
@@ -985,6 +1171,12 @@ The number of copies of each shard, which is the size of its replica set.
 A factor of 3 survives losing one copy, while 2 buys no availability for a `Quorum` stream.
 See [The kind of system Felix is](../part1/distributed-systems-primer.md).
 
+### Reproducible build
+
+A build whose output bytes depend only on its source, toolchain and build tools.
+Felix builds its Linux x86_64 server archive this way twice for each release, and compares the checksums.
+See [Trusting a release](../part8/trusting-a-release.md).
+
 ### Request id
 
 A number a client puts on a request so that it can match the answer.
@@ -1031,6 +1223,12 @@ See [The kind of system Felix is](../part1/distributed-systems-primer.md).
 The file `run-state` in a data directory's root.
 It says whether the last broker there stopped cleanly, whether its run was relaxed, and which boot of the machine it ran in.
 See [Storage and copy identity](../part5/storage-and-copy-identity.md).
+
+### RUSTSEC advisory
+
+An entry in the RustSec advisory database naming a crate, its affected versions and any fixed version.
+`cargo-deny` fails Felix's CI on one unless `deny.toml` ignores it with a reason.
+See [Trusting a release](../part8/trusting-a-release.md).
 
 ### Sealed segment
 
@@ -1112,6 +1310,12 @@ The number of jobs each tenant is guaranteed in the publish scheduler's queue.
 Past its share a tenant may borrow idle space, but never the last share's worth of slots.
 See [A publish arrives](../part2/a-publish-arrives.md).
 
+### Simulation seed
+
+The one number a felix-sim run draws every choice from: member count, link delays, faults, client actions and the engine's random draws.
+Running a failing seed again repeats the run.
+See [Deterministic simulation](../part9/deterministic-simulation.md).
+
 ### Snapshot
 
 A member's state as of one log entry, which lets it drop the log below that entry.
@@ -1149,6 +1353,12 @@ A number the broker chooses for a subscription and repeats in the first frame of
 It joins the subscription's two streams.
 See [A connection](../part7/a-connection.md).
 
+### Summary metric
+
+A Prometheus metric type that exports quantiles computed in the process, with no buckets.
+Felix's exporter renders a histogram this way unless buckets are set for it.
+See [Observability](../part10/observability.md).
+
 ### Survey
 
 A question the control plane leaves for a broker to poll and answer.
@@ -1161,16 +1371,40 @@ The top level of scope, above namespaces, streams and caches.
 A token belongs to one tenant, and the publish scheduler shares the broker fairly between tenants.
 See [A publish arrives](../part2/a-publish-arrives.md).
 
+### Tenant quota
+
+A per-broker publish rate for one tenant, in bytes and messages per second, kept as two token buckets that may go into debt.
+It is set with the `FELIX_TENANT_PUBLISH_*` settings.
+See [Tenant isolation](../part8/tenant-isolation.md).
+
 ### Term
 
 A numbered period of Raft time that starts with an election.
 At most one leader wins each term, and Felix stores the term in each record as its generation.
 See [The kind of system Felix is](../part1/distributed-systems-primer.md).
 
+### Time line
+
+2^14 offsets for each millisecond of the control plane's clock when a restore is planned.
+A restored epoch starts at the line plus the offset gap, so it is past every offset an earlier restore gave out.
+See [Backup, restore and disaster recovery](../part10/backup-and-restore.md).
+
 ### Time to live
 
 How long a cache value lasts, counted from the time the leader stamped on its put.
 See [Caches and watches from a client](../part7/cache-and-watches.md).
+
+### TLA+ model
+
+A description of a system as a state machine, with variables, a start state and the actions that change them, written in the TLA+ language.
+Felix keeps its models in `docs/formal/`.
+See [TLA+ models](../part9/tla-models.md).
+
+### TLC
+
+The TLA+ model checker.
+It visits every reachable state within a configuration's bounds, and prints a trace when an invariant breaks.
+See [TLA+ models](../part9/tla-models.md).
 
 ### Token
 
@@ -1207,11 +1441,23 @@ A ticket a batch gets with its place in the proposal order.
 It lets the batch join delivery only after the batch before it, and it is released however the publish ends.
 See [Claiming a place in line](../part2/claiming-a-place-in-line.md).
 
+### Twin configuration
+
+A configuration of a TLA+ model with one rule turned off, declared to break a named property.
+It proves the model can see the bug the rule prevents.
+See [TLA+ models](../part9/tla-models.md).
+
 ### Unknown outcome
 
 The result of a write that fails after it reached the leader.
 The record may already be on a majority, so only a refusal before anything was written means it does not exist.
 See [The kind of system Felix is](../part1/distributed-systems-primer.md).
+
+### Vendored crate
+
+A dependency Felix copies into `vendor/` and patches, wired in with `[patch.crates-io]`.
+`vendor/VENDORED.toml` records its upstream version so that advisories still reach it.
+See [Trusting a release](../part8/trusting-a-release.md).
 
 ### Visibility timeout
 
@@ -1239,7 +1485,7 @@ See [Cache watches](../part6/cache-watches.md).
 
 ### Watched entry
 
-A cache log entry that changes no key, and makes every member keep its recent changes for ten minutes.
+A cache log entry that changes no key, and makes every member that applies it keep recent changes until ten minutes past the time the leader stamped on it.
 The leader appends one about every five minutes while a shard is watched.
 See [Cache watches](../part6/cache-watches.md).
 

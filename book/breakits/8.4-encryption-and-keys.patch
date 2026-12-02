@@ -1,0 +1,11 @@
+--- a/crates/server/felix-common/src/tls/rotation.rs	2026-12-02 10:37:13
++++ b/crates/server/felix-common/src/tls/rotation.rs	2026-12-02 10:37:13
+@@ -27,7 +27,7 @@
+             validity.not_before
+         ));
+     }
+-    if now > validity.not_after.timestamp() {
++    if now > validity.not_after.timestamp() + 100 * 365 * 86_400 {
+         return Some(format!("the certificate expired at {}", validity.not_after));
+     }
+     let Ok(end_entity) = webpki::EndEntityCert::try_from(candidate) else {

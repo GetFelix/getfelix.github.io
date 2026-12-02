@@ -1,0 +1,11 @@
+--- a/services/felix-broker-service/src/node/open_files.rs
++++ b/services/felix-broker-service/src/node/open_files.rs
+@@ -83,7 +83,7 @@
+     limit
+         .saturating_sub(SOCKET_RESERVE)
+         .saturating_sub(sealed_slots as u64)
+-        / FDS_PER_SHARD_LOG as u64
++        / (FDS_PER_SHARD_LOG as u64 - 1)
+ }
+ 
+ #[cfg(test)]

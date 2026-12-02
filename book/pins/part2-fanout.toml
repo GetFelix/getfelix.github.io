@@ -1,0 +1,86 @@
+# Facts stated in book/src/part2/fanout.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "Felix has benchmarked fanout up to 10 subscribers"
+file = "docs-site/src/content/docs/features/pubsub.md"
+pattern = "10 has not been benchmarked, so treat behaviour at hundreds or thousands of"
+
+[[pin]]
+claim = "Compare `felix_tenant_published_messages_total` with `felix_tenant_delivered_messages_total`."
+file = "services/felix-broker-service/src/observability/tenants.rs"
+pattern = "pub(crate) const PUBLISHED_MESSAGES_TOTAL: &str = \"felix_tenant_published_messages_total\";"
+
+[[pin]]
+claim = "Compare `felix_tenant_published_messages_total` with `felix_tenant_delivered_messages_total`."
+file = "services/felix-broker-service/src/observability/tenants.rs"
+pattern = "pub(crate) const DELIVERED_MESSAGES_TOTAL: &str = \"felix_tenant_delivered_messages_total\";"
+
+[[pin]]
+claim = "The cache has room for 24 frames per batch, however many subscribers there are."
+file = "crates/server/felix-broker/src/stream/delivery.rs"
+pattern = "encoded: [Mutex<Option<Bytes>>; 12],"
+
+[[pin]]
+claim = "The cache has room for 24 frames per batch, however many subscribers there are."
+file = "crates/server/felix-broker/src/stream/delivery.rs"
+pattern = "encoded_headers: OnceLock<Box<[Mutex<Option<Bytes>>; 12]>>,"
+
+[[pin]]
+claim = "**In production:** keep the default overflow policy, `DropNew`."
+file = "crates/server/felix-broker/src/broker.rs"
+pattern = "const DEFAULT_SUB_QUEUE_POLICY: SubQueuePolicy = SubQueuePolicy::DropNew;"
+
+[[pin]]
+claim = "Set the broker-wide totals `FELIX_SUB_QUEUE_MAX_BYTES_TOTAL` and `FELIX_REPLAY_RING_MAX_BYTES_TOTAL`."
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "std::env::var(\"FELIX_SUB_QUEUE_MAX_BYTES_TOTAL\")"
+
+[[pin]]
+claim = "Set the broker-wide totals `FELIX_SUB_QUEUE_MAX_BYTES_TOTAL` and `FELIX_REPLAY_RING_MAX_BYTES_TOTAL`."
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "let replay_ring_max_bytes_total = bytes(\"FELIX_REPLAY_RING_MAX_BYTES_TOTAL\", 0);"
+
+[[pin]]
+claim = "`felix_sub_queue_drop_old_emulated_total` counts each time that happens."
+file = "crates/server/felix-broker/src/broker/publish/completion.rs"
+pattern = "metrics::counter!(\"felix_sub_queue_drop_old_emulated_total\").increment(item_count);"
+
+[[pin]]
+claim = "offers the batch to 64 subscribers at a time through `offer_run`."
+file = "crates/server/felix-broker/src/broker/publish/completion.rs"
+pattern = "const OFFER_RUN: usize = 64;"
+
+[[pin]]
+claim = "which `felix_sub_queue_byte_dropped_total` counts as well."
+file = "crates/server/felix-broker/src/broker/publish/completion.rs"
+pattern = "\"felix_sub_queue_byte_dropped_total\","
+
+[[pin]]
+claim = "The widest, `every_subscriber_shares_one_envelope_of_the_publishers_bytes`, in `crates/server/felix-broker/src/broker/publish/proposed/tests.rs`"
+file = "crates/server/felix-broker/src/broker/publish/proposed/tests.rs"
+pattern = "async fn every_subscriber_shares_one_envelope_of_the_publishers_bytes() {"
+
+[[pin]]
+claim = "find the line that stores the new frame, `*cached = Some(frame.clone());`"
+file = "crates/server/felix-broker/src/stream/delivery.rs"
+pattern = "*cached = Some(frame.clone());"
+
+[[pin]]
+claim = "- `publish_batch_shares_one_encoded_frame_across_subscribers`"
+file = "crates/server/felix-broker/src/broker/publish/tests.rs"
+pattern = "async fn publish_batch_shares_one_encoded_frame_across_subscribers() {"
+
+[[pin]]
+claim = "- `each_shape_with_headers_is_encoded_once`"
+file = "crates/server/felix-broker/src/stream/delivery/tests.rs"
+pattern = "fn each_shape_with_headers_is_encoded_once() {"
+
+[[pin]]
+claim = "- `the_publisher_rides_only_the_frames_that_asked_for_it`"
+file = "crates/server/felix-broker/src/stream/delivery/tests.rs"
+pattern = "fn the_publisher_rides_only_the_frames_that_asked_for_it() {"
+
+[[pin]]
+claim = "`slow_subscriber_drops_messages_without_blocking_publish`."
+file = "crates/server/felix-broker/src/broker/publish/tests.rs"
+pattern = "async fn slow_subscriber_drops_messages_without_blocking_publish() {"

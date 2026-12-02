@@ -1,0 +1,86 @@
+# Facts stated in book/src/part1/what-felix-is-for.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "set the broker-wide cap on subscriber queue memory, `FELIX_SUB_QUEUE_MAX_BYTES_TOTAL`"
+file = "services/felix-broker-service/src/config/env.rs"
+pattern = "std::env::var(\"FELIX_SUB_QUEUE_MAX_BYTES_TOTAL\")"
+
+[[pin]]
+claim = "with `FELIX_NODE_ZONE` set on each"
+file = "crates/server/felix-common/src/env_registry.rs"
+pattern = "\"FELIX_NODE_ZONE\","
+
+[[pin]]
+claim = "Run the control plane as three or five members."
+file = "docs-site/src/content/docs/deployment/production.md"
+pattern = "A highly available control plane: three or five Raft members."
+
+[[pin]]
+claim = "A check, `task docs:evidence`, fails when a cited test no longer exists."
+file = "Taskfile.yml"
+pattern = "  docs:evidence:"
+
+[[pin]]
+claim = "Felix's [projections document](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/projections.md)"
+file = "docs/projections.md"
+pattern = "# One core log, many semantics"
+
+[[pin]]
+claim = "A broker that meets a record kind it does not know stops at it"
+file = "crates/server/felix-broker/src/queue/entry.rs"
+pattern = "does not know is refused, never skipped"
+
+[[pin]]
+claim = "When a queue is full, the default is to drop for that subscriber alone."
+file = "crates/server/felix-broker/src/broker.rs"
+pattern = "const DEFAULT_SUB_QUEUE_POLICY: SubQueuePolicy = SubQueuePolicy::DropNew;"
+
+[[pin]]
+claim = "`Quorum`, once a majority holds the record"
+file = "services/felix-broker-service/src/shards/engine.rs"
+pattern = "(felix_broker::ConsistencyLevel::Quorum, AckAt::Flushed) => AnswerAt::Commit,"
+
+[[pin]]
+claim = "`Leader`, from the leader's own log while its lease holds"
+file = "services/felix-broker-service/src/shards/engine.rs"
+pattern = "(felix_broker::ConsistencyLevel::Leader, _) => AnswerAt::Lease,"
+
+[[pin]]
+claim = "`DropNew` means that when a subscriber's queue is full, the record that just arrived is dropped for that subscriber."
+file = "crates/server/felix-broker/src/stream/delivery.rs"
+pattern = "/// Drop the batch for this subscriber."
+
+[[pin]]
+claim = "An operator can choose `Block` instead, which makes a publisher wait for room."
+file = "crates/server/felix-broker/src/stream/delivery.rs"
+pattern = "/// Wait for room. Every publisher of the shard waits with it."
+
+[[pin]]
+claim = "It is a unit test in `crates/server/felix-broker/src/broker/publish/tests.rs`"
+file = "crates/server/felix-broker/src/broker/publish/tests.rs"
+pattern = "async fn slow_subscriber_drops_messages_without_blocking_publish() {"
+
+[[pin]]
+claim = "`with_topic_capacity(1)` gives every subscriber a queue that holds one record."
+file = "crates/server/felix-broker/src/broker/publish/tests.rs"
+pattern = ".with_topic_capacity(1)"
+
+[[pin]]
+claim = "Its result counts the deliveries it made, and that count is `0`."
+file = "crates/server/felix-broker/src/broker/publish/tests.rs"
+pattern = "assert_eq!(delivered, 0);"
+
+[[pin]]
+claim = "cargo test -p felix-broker --lib slow_subscriber_drops_messages_without_blocking_publish"
+file = "crates/server/felix-broker/src/broker/publish/tests.rs"
+pattern = "fn slow_subscriber_drops_messages_without_blocking_publish"
+
+[[pin]]
+claim = "a stream created with a `region` keeps its leader and every copy there"
+file = "docs-site/src/content/docs/architecture/system-design.md"
+pattern = "A stream created with a `region` is placed only on brokers in that region"
+
+[[pin]]
+claim = "Felix has no bridge agent that copies a stream from one region to another"
+file = "docs-site/src/content/docs/architecture/system-design.md"
+pattern = "The limits are: Felix has no bridge agent"

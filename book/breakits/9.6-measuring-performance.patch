@@ -1,0 +1,10 @@
+--- a/crates/testing/felix-loadgen/src/scenarios/failover.rs
++++ b/crates/testing/felix-loadgen/src/scenarios/failover.rs
+@@ -38,6 +38,7 @@
+     kill_ms: f64,
+ ) -> Option<Outage> {
+     let (resume_seq, resume_ms) = *acks.iter().find(|(_, ms)| *ms > kill_ms)?;
++    let kill_ms = acks.iter().rev().find(|(_, ms)| *ms <= kill_ms).map_or(kill_ms, |(_, ms)| *ms);
+     let caught_up_ms = deliveries
+         .iter()
+         .find(|(seq, ms)| *seq >= resume_seq && *ms >= kill_ms)

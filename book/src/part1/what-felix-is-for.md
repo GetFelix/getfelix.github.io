@@ -1,12 +1,22 @@
 # What Felix is for
 
+<!-- Revisit before v0.8.0. felix #3361 (an in-memory stream shard becomes a one-member Raft group over a log held in memory; its control-plane-assigned owner, lease and generation go): about 1 lines here rest on an in-memory shard having no log and one placed owner. The issue does not say whether such a stream gains offsets. Decided for 0.8 and not built at v0.8.0-preview.2. -->
+
 > What problem does Felix solve, and what does a running cluster look like?
+
+*Terms used here:* [tenant](../appendices/glossary.md#tenant), [stream](../appendices/glossary.md#stream), [shard](../appendices/glossary.md#shard), [offset](../appendices/glossary.md#offset), [projection](../appendices/glossary.md#projection). This chapter introduces them.
+
+<div class="coming-change">
+
+**Changing before 0.8.0:** this chapter describes Felix at {{felix_ref}}. Felix 0.8.0 will run each shard of an in-memory stream as a Raft group of one member, over a log held in memory. Today such a shard has no log, and one owner placed by the control plane ([#3361](https://github.com/GetFelix/felix/issues/3361)). The passages here that rest on today's behaviour will be rewritten when that lands.
+
+</div>
 
 ## The short answer
 
 Felix is one storage system read in many ways.
 Its storage holds one kind of thing: a log of records, which only grows at its end.
-A log is split into independent pieces called shards, and each shard is copied to several brokers.
+A log is split into independent pieces called shards, and each shard is copied to several brokers, Felix's server processes.
 Every stream shard is such a log, and so is every cache shard.
 Streams, caches, queues and Felix's other semantics are projections of these logs: different ways of reading records.
 Every semantic rests on the same log engine, so each one gets whatever that engine provides, durability and replication included.
@@ -24,7 +34,6 @@ A database holds the authoritative value, a cache serves fast reads, a message b
 Each piece has its own semantics and failure modes, and there is no shared story about consistency between them.
 Felix's answer is one engine that keeps every log.
 The current value, the changes to it and the work derived from them are all readings of those logs.
-The sections below take that answer one piece at a time.
 
 ### One kind of log, many projections
 
@@ -61,9 +70,10 @@ Logs do not share order, though: a cache put and a publish land in different log
 
 Building every semantic on one log engine lets Felix offer combinations that usually take several systems.
 
-**Huge fanout.**
-One publish can reach thousands of subscribers.
+**Fanout to many subscribers.**
+One publish can reach many subscribers.
 Felix encodes a publish once, however many subscribers read it, and each subscriber has its own bounded queue.
+Felix's published benchmarks measure fanout to 1 and to 10 subscribers on one machine ([Measuring performance honestly](../part9/measuring-performance.md#the-numbers-this-book-has-quoted)); larger fanout is what the design is built for, and is not measured.
 This is how a large population of processes stays in step with state that changes quickly: configuration, routing tables, policy, membership, task assignments.
 
 **Cache watches.**
@@ -84,15 +94,14 @@ The records are the stream's own, so the same stream can be fanned out to live s
 Each of these would normally be a separate system with its own storage.
 In Felix they are logs of one kind, kept by one engine, with the same durability, recovery and replication behind each.
 
-### Doesn't doing all of this make each part worse?
+### Why one engine does not make each semantic worse
 
-It is a fair worry.
 A system that tries to serve every use case often serves none of them well.
-Felix's answer rests on where the difficulty actually lives.
+Felix's answer rests on where the difficulty lives.
 
 **The hard parts are written once.**
 The difficult code in any data system is durability, crash recovery, replication, leader election and fencing.
-These are where the subtle bugs hide, and they take years of testing to trust.
+Most subtle bugs are in this code, and it takes years of testing to trust.
 In Felix they exist once, in the log engine, and every semantic uses them.
 A stitched-together architecture has a copy of each in every store.
 It also has the glue between the stores, such as dual writes and cache invalidation, which is where consistency usually breaks.
@@ -120,8 +129,7 @@ flowchart LR
 
 **The premise is also a filter.**
 A feature belongs in Felix only if it can be a reading of a log.
-That rules things out.
-Felix is not a general-purpose data-structure server, not a broker with elaborate routing, and not a database.
+That rules things out, as [What Felix is not](#what-felix-is-not) lists below.
 Atomic commits span one shard, and atomicity across logs is an explicit non-goal.
 Even within scope, a new kind of record is never one a reader may skip.
 A broker that meets a record kind it does not know stops at it, because skipping is never safe in general.
@@ -131,7 +139,7 @@ Felix's [projections document](https://github.com/GetFelix/felix/blob/{{felix_re
 A check, `task docs:evidence`, fails when a cited test no longer exists.
 The [status table](https://docs.getfelix.dev/getting-started/what-felix-is-for/) marks what is partial, and says what is missing.
 
-The trade-off is real, and it runs the other way.
+The design has a cost.
 Because everything rests on one log engine, a bug in it affects every semantic at once.
 So the log engine is where Felix concentrates its testing: deterministic simulation, fault injection, history checking and TLA+ models.
 Parts 3 and 9 of this book are about that work.
@@ -230,10 +238,10 @@ The [glossary](../appendices/glossary.md) has every other term.
 
 ### What Felix is not
 
-Felix is not trying to be the system of record, a general-purpose key-value store, or a broker with elaborate routing.
+Felix is not trying to be the system of record, a general-purpose key-value store or data-structure server, or a broker with elaborate routing.
 Databases, Redis or Valkey, and RabbitMQ already do those jobs well.
-Its nearest neighbours are coordination stores such as etcd, which offer "current value plus every change after it" at modest scale.
-Felix aims at the same semantics at the fanout and throughput of a messaging system.
+A cluster may span regions, and a stream created with a `region` keeps its leader and every copy there, but Felix has no bridge agent that copies a stream from one region to another.
+Its nearest neighbours are the coordination stores named under cache watches above, and it aims at their semantics at the fanout and throughput of a messaging system.
 [What Felix is for](https://docs.getfelix.dev/getting-started/what-felix-is-for/) makes that case in full and says, row by row, which capabilities Felix has.
 
 ## The code

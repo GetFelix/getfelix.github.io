@@ -1,0 +1,81 @@
+# Facts stated in book/src/part2/subscribing.md, each tied to the line of felix that proves it.
+
+[[pin]]
+claim = "A stream shard keeps its recent records in memory, in its **replay ring**: 1024 records by default, within a byte bound."
+file = "crates/server/felix-broker/src/broker.rs"
+pattern = "const DEFAULT_LOG_CAPACITY: usize = 1024;"
+
+[[pin]]
+claim = "A stream shard keeps its recent records in memory, in its **replay ring**: 1024 records by default, within a byte bound."
+file = "crates/server/felix-broker/src/broker.rs"
+pattern = "const DEFAULT_REPLAY_RING_MAX_BYTES: usize = 64 * 1024 * 1024;"
+
+[[pin]]
+claim = "Ask for a larger broker queue (`broker_sub_queue_capacity` in the Rust client)"
+file = "crates/sdk/felix-client/src/config.rs"
+pattern = "pub broker_sub_queue_capacity: Option<u32>,"
+
+[[pin]]
+claim = "The batch after them says how many offsets it skipped, in `skipped_before`."
+file = "crates/server/felix-broker/src/stream/committed.rs"
+pattern = "pub(crate) skipped_before: u64,"
+
+[[pin]]
+claim = "It delivers everything queued before the drop, then sends `subscription_lagged` with the offset to resume from."
+file = "crates/protocol/felix-wire/src/client/message.rs"
+pattern = "SubscriptionLagged {"
+
+[[pin]]
+claim = "`FEATURE_SUBSCRIPTION_LAGGED` is one of the features a client must offer before a 0.8 broker lets it connect."
+file = "crates/protocol/felix-wire/src/client/baseline.rs"
+pattern = "| FEATURE_SUBSCRIPTION_LAGGED"
+
+[[pin]]
+claim = "`FEATURE_SUBSCRIPTION_LAGGED` is one of the features a client must offer before a 0.8 broker lets it connect."
+file = "services/felix-broker-service/src/serving/quic/streams/tests/baseline.rs"
+pattern = "async fn an_auth_missing_one_baseline_feature_is_refused() -> Result<()> {"
+
+[[pin]]
+claim = "and only the broker's `felix_sub_queue_dropped_total` shows it."
+file = "crates/server/felix-broker/src/broker/publish/completion.rs"
+pattern = "metrics::counter!(\"felix_sub_queue_dropped_total\").increment(item_count);"
+
+[[pin]]
+claim = "Felix's notes for contributors give it as an example of a past defect"
+file = "CLAUDE.md"
+pattern = "reading history before registering a subscriber loses any publish landing in between."
+
+[[pin]]
+claim = "The one for this chapter is `the_backlog_to_live_handoff_loses_nothing_under_concurrent_publishes`."
+file = "crates/server/felix-broker/tests/durable_streams.rs"
+pattern = "async fn the_backlog_to_live_handoff_loses_nothing_under_concurrent_publishes() {"
+
+[[pin]]
+claim = "A publisher writes 400 records flat out while a subscriber joins part way through."
+file = "crates/server/felix-broker/tests/durable_streams.rs"
+pattern = "const TOTAL: u32 = 400;"
+
+[[pin]]
+claim = "In `StreamState::register_with_backlog`, in `crates/server/felix-broker/src/stream/state.rs`, release the lock before registering."
+file = "crates/server/felix-broker/src/stream/state.rs"
+pattern = "pub(crate) fn register_with_backlog("
+
+[[pin]]
+claim = "It fails after about 30 seconds, with a message like `timed out after 210 of 276 records`."
+file = "crates/server/felix-broker/tests/durable_streams.rs"
+pattern = "match tokio::time::timeout(Duration::from_secs(30), sub.recv()).await {"
+
+[[pin]]
+claim = "`a_subscription_ends_at_its_first_drop_and_says_where_to_resume`, in the same file, covers the lag report."
+file = "crates/server/felix-broker/tests/durable_streams.rs"
+pattern = "async fn a_subscription_ends_at_its_first_drop_and_says_where_to_resume() {"
+
+[[pin]]
+claim = "It gives a subscriber a queue of one batch and publishes three."
+file = "crates/server/felix-broker/tests/durable_streams.rs"
+pattern = "for value in [\"a\", \"b\", \"c\"] {"
+
+[[pin]]
+claim = "It then checks that the subscription ends after the first with `lagged() == Some(1)`, with nothing more published."
+file = "crates/server/felix-broker/tests/durable_streams.rs"
+pattern = "assert_eq!(receiver.lagged(), Some(1));"
