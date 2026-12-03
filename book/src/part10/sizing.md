@@ -204,9 +204,9 @@ At this release:
 - The hardware bands in Felix's performance guide are labelled illustrative, not measured.
 - A nightly run reports what a Raft member keeps after a burst of writes, but it sets no bound, and Felix's design document quotes no figure for it yet.
 - Idle members are measured: a test in CI fails if one takes more than 160 KB of heap.
-  Felix's design document reports 1.2% of a core per broker at the default 2 s idle heartbeat, for three brokers' group runtimes in one process with no network.
+  Felix's design document reports 1.2% of a core per broker at the default 2 s idle heartbeat, for three brokers' group runtimes in one process with real peers, no network, and no stream shards behind the groups.
   The target for that is under 2% at 2,000 members.
-- Durable storage is measured on one machine, a Mac Studio with NVMe, in `docs/storage-performance.md`, where `on_commit` costs about 4 ms per device flush, shared by concurrent publishers.
+- Durable storage is measured on one machine, a Mac Studio with NVMe, in `docs/storage-performance.md`, where one publisher on `on_commit` got 253 durable appends a second, about 4 ms per device flush on that machine, and concurrent publishers share each flush.
 
 ## The code
 

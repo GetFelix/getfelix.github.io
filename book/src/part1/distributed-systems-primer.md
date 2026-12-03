@@ -270,7 +270,8 @@ What to notice:
 - The leader counts itself (`member == me`). It wrote the entry, so it holds it.
 - A follower counts only if its report names the leader's **term** and an index at or past the entry. A report at the same index in another term says nothing: that log may hold a different leader's entry at that position.
 - `2 * count > set.len()` is "more than half", written without division so odd and even sizes need no special case.
-- `voters` is a list of sets, and `.all(...)` needs a majority of each. During a membership change Raft runs with two voter sets at once, the old and the new, and a write must be safe under both.
+- `voters` is a list of sets, and `.all(...)` needs a majority of each. When one voter is swapped for another, Raft runs for a while with two voter sets at once, the old and the new, and a write must be safe under both.
+  Adding or removing one voter needs only one set.
 - A member that has said nothing counts as having written nothing.
 
 ## What goes wrong if you get this wrong

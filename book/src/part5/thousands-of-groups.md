@@ -454,7 +454,7 @@ Its performance matrix has a cell, `rf3-idle-tput`, that runs a busy workload on
 Idle groups that cost the busy ones anything fail it.
 A nightly job measures idle CPU and memory at up to 5,000 members a broker.
 Felix's design document records where that stands against our target of under 2% of a core for 2,000 idle members.
-Its last recorded run, a Linux release build with three brokers' group runtimes in one process, RF 3 and no network, measured 2.8% at a 1-second idle heartbeat, and 1.2% at 2 seconds, the default.
+Its last recorded run, a Linux release build with three brokers' group runtimes in one process, RF 3, real peers, no network and no stream shards behind the groups, measured 2.8% at a 1-second idle heartbeat, and 1.2% at 2 seconds, the default.
 About nine tenths of that cost was inside openraft, and a tenth in Felix's ticker and envelope.
 [Measuring performance honestly](../part9/measuring-performance.md), in Part 9, covers how those cells are run.
 
