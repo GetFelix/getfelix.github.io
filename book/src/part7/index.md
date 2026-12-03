@@ -1,17 +1,17 @@
 # Part 7: Clients
 
-An application reaches Felix through a client, and the client does more than send frames.
-It finds the broker that leads each shard, keeps publishes in order, and resumes a subscription after a failure.
-It also tells the application when an outcome is unknown.
-The earlier parts recommended the cluster client many times. This part is what it does.
+Sending frames to a broker is only part of what an application needs in order to use Felix.
+Something has to find the broker that leads each shard, keep publishes in order, resume a subscription after a failure and tell the application when an outcome is unknown.
+In Felix that is the client's job.
+We recommended the cluster client many times in the earlier parts, and here you see what it does.
 
-The chapters describe the Rust client, `felix-client`, which is the one implementation.
-The last chapter shows how the Python, Node.js, C and C# clients are built over it.
+These chapters describe the Rust client, `felix-client`, which is the one implementation.
+The Python, Node.js, C and C# clients are built over it, and the last chapter shows how.
 
-Read chapters 7.1 and 7.2 first, because the others build on the connection and on routing.
-After that, go to the one you need: publishing in 7.3 and 7.4, reading in 7.5 to 7.8.
+Start with chapters 7.1 and 7.2, since the others build on the connection and on routing.
+After those you can go straight to the one you need, whether that is publishing (7.3 and 7.4) or reading (7.5 to 7.8).
 
-This part refers to Part 5 for what happens inside a Raft group, and to Part 6 for what happens inside a queue or a cache.
+For what happens inside a Raft group we send you back to Part 5, and for the insides of a queue or a cache, to Part 6.
 
 | Chapter | The question it answers |
 | --- | --- |

@@ -1,14 +1,14 @@
 # Part 5: Many brokers
 
 One broker is a log engine with a network in front of it.
-Many brokers need agreement: where each shard's copies live, which copy leads, and what happens when a broker or a disk is lost.
+Add more brokers and they have to agree on where each shard's copies live, which copy leads, and what happens when a broker or a disk is lost.
 Felix runs one Raft group per shard, and this part builds that group up from the storage engine of Part 3.
 
-It starts with the decision: why each shard gets a Raft group of its own, and what that costs.
+It starts with the decision, why each shard gets a Raft group of its own and what that costs.
 Chapter 5.2 is the control plane, which says where copies live and little else.
-Chapters 5.3 to 5.6 are the group at work: its log, who may write, who may read, and how a member that fell behind catches up.
-Chapters 5.7 and 5.8 are what happens when a copy, or a majority of copies, can no longer be trusted.
-Chapter 5.9 is the changes a healthy group makes, and 5.10 is how a broker affords thousands of groups.
+Chapters 5.3 to 5.6 follow the group at work: its log, who may write, who may read, and how a member that fell behind catches up.
+Chapters 5.7 and 5.8 cover what happens when a copy, or a majority of copies, can no longer be trusted.
+Chapter 5.9 covers the changes a healthy group makes, and 5.10 covers how a broker affords thousands of groups.
 
 Read 5.1 to 5.3 in order.
 After that the chapters stand more on their own, and each links the ones it relies on.

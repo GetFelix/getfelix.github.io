@@ -6,7 +6,7 @@ file = "crates/protocol/felix-wire/src/routing.rs"
 pattern = "// FNV-1a with a finalizer, written out rather than taken from a hasher"
 
 [[pin]]
-claim = "**No key means shard 0.**"
+claim = "No key means shard 0"
 file = "crates/protocol/felix-wire/src/routing.rs"
 pattern = "/// No key is shard 0 under either mapping"
 

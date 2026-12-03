@@ -22,11 +22,14 @@ A cache reads a log of its own, by folding it into a table of each key's latest 
 
 ## How it works
 
+Suppose a cache were a separate storage system, with a format and code of its own.
+It would need its own durability, recovery and replication, each a second implementation of something the log engine already gets right, with its own bugs.
+We didn't build it that way.
+A cache shard is a log of the same kind as a stream shard.
+
 Picture a log as a row of numbered records.
 Each record has an offset, and offsets only grow.
-Felix keeps many such logs.
-Each stream shard has one, holding the records published to it.
-Each cache shard has another, holding only that cache's puts, deletes and counter adds.
+Felix keeps many such logs: each stream shard has one, holding the records published to it, and each cache shard has another, holding only that cache's puts, deletes and counter adds.
 A reader is a marker pointing into one of these rows.
 
 ```mermaid
@@ -39,8 +42,8 @@ flowchart LR
 <p class="figure-caption">A stream shard's log. A subscriber and a consumer group's cursor read the same records, each at its own position.</p>
 
 A stream subscriber holds one offset and moves through every record in order.
-A queue cursor marks where a consumer group has finished, and it moves only as records are acknowledged.
-Both read the same records: a stream can be fanned out to subscribers and worked through by a group at once.
+A queue cursor marks where a consumer group has finished, so it moves only as records are acknowledged.
+Both read the same records, which is why a stream can be fanned out to subscribers and worked through by a group at once.
 
 ```mermaid
 flowchart LR
@@ -51,8 +54,7 @@ flowchart LR
 
 <p class="figure-caption">A cache shard's log, a separate log of the same kind. The cache holds what each key's newest record wrote, and a watcher follows the log forward.</p>
 
-A cache keeps one entry per key: the value that key's newest record wrote.
-In the picture, `b` has no entry, because its newest record is a delete.
+A cache keeps one entry per key, the value that key's newest record wrote, so in the picture `b` has no entry: its newest record is a delete.
 A watcher is told every put and delete, in the order the log holds them.
 
 ### What logs share, and what they do not
@@ -60,22 +62,21 @@ A watcher is told every put and delete, in the order the log holds them.
 Every log, whatever reads it, is kept by the same log engine, as [What Felix is for](what-felix-is-for.md) said.
 The engine provides durability, recovery after a crash, placement of shards on brokers, and replication, so a cache shard is as durable and as replicated as a stream shard.
 
-What logs do not share is order.
+Order is the one thing logs don't share.
 Each log is ordered on its own, and stream shards and cache shards are routed independently.
-A publish to a stream and a put to a cache land in different logs, so there is no order between them.
+So a publish to a stream and a put to a cache land in different logs with no order between them.
 A stream subscriber never sees a cache put, and a cache watcher never sees a publish.
 
 The same boundary limits atomic commits.
-A commit writes one record to one stream shard's log, together with that shard's own keyed state.
-That state is not a Felix cache, so a cache put cannot be part of a commit.
+A commit writes one record to one stream shard's log, together with that shard's own keyed state, and that state is not a Felix cache.
+So a cache put cannot be part of a commit.
 
 ### Streams: a stream's log, read forward
 
-A stream is the plainest reading.
-The log holds the records as published.
-A subscriber holds an offset, and the broker keeps a bounded queue for it.
+A stream is the plainest reading: the log holds the records as published, and a subscriber holds an offset while the broker keeps a bounded queue for it.
 Nothing needs rebuilding after a restart, because a subscriber's position comes from the client.
-Two records in one shard arrive in the order they were written, and records in different shards have no order between them.
+Two records in one shard arrive in the order they were written.
+Records in different shards have no order between them.
 
 ### Caches: a log of their own, folded into a table
 
@@ -88,8 +89,7 @@ Two records in one shard arrive in the order they were written, and records in d
 </div>
 
 A cache write is an append to the cache shard's own log.
-A put appends a record carrying the key and value, and a delete appends a record carrying the key.
-A counter add appends a record carrying the key and a signed delta.
+A put appends a record carrying the key and value, a delete one carrying the key, and a counter add one carrying the key and a signed delta.
 The log is replicated by a Raft group, as a stream shard's is, so a write is acknowledged once its record is committed.
 
 Every broker that holds a copy of the shard then **applies** the committed record to a table it keeps in memory.
@@ -110,16 +110,15 @@ sequenceDiagram
 
 <p class="figure-caption">A put is appended to the log, and applied to the table once it commits. A get reads the table.</p>
 
-The table is derived state.
-A broker that restarts rebuilds it by applying the log again, so the log is the only thing that has to be durable.
+The table is derived state, which means the log is the only thing that has to be durable.
+A broker that restarts rebuilds the table by applying the log again.
 
 Applying a long log from its first record would be slow, and the log would grow without bound.
-So each member writes a **snapshot** of its table from time to time, and drops the part of the log the snapshot covers.
+So each member writes a **snapshot** of its table from time to time and drops the part of the log the snapshot covers.
 A snapshot writes nothing to the log, so a record's offset is the same on every member.
 
-Two members that apply the same records must end with the same table.
-So applying a record never reads a clock.
-The leader stamps each record with a time when it writes it, and every member judges expiry by that stamp.
+Two members that apply the same records must end with the same table, and a clock would break that, so applying a record never reads one.
+Instead the leader stamps each record with a time when it writes it, and every member judges expiry by that stamp.
 
 Because every member holds the table in memory, a cache shard's state has a fixed bound, a little under 1 GiB.
 A put or a counter add that would pass it is refused with `cache_full`.
@@ -130,14 +129,12 @@ A put or a counter add that would pass it is refused with `cache_full`.
 
 **In production:** run a consumer group on a stream created with the production default: `Quorum`, a replication factor of 3, `on_commit`. Set the visibility timeout and the attempt bound to fit your jobs, and write handlers that are safe to run twice. See [Work queue](https://docs.getfelix.dev/deployment/choosing-a-configuration/#work-queue).
 
-**Why:** A group inherits its stream's durability, so the stream's settings are the queue's. Delivery is at least once.
-A record comes back when its worker does not answer in time, or when the answer to its acknowledgement is lost. The stream's shard count sets how many workers make progress in parallel.
+**Why:** A group inherits its stream's durability, so the stream's settings are the queue's. Delivery is at least once, and a record comes back when its worker does not answer in time, or when the answer to its acknowledgement is lost. The stream's shard count sets how many workers make progress in parallel.
 
 </div>
 
 A consumer group is a position in a stream shard's log, shared by all the group's consumers, plus bookkeeping for what is currently handed out.
-That shared position is the group's **cursor**.
-The records themselves are the stream's.
+That shared position is the group's **cursor**, and the records themselves are the stream's.
 
 The group's own state is small: its cursor, the offsets currently out with a consumer, the offsets finished out of order above the cursor, and the offsets it gave up on, called **dead letters**.
 Each change to that state is itself an entry in the stream shard's log, beside the published records.
@@ -146,9 +143,8 @@ Subscribers are never shown these entries.
 
 A consumer claims a record, works on it, and acknowledges it.
 A claim that is not answered within the group's visibility timeout lapses, and the record is handed out again.
-A record that has been tried too many times is set aside as a dead letter, so that one bad record cannot stop the group.
-The cursor moves forward only over a run of acknowledged records with no gaps.
-That rule is what makes the queue at-least-once: nothing below the cursor is unfinished.
+One bad record could otherwise stop the group, so a record that has been tried too many times is set aside as a dead letter.
+The cursor moves forward only over a run of acknowledged records with no gaps, and that rule is what makes the queue at-least-once: nothing below the cursor is unfinished.
 
 ```mermaid
 stateDiagram-v2
@@ -362,19 +358,14 @@ The function returns the new position only if it moved, so the caller records a 
 
 ## What goes wrong if you get this wrong
 
-**A separate storage system for caches.**
-If the cache were a separate storage system, with a format and code of its own, it would need its own durability, recovery and replication.
-Each would be a second implementation of something the log engine already gets right, with its own bugs.
-Because a cache shard is a log of the same kind as a stream shard, it is replicated by the same machinery.
-For the same reason, it survives losing the broker that leads it.
+A separate storage system for caches would have meant a second implementation of durability, recovery and replication, each with its own bugs, as described at the start of this chapter.
+Because a cache shard is a log of the same kind as a stream shard, the same machinery replicates it, and for the same reason it survives losing the broker that leads it.
 
-**A cursor that skips a gap.**
+A cursor that skipped a gap would lose work.
 Suppose the cursor jumped to the highest acknowledged offset.
-Consumer A holds record 0, and consumer B acknowledges record 1.
-The cursor moves to 2.
+Consumer A holds record 0 and consumer B acknowledges record 1, so the cursor moves to 2.
 Then A crashes before answering.
-Record 0 is below the cursor, so it counts as finished, and it is never handed out again.
-The queue has lost work without any error.
+Record 0 is below the cursor and counts as finished, so it is never handed out again, and the queue has lost work without any error.
 
 ## Proving it
 
@@ -385,7 +376,7 @@ The one for this chapter is `the_cursor_does_not_advance_over_a_gap`:
 cargo test -p felix-broker --lib queue::tracker::
 ```
 
-**Try breaking it.**
+Try breaking it.
 In `GroupTracker::ack`, replace the `while` loop with a jump to the highest offset seen:
 
 ```rust,broken

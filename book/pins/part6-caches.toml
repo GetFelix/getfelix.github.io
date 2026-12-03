@@ -26,17 +26,17 @@ file = "crates/server/felix-replication/src/raft/install.rs"
 pattern = "pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 1 << 30;"
 
 [[pin]]
-claim = "A sixteenth of the cap is left for the producers' floors and kept answers."
+claim = "We leave a sixteenth of the cap for the producers' floors and kept answers."
 file = "crates/server/felix-replication/src/raft/cache/size.rs"
 pattern = "Self(cap - HEADER - cap / 16)"
 
 [[pin]]
-claim = "The bound is a constant, not a setting."
+claim = "We made the bound a constant, not a setting"
 file = "crates/server/felix-replication/src/raft/cache/size.rs"
 pattern = "Self::under(MAX_SNAPSHOT_BYTES)"
 
 [[pin]]
-claim = "Nothing frees a counter at 0.8, so a shard filled with counters stays full."
+claim = "nothing frees a counter at 0.8, so a shard filled with counters stays full."
 file = "crates/server/felix-replication/src/raft/cache/state.rs"
 pattern = "counter bytes are never freed (#3243)."
 

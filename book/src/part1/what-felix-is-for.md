@@ -25,14 +25,13 @@ Every semantic rests on the same log engine, so each one gets whatever that engi
 
 ### The problem Felix replaces
 
-Many systems need a large number of processes to hold the same changing state.
-Each consumer has to end up with an accurate local copy.
+Many systems need a large number of processes to hold the same changing state, and each consumer has to end up with an accurate local copy.
 Seeing that something changed is not enough.
 
 The usual answer stitches several systems together.
 A database holds the authoritative value, a cache serves fast reads, a message broker carries change events, and a work queue distributes jobs.
-Each piece has its own semantics and failure modes, and there is no shared story about consistency between them.
-Felix's answer is one engine that keeps every log.
+Each piece has its own semantics and failure modes, and nothing gives you a shared story about consistency between them.
+We took the other road: one engine that keeps every log.
 The current value, the changes to it and the work derived from them are all readings of those logs.
 
 ### One kind of log, many projections
@@ -61,24 +60,22 @@ flowchart LR
 <p class="figure-caption">A write goes into a stream shard's log or a cache shard's log, and each semantic reads the log it belongs to. All of these logs are kept by one log engine.</p>
 
 Each log is the only source of truth for what reads it.
-Durability, crash recovery, placement on brokers and replication are each built once, in the log engine.
-No projection reimplements any of them.
+Durability, crash recovery, placement on brokers and replication are each built once, in the log engine, and no projection reimplements any of them.
 Logs do not share order, though: a cache put and a publish land in different logs, and neither kind of reader sees the other's records.
 [One kind of log, many semantics](one-log.md) shows how this works in the code.
 
 ### What the premise makes possible
 
-Building every semantic on one log engine lets Felix offer combinations that usually take several systems.
+Because every semantic sits on one log engine, Felix can offer combinations that usually take several systems.
 
 **Fanout to many subscribers.**
 One publish can reach many subscribers.
-Felix encodes a publish once, however many subscribers read it, and each subscriber has its own bounded queue.
+Felix encodes it once, however many subscribers read it, and each subscriber has its own bounded queue.
 Felix's published benchmarks measure fanout to 1 and to 10 subscribers on one machine ([Measuring performance honestly](../part9/measuring-performance.md#the-numbers-this-book-has-quoted)); larger fanout is what the design is built for, and is not measured.
 This is how a large population of processes stays in step with state that changes quickly: configuration, routing tables, policy, membership, task assignments.
 
 **Cache watches.**
-A watch on a key or a key prefix can start from the current value.
-Then it delivers every write, in the order the shard applied them.
+A watch on a key or a key prefix can start from the current value and then deliver every write, in the order the shard applied them.
 It can resume from an offset with no gap.
 A watch that falls behind is ended with the offset to resume from, so a consumer never silently misses a change.
 Coordination stores offer this "current value, then every change" contract at modest scale.
@@ -86,8 +83,7 @@ Felix offers it with the fanout of a messaging system, because a watch is one mo
 
 **Queue workers.**
 A consumer group divides a stream's records among its workers, so that one worker holds a record at a time.
-A worker claims a record and acknowledges it when done.
-A claim that is not answered in time lapses, and the record is handed out again.
+A worker claims a record and acknowledges it when done, and a claim that is not answered in time lapses, and the record is handed out again.
 A record that keeps failing is moved aside as a dead letter, so one bad record does not stop the queue.
 The records are the stream's own, so the same stream can be fanned out to live subscribers and worked through by a group at once.
 
@@ -97,14 +93,13 @@ In Felix they are logs of one kind, kept by one engine, with the same durability
 ### Why one engine does not make each semantic worse
 
 A system that tries to serve every use case often serves none of them well.
-Felix's answer rests on where the difficulty lives.
+Our answer rests on where the difficulty lives.
 
 **The hard parts are written once.**
 The difficult code in any data system is durability, crash recovery, replication, leader election and fencing.
 Most subtle bugs are in this code, and it takes years of testing to trust.
 In Felix they exist once, in the log engine, and every semantic uses them.
-A stitched-together architecture has a copy of each in every store.
-It also has the glue between the stores, such as dual writes and cache invalidation, which is where consistency usually breaks.
+A stitched-together architecture has a copy of each in every store, plus the glue between the stores, such as dual writes and cache invalidation, which is where consistency usually breaks.
 
 ```mermaid
 flowchart LR
@@ -128,10 +123,10 @@ flowchart LR
 <p class="figure-caption">Felix: one engine keeps every log, and each semantic reads the logs it belongs to.</p>
 
 **The premise is also a filter.**
-A feature belongs in Felix only if it can be a reading of a log.
+We let a feature into Felix only if it can be a reading of a log.
 That rules things out, as [What Felix is not](#what-felix-is-not) lists below.
 Atomic commits span one shard, and atomicity across logs is an explicit non-goal.
-Even within scope, a new kind of record is never one a reader may skip.
+Even within scope, we never make a new kind of record one that a reader may skip.
 A broker that meets a record kind it does not know stops at it, because skipping is never safe in general.
 
 **Every claim is checked.**
@@ -140,8 +135,8 @@ A check, `task docs:evidence`, fails when a cited test no longer exists.
 The [status table](https://docs.getfelix.dev/getting-started/what-felix-is-for/) marks what is partial, and says what is missing.
 
 The design has a cost.
-Because everything rests on one log engine, a bug in it affects every semantic at once.
-So the log engine is where Felix concentrates its testing: deterministic simulation, fault injection, history checking and TLA+ models.
+Everything rests on one log engine, so a bug in it affects every semantic at once.
+So the log engine is where we concentrate testing: deterministic simulation, fault injection, history checking and TLA+ models.
 Parts 3 and 9 of this book are about that work.
 
 ### What Felix optimizes for
@@ -154,11 +149,12 @@ Parts 3 and 9 of this book are about that work.
 
 </div>
 
-Three properties shape almost every design choice in this book:
-
-- **Fanout.** The work a publish needs is shared by all its readers: it is stored once and encoded once.
-- **Isolation.** Every subscriber has its own bounded queue. When a queue is full, the default is to drop for that subscriber alone.
-- **Predictable tail latency.** Every stage has an explicit depth or byte limit. Overload shows up as a refusal or a drop, not a growing backlog.
+Three properties shape almost every design choice in this book.
+The first is fanout: the work a publish needs is shared by all its readers, since it is stored once and encoded once.
+The second is isolation.
+Every subscriber has its own bounded queue.
+When a queue is full, the default is to drop for that subscriber alone.
+The third is predictable tail latency, which comes from giving every stage an explicit depth or byte limit, so overload shows up as a refusal or a drop and never as a growing backlog.
 
 ```mermaid
 flowchart LR
@@ -170,8 +166,7 @@ flowchart LR
 
 <p class="figure-caption">A full queue drops the record for its own subscriber only. The publisher and the other subscribers carry on.</p>
 
-Isolation has a cost.
-A subscriber can miss records.
+Isolation has a cost: a subscriber can miss records.
 On a durable stream the loss is visible and recoverable: every delivered record carries its offset, and a subscription that drops is ended with the offset to resume from.
 [Subscribing](../part2/subscribing.md), in Part 2, covers how that works.
 
@@ -194,8 +189,7 @@ Clients talk to brokers over QUIC.
 
 **The control plane** holds the metadata: tenants, streams, caches, the brokers it knows, and where each shard's copies live.
 It decides placement and serves the metadata over REST.
-It carries no payload data, and it never reaches into a broker.
-Brokers read what it says and act on it.
+It carries no payload data and never reaches into a broker; brokers read what it says and act on it.
 [The control plane](../part5/the-control-plane.md), in Part 5, covers it in full.
 
 ```mermaid
@@ -218,8 +212,7 @@ It starts a control plane, one broker and development credentials, and gives you
 
 ### The nouns
 
-The rest of the book uses a handful of nouns without stopping to define them.
-Here they are together.
+The rest of the book uses a handful of nouns without stopping to define them, so here they are together.
 
 | Noun | What it is |
 | --- | --- |
@@ -355,8 +348,8 @@ Every other subscriber would then fall behind with it.
 At high fanout, some subscriber is almost always slow: a paused process, a congested link, a full disk.
 A design that blocks on the slowest reader makes the whole system as slow as its worst consumer.
 
-Dropping by default moves the problem to where it can be handled.
-The slow subscriber falls behind on its own, and on a durable stream it can see exactly where its gap starts.
+That is why we drop by default.
+It moves the problem to where it can be handled: the slow subscriber falls behind on its own, and on a durable stream it can see exactly where its gap starts.
 
 ## Proving it
 

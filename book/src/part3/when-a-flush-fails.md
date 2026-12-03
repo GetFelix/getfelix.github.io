@@ -6,8 +6,8 @@
 
 ## The short answer
 
-When an fsync fails, the operating system may have thrown away the data it could not write.
-The next fsync can then succeed without writing anything.
+When an fsync fails, the operating system may have thrown away the data it could not write, and the next fsync can then succeed without writing anything.
+A retry would tell you the data is safe when it is gone.
 So Felix never retries: the first failed fsync stops the log for good, and it refuses every later write.
 Felix calls this poisoning the log.
 
@@ -25,15 +25,14 @@ The shard's other copies carry on without it.
 
 ### Why one failure is final
 
+A retry after a failed fsync can lie.
 An fsync asks the kernel to write a file's dirty pages to the device, and to say when they are there.
-On Linux, when that write fails, the kernel may drop the pages it could not write, and mark them clean.
-A second fsync then finds nothing dirty, and returns success.
+On Linux, when that write fails, the kernel may drop the pages it could not write and mark them clean, so a second fsync finds nothing dirty and returns success.
 The bytes are gone, and the success says they are stored.
 Database developers call this "fsyncgate".
 
-A log that retried would acknowledge records that are not on disk.
-That is the silent loss [Recovery](recovery.md) refuses to risk.
-So Felix treats one failed fsync as the end of that log's run.
+A log that retried would acknowledge records that are not on disk, which is the silent loss [Recovery](recovery.md) refuses to risk.
+We chose to treat one failed fsync as the end of that log's run.
 
 The rule covers every sync a log makes, not only the group commit's:
 
@@ -88,7 +87,7 @@ Recovery would read them, and its own fsync of them would succeed without writin
 
 So a poisoned log leaves a `poisoned` marker in its directory.
 It holds the last point a sync reached, and the fsync mode of the run that failed.
-It is written without a sync: the page cache is enough for a process restart, and the disk just failed.
+It is written without a sync, because the page cache is enough for a process restart and the disk just failed.
 
 ```mermaid
 flowchart TD
@@ -105,10 +104,10 @@ flowchart TD
 
 The first branch is the one a broker's shards take, and the next section explains it.
 The other two are the storage engine's own repair, for a log that is opened directly and is not a Raft copy.
-That repair goes by the marker's mode, not the mode of the run doing the open:
+That repair goes by the marker's mode, not the mode of the run doing the open.
 
-- **Under `on_commit`**, nothing past the last sync was acknowledged. The log is cut back to that point, as a power loss would have left it.
-- **Under a relaxed mode**, those records were acknowledged, so they stay. Every byte past the last sync is written again before the sync, so the sync really reaches the device.
+Under `on_commit`, nothing past the last sync was acknowledged, so the log is cut back to that point, as a power loss would have left it.
+Under a relaxed mode, those records were acknowledged and have to stay, so every byte past the last sync is written again before the sync, and the sync really reaches the device.
 
 Either way, the state files are written again from the values read.
 That is a real write, unlike an fsync of pages the kernel already calls clean.
@@ -256,18 +255,14 @@ Listing: A marker, readable or not, makes the copy rotate before its log is ever
 
 ## What goes wrong if you get this wrong
 
-**Retrying the fsync.**
-The retry succeeds, and the log moves its durable bound past bytes the kernel dropped.
-Publishers are told their records are stored.
-After the next reboot, those records are not there, and nothing ever reported an error.
+If the log retried the fsync, the retry would succeed and the durable bound would move past bytes the kernel dropped.
+Publishers would be told their records are stored, and after the next reboot those records would not be there, with no error ever reported.
 
-**Repairing without a marker on the same boot.**
-Recovery would read the failed flush's bytes from the page cache, and find them valid.
+Without the marker, a repair on the same boot would read the failed flush's bytes from the page cache and find them valid.
 It would sync them, the sync would succeed, and the log would keep records that are not on the device.
 
-**Cutting a Raft copy back and keeping its identity.**
-The copy would vote with a log shorter than the one its group counted.
-The three steps above show a record acknowledged to a publisher, then lost with no machine losing power.
+And if a Raft copy were cut back and kept its identity, it would vote with a log shorter than the one its group counted.
+The three steps above show the result: a record acknowledged to a publisher, then lost with no machine losing power.
 
 ## Proving it
 

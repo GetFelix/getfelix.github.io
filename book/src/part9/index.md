@@ -1,16 +1,16 @@
 # Part 9: How Felix knows it works
 
 Most earlier chapters ended with a test and a way to break it.
-This part is about the methods behind those tests, and what each one can and cannot show.
-Simulation runs a Raft group in one thread from a seed, with injected faults, so a failure can be replayed exactly.
-The cluster harness runs real processes and checks the history of what clients saw.
-Fault injection is how both of them make things go wrong, and where each fault enters the code.
-TLA+ models check a design's rules in every state they can reach, within bounds.
-Fuzzing and conformance cover input nobody wrote on purpose, and clients Felix did not write.
+No one method behind those tests shows everything, so this part goes through them and what each one can and cannot show.
+When a Raft group fails in simulation, you can replay the failure exactly, because the whole group runs in one thread from a seed, with injected faults.
+The cluster harness runs real processes instead, and checks the history of what clients saw.
+Both of them make things go wrong through fault injection, which gets its own chapter, including where each fault enters the code.
+TLA+ models check a design's rules in every state they can reach, though only within bounds.
+For input nobody wrote on purpose, and for clients Felix did not write, there are fuzzing and conformance.
 The last chapter is about performance numbers, including every one this book has quoted.
 
-Read the part in order.
-A reader who only uses or runs Felix can skip this part, apart from 9.6 for the numbers.
+We recommend reading the part in order.
+If you only use or run Felix, you can skip it, apart from 9.6 for the numbers.
 
 | Chapter | The question it answers |
 | --- | --- |

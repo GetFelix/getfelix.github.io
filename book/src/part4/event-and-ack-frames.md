@@ -20,8 +20,8 @@ A **publish ack** answers one acknowledged publish, by the request id the publis
 Every other answer is a JSON message.
 
 A failed request is answered with three things: a message for people, an **error code** that says what went wrong, and a **retry class** that says what the client may do next.
-The class is sent beside the code, not worked out from it.
-So a client that meets a code it has never seen still knows whether sending the request again is safe.
+A client that meets a code it has never seen still has to decide whether sending the request again is safe.
+The class is sent beside the code, not worked out from it, so it always can.
 
 ## How it works
 
@@ -31,14 +31,13 @@ Each has its own flag, and its own modifier flags that add a field.
 
 ### Two streams, two kinds of answer
 
-A client's requests go out on its control stream, and the answers come back on the same stream.
-A publish ack is one of them.
+We keep events off the control stream, so a busy subscription never delays the answer to a publish.
 
-Events do not.
+A client's requests go out on its control stream, and the answers come back on the same stream, a publish ack among them.
+Events don't.
 For each subscription the broker opens a stream of its own, one-way from broker to client, called the **event stream**.
 Its first frame is a JSON `event_stream_hello` that names the subscription.
-Event batches follow.
-The last frame, when there is one, is a JSON message that says why the stream ended.
+Event batches follow, and the last frame, when there is one, is a JSON message that says why the stream ended.
 
 ```mermaid
 sequenceDiagram
@@ -55,8 +54,6 @@ sequenceDiagram
 ```
 
 <p class="figure-caption">Requests and their answers share the control stream. Each subscription's events arrive on a stream of their own.</p>
-
-Keeping events off the control stream means a busy subscription never delays the answer to a publish.
 
 ### The event batch
 
@@ -83,8 +80,7 @@ A client decodes both.
 | Record headers block, 4-byte length and bytes | `EXT_RECORD_HEADERS` | Before each payload's length | A client that agreed the extension |
 
 The **base offset** is the offset of the batch's first record.
-A batch's records are consecutive, so record `i` is at the base offset plus `i`.
-One 8-byte field places the whole batch, however many records it holds.
+A batch's records are consecutive, so record `i` is at the base offset plus `i`, and one 8-byte field places the whole batch, however many records it holds.
 
 The **skipped count** says how many offsets just below the base offset hold no event.
 [Subscribing](../part2/subscribing.md) used it to tell a Raft entry of the log's own from a dropped record.
@@ -137,9 +133,8 @@ After the message come up to four optional parts, each under its own flag, alway
 All four flags are in the 0.8 baseline, so every client can read every part.
 
 The **owner** is a hint.
-[A publish arrives](../part2/a-publish-arrives.md) showed a broker forwarding a publish to the shard's leader.
-That works, and it costs an extra hop for every batch.
-So the ack of a forwarded publish names the leader, and the client sends its next batch for that shard straight there.
+[A publish arrives](../part2/a-publish-arrives.md) showed a broker forwarding a publish to the shard's leader, which works but costs an extra hop for every batch.
+So we have the ack of a forwarded publish name the leader, and the client sends its next batch for that shard straight there.
 
 The **offset** is sent only when the broker answered after the batch was written.
 An in-memory stream has no log, so its acks carry none.
@@ -176,35 +171,29 @@ A **retry class** is one of five answers to the question "may I send this again?
 | `outcome_unknown` | 4 | It may have been applied. Only an idempotent request is safe to send again. |
 | `fatal` | 5 | Sending it again fails the same way. |
 
-The two are separate on purpose.
-A newer broker may send a code an older client has never seen.
-The client keeps it as an unknown code, and follows its class.
+We keep the code and the class separate on purpose.
+A newer broker may send a code an older client has never seen, and the client keeps it as an unknown code and follows its class.
 That is the opposite of the rule for flags.
-Nothing about the frame's layout depends on a code, so not knowing one cannot make a client misread the frame.
+Nothing about the frame's layout depends on a code, which is why not knowing one can't make a client misread the frame.
 
 An unknown class has no such fallback.
 A client reads it as `fatal`.
 Not retrying is the one reading that can never write a record twice.
 
-Each code has a usual class.
-The broker may send another when it knows better.
+Each code has a usual class, but the broker may send another when it knows better.
 `internal` is usually `outcome_unknown`, and the broker sends it as `retry` for a failure before any write.
 So a client acts on the class it received, not on a table.
 
-The **detail** adds two optional facts: a reason and a suggested wait.
+The **detail** adds a reason and a suggested wait, both optional.
 `shard_unavailable` uses the reason to say why, with values such as `not_ready`, `fenced` and `moving`.
 The reason is a string, so a new one reaches an old client as text and not as a decode failure.
 
 ### Where a client's error comes from
 
 A client can learn that something failed in five ways.
-
-- **A publish ack with status 1**, for a binary acked publish.
-- **A JSON `publish_error`**, for a JSON publish.
-- **A JSON `error` on the control stream**, for any other request.
-- **A last JSON frame on the event stream**, for a subscription.
-- **A stream that ends with no answer**, when the broker went away.
-
+A binary acked publish gets a publish ack with status 1, and a JSON publish gets a JSON `publish_error`.
+Any other request gets a JSON `error` on the control stream, and a subscription gets a last JSON frame on its event stream.
+The fifth is no answer at all: a stream just ends, when the broker went away.
 The first three carry a code, a class and a detail.
 
 The answer always matches the request.
@@ -323,8 +312,7 @@ Felix also keeps vectors as files, in `crates/protocol/felix-wire/tests/vectors/
 cargo test -p felix-wire --test vectors
 ```
 
-Those bytes are worked out from the protocol document by hand, not dumped from the encoder.
-A vector copied from the encoder's own output would only prove the encoder agrees with itself.
+A vector copied from the encoder's own output would only prove the encoder agrees with itself, so those bytes are worked out from the protocol document by hand.
 
 **Try breaking it.**
 In `RetryClass::parse`, in `error_code.rs`, read a class this version does not know as `retry`:

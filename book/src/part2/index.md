@@ -1,15 +1,13 @@
 # Part 2: The life of a record
 
-This part follows one record through a broker, from the frame that carries it to the subscribers that receive it.
-Each chapter takes one stage of the journey, in the order the record meets it.
-The record is on a durable stream, kept by a Raft group, because that is the path with the most to get right.
+Several past bugs in Felix came from doing a record's steps in what looked like the natural order, and most of Felix's ordering rules live on a record's path through a broker.
+This part follows one record through a broker, from the frame that carries it to the subscribers that receive it, one stage per chapter, in the order the record meets them.
+Read them in sequence, because each one starts where the previous one stopped.
+
+We follow a record on a durable stream, kept by a Raft group, because that is the path with the most to get right.
 An in-memory stream skips the log and the commit, and the chapters say where.
 
-Most of Felix's ordering rules live on this path.
-The order matters: several past bugs came from doing the steps in what looked like the natural order.
-Read the chapters in sequence, because each one starts where the previous one stopped.
-
-Each chapter follows the same record: one with the routing key `device-42`, published to the stream `acme/default/orders`.
+Every chapter follows the same record, one with the routing key `device-42`, published to the stream `acme/default/orders`.
 It lands on shard 2, which broker C leads, and takes offset 41 in term 7.
 The numbers are made up, but the path is the real one.
 

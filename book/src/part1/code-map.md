@@ -7,8 +7,8 @@
 ## The short answer
 
 The workspace is grouped by role: how peers talk, what the servers are built from, what applications link, and what tests use.
-The broker's semantics live in a library, `felix-broker`, that opens no sockets.
-A separate crate, `felix-broker-service`, wraps it in a process, so every rule in this book can be tested without a network.
+We keep the broker's semantics in a library, `felix-broker`, that opens no sockets, and put the process in a separate crate, `felix-broker-service`.
+That is why every rule in this book can be tested without a network.
 
 ## How it works
 
@@ -27,9 +27,9 @@ Every crate sits in a directory named for its role:
 
 The crates this book spends most time in:
 
-- **`felix-wire`** is the frame codec. It encodes and decodes, and does no I/O. Part 4 is about it.
+- **`felix-wire`** is the frame codec: it encodes and decodes and does no I/O. Part 4 is about it.
 - **`felix-transport`** is QUIC. It knows nothing about Felix messages.
-- **`felix-broker`** is what a broker means: streams, caches, consumer groups, the publish path and fanout. Start at `Broker`. Parts 2 and 6 live here.
+- **`felix-broker`** is what a broker means: streams, caches, consumer groups, the publish path and fanout. Parts 2 and 6 live here, and `Broker` is the place to start.
 - **`felix-storage`** is where records are kept: the segment format, the durable log, recovery and group commit. Part 3 is about it.
 - **`felix-replication`** is brokers talking to brokers: each shard's Raft group, in its `raft` module, and the broker-to-broker transport under it. Part 5 uses it.
 - **`felix-broker-service`** is the broker process: listeners, connection handling, cluster membership, shard ownership and shutdown.
@@ -38,9 +38,7 @@ The crates this book spends most time in:
 
 ### Dependencies point one way
 
-The protocol crates depend on nothing else in the workspace.
-The client depends only on the protocol crates.
-The server crates build on the protocol, and the services build on the server crates.
+The protocol crates depend on nothing else in the workspace, the client depends only on the protocol crates, and the server crates build on the protocol, with the services on top of them.
 The diagram shows the crates this book uses most, not every edge.
 
 ```mermaid
@@ -61,12 +59,12 @@ flowchart BT
 
 Two things follow from this shape.
 
+An Apache-2.0 crate that linked an AGPL one would be AGPL in practice, so the direction of the arrows is also a licensing rule.
 The client stays small and permissively licensed.
 The protocol crates, the client and its bindings, and `felix-common` are Apache-2.0.
 The other server crates, the two services, the test tooling and `felixctl` are AGPL-3.0-only.
-An Apache-2.0 crate that linked an AGPL one would be AGPL in practice, so the direction of the arrows is also a licensing rule.
 
-The broker's semantics need no network.
+We also keep the broker's semantics free of the network.
 `felix-broker` has no dependency on `felix-transport` or on any networking library.
 It is driven by method calls: publish, subscribe, claim, acknowledge.
 The service owns the sockets, the control-plane client and the environment, and calls into the broker.
@@ -88,7 +86,7 @@ flowchart LR
 Each crate's `lib.rs` is a table of contents: the crate docs, the module declarations and the re-exports, with no logic of its own.
 Modules are named for what they are about, such as `stream/`, `queue/` and `publish/`.
 Unit tests sit beside their module in `<module>/tests.rs`, and integration tests in the crate's `tests/`.
-These rules come from Felix's `CONTRIBUTING.md`, and they mean the directory tree is a reliable guide to the code.
+These rules come from Felix's `CONTRIBUTING.md`, which makes the directory tree a reliable guide to the code.
 
 ## The code
 
@@ -114,7 +112,7 @@ These are all of `felix-broker`'s runtime dependencies, from `crates/server/feli
 
 Listing: Every runtime dependency of `felix-broker`.
 
-What to notice: `tokio` is there for tasks and channels, but there is no `quinn`, no `felix-transport`, and no HTTP client.
+In that list `tokio` is there for tasks and channels, but there is no `quinn`, no `felix-transport`, and no HTTP client.
 The only first-party crates are `felix-common`, `felix-storage` and `felix-wire`.
 
 The client's first-party dependencies, from `crates/sdk/felix-client/Cargo.toml`, are only the two protocol crates:
@@ -128,20 +126,17 @@ The client's first-party dependencies, from `crates/sdk/felix-client/Cargo.toml`
 Listing: The client's first-party dependencies: the two protocol crates.
 
 The split is what makes tests like the one in [What Felix is for](what-felix-is-for.md) possible.
-`slow_subscriber_drops_messages_without_blocking_publish` builds a whole `Broker` inside a unit test, with an in-memory cache and no listener.
-It runs in milliseconds and needs no ports, certificates or control plane.
+`slow_subscriber_drops_messages_without_blocking_publish` builds a whole `Broker` inside a unit test, with an in-memory cache and no listener, so it runs in milliseconds and needs no ports, certificates or control plane.
 The queue and cache tests in [One kind of log, many semantics](one-log.md) run the same way, inside one process.
 
 ## What goes wrong if you get this wrong
 
-**Semantics tangled with sockets.**
-If the publish path lived inside the connection handler, every test of it would need a QUIC endpoint, a certificate and a client.
-Tests would be slower and flakier, and fewer of them would get written.
-Worse, the rules would be harder to see, because a reader would have to separate "what a publish means" from "how a frame arrived".
+Suppose the publish path lived inside the connection handler.
+Every test of it would need a QUIC endpoint, a certificate and a client, so tests would be slower and flakier, and fewer of them would get written.
+Worse, a reader would have to separate "what a publish means" from "how a frame arrived", and the rules would be harder to see.
 
-**An arrow pointing the wrong way.**
-If `felix-client` ever depended on `felix-broker`, every application linking the client would link AGPL code.
-The compiler would not object.
+The other mistake is an arrow pointing the wrong way.
+If `felix-client` ever depended on `felix-broker`, every application linking the client would link AGPL code, and the compiler would not object.
 The mistake would ship unless something checked the dependency graph.
 
 ## Proving it

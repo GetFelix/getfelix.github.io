@@ -96,7 +96,7 @@ file = "crates/server/felix-authz/src/action.rs"
 pattern = "(Action::GroupConsume, Action::StreamSubscribe)"
 
 [[pin]]
-claim = "keeps a memo of the last 4 streams its matcher allowed publishing to"
+claim = "a memo of the last 4 streams its matcher allowed publishing to"
 file = "services/felix-broker-service/src/serving/auth/scope.rs"
 pattern = "const PUBLISH_GRANTS: usize = 4;"
 

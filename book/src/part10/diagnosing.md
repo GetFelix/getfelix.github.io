@@ -7,15 +7,14 @@
 ## The short answer
 
 Ask the brokers, not the control plane.
-The control plane knows what placement intends.
-Only the brokers know what their Raft groups and their disks are doing.
+The control plane knows what placement intends, but only the brokers know what their Raft groups and their disks are doing.
 
 Four tools answer most questions.
 `felixctl inspect shard` asks every broker that holds a shard for its own view of it.
 `felixctl inspect subs` asks every broker for the subscriptions it serves.
 `felixctl group describe` shows where a consumer group stands on each shard.
 `felixctl data inspect` reads a data directory from disk, with no broker running.
-All four only read, so all four are safe on a live cluster.
+All four only read, so you can run any of them on a live cluster.
 Each failure below is written as what you see, what to run, what it means, and which chapter explains the mechanism.
 
 ## How it works
@@ -34,14 +33,12 @@ The two `inspect` commands go over the client listener, the same QUIC port a pub
 A token not granted `node.view` on `cluster:*` exactly is refused with `forbidden` and the message `shard_inspect needs node.view:cluster:*`, or the same for `subscriptions_list`.
 [Tokens and RBAC](../part8/tokens-and-rbac.md) explains why a wildcard grant does not count.
 
-`felixctl data` does not do the work itself.
-It runs the `felix-broker` binary's own `inspect` subcommand on the host that holds the directory, found through `--broker-bin`, then `$FELIX_BROKER_BIN`, then `PATH`.
-[Recovery](../part3/recovery.md) showed that it binds nothing, reads no configuration, and runs only the plan startup recovery makes.
+`felixctl data` does not do the work itself: it runs the `felix-broker` binary's own `inspect` subcommand on the host that holds the directory, found through `--broker-bin`, then `$FELIX_BROKER_BIN`, then `PATH`.
+As [Recovery](../part3/recovery.md) showed, that subcommand binds nothing, reads no configuration, and runs only the plan startup recovery makes.
 
 ### How `inspect shard` builds its answer
 
-No single broker can describe a shard.
-The leader knows its members only as its Raft group sees them, and a stopped copy knows only itself.
+No single broker can describe a shard, because the leader knows its members only as its Raft group sees them, and a stopped copy knows only itself.
 So felixctl asks each one and puts the answers together:
 
 ```mermaid
@@ -63,14 +60,15 @@ sequenceDiagram
 
 <p class="figure-caption">felixctl takes the assignment from the control plane when a control-plane URL is configured, else from the broker it connects to, then asks every broker in it.</p>
 
-A broker reports its role from its Raft group, not from the assignment, which names only the [preferred leader](../part5/the-control-plane.md).
+The assignment names only the [preferred leader](../part5/the-control-plane.md), so we have a broker report its role from its Raft group instead.
 When the two differ, the named broker says so: `not serving: not_assigned_here, broker-b leads it at term 7`.
-That is not a fault: it tells you where the leader is.
+You might read that as a fault, but it is only telling you where the leader is.
 
 ### Exit codes
 
-Scripts can branch on how felixctl ends.
-For every command that talks to a cluster, the status is one of these:
+A script needs to tell a cluster it could not reach from a request that was refused, or from a write that may have been applied.
+It can branch on how felixctl ends to do that.
+For every command that talks to a cluster, we use these statuses:
 
 | Status | Meaning |
 | --- | --- |
@@ -82,8 +80,7 @@ For every command that talks to a cluster, the status is one of these:
 | 5 | The key, resource or context does not exist |
 | 6 | A write may have been applied: the broker stopped waiting for it |
 
-`felixctl data` ends with the broker binary's own status, or 128 plus the signal that killed it.
-Those statuses mean something else:
+`felixctl data` is different: it ends with the broker binary's own status, or 128 plus the signal that killed it, and those numbers mean something else:
 
 | Status | `data inspect segments` | `data inspect records` |
 | --- | --- | --- |
@@ -94,36 +91,35 @@ Those statuses mean something else:
 | 6 | Startup would repair a shard | The read ended at a torn tail startup would cut |
 | 7 | Startup would refuse a shard, or a record fails its checksum | A record in the range is damaged, or an offset inside the log has no record |
 
-So a 6 means different things from `felixctl data` and from the rest.
+So check which command you ran before you act on a 6.
 At this release only `felixctl stream trim` ends with 6 among the rest.
-A `pub` refused with `quorum_timeout`, whose outcome is unknown, ends as an ordinary refusal, so a script must read the error too.
+A `pub` refused with `quorum_timeout` has an unknown outcome too, but it ends as an ordinary refusal, which means your script must read the error as well as the status.
 
 ### A broker will not start, or will not open a shard
 
 **What you see.** The broker exits at startup with `corruption detected: ...`.
-Or it runs, `felix_broker_shard_open_failures_total` rises, and `inspect shard` shows the shard's phase as `failed` with the open error as the detail.
+Or it stays up, `felix_broker_shard_open_failures_total` rises, and `inspect shard` shows the shard's phase as `failed` with the open error as the detail.
 
-**What to run.** `felixctl data inspect segments` on the data directory, with the three settings the broker runs with: `--repair-checksum-tail`, `--index-spacing` and `--verify-all-on-open`.
-Then `felixctl data inspect records DIR TENANT/NAMESPACE/NAME/SHARD --damage` to see the records around the first one that fails.
-A shard you name is looked for at incarnation 0 unless `--incarnation` gives the one the catalog shows.
+**What to run.** Start with `felixctl data inspect segments` on the data directory, and give it the three settings the broker runs with: `--repair-checksum-tail`, `--index-spacing` and `--verify-all-on-open`.
+Then `felixctl data inspect records DIR TENANT/NAMESPACE/NAME/SHARD --damage` shows you the records around the first one that fails.
+The tool looks for a shard you name at incarnation 0, unless you pass the one the catalog shows with `--incarnation`.
 
-**What it means.** `clean` opens.
-`repair` cuts only what no client was told is stored, and the broker makes exactly that repair when it starts.
-`refuse` means damage in bytes that may hold acknowledged records.
+**What it means.** A `clean` shard opens.
+On `repair`, the only bytes cut are ones no client was told are stored, and the broker makes exactly that repair when it starts.
+`refuse` means the damage is in bytes that may hold acknowledged records.
 
 **Where it is explained.** [Recovery](../part3/recovery.md) has the verdicts and what to do with a refusal.
-Restoring a copy is in [Backup, restore and disaster recovery](backup-and-restore.md).
+For restoring a copy, see [Backup, restore and disaster recovery](backup-and-restore.md).
 
 ### A shard has no leader, or will not take writes
 
 **What you see.** Publishes to one shard fail with `shard_unavailable` while its other shards work.
-The error's `detail.reason` says why, such as `not_assigned`, `owner_unavailable`, `not_ready`, `stale` or `moving`.
-`shard_unavailable` is retryable, so look further only when it does not clear.
+The error's `detail.reason` says why, with values such as `not_assigned`, `owner_unavailable`, `not_ready`, `stale` or `moving`.
+`shard_unavailable` is retryable, so you only need to look further when it does not clear.
 
 **What to run.** `felixctl inspect shard orders --shard 3`.
 
-**What it means.** Read the `leader` line first.
-It is the answer of the broker the assignment names:
+**What it means.** Read the `leader` line first, which is the answer of the broker the assignment names:
 
 | Leader line | Meaning |
 | --- | --- |
@@ -134,9 +130,8 @@ It is the answer of the broker the assignment names:
 | `not serving: failed, ...` | The log could not be opened. Go to the section above. |
 | `unreachable` | felixctl could not reach that broker at all. |
 
-A group that stays without a leader cannot reach a majority of its members.
-Bring the missing members' brokers back.
-If a majority is gone for good, the group has to be re-formed with `felixctl raft reform plan`, which changes nothing until you apply it.
+A group that stays without a leader cannot reach a majority of its members, so the fix is to bring the missing members' brokers back.
+If a majority is gone for good, you have to re-form the group with `felixctl raft reform plan`, which changes nothing until you apply it.
 
 **Where it is explained.** [Terms, leases and fences](../part5/terms-leases-and-fences.md) explains terms and elections.
 [Re-forming a group](../part5/re-forming-a-group.md) explains the re-form.
@@ -154,20 +149,18 @@ broker-b  follower  -            -    -      shipping
 broker-c  learner   -            -    -      stalled
 ```
 
-**What it means.** The leader's row shows its tail.
-Each other row is the leader's account of that member.
-`NEXT OFFSET`, `LAG` and `FENCE` stay `-` on a Raft shard, because a Raft group counts log entries, not stream offsets.
+**What it means.** The leader's row shows its tail, and each other row is the leader's account of that member.
+You will see `-` under `NEXT OFFSET`, `LAG` and `FENCE` on a Raft shard, because a Raft group counts log entries, not stream offsets.
 `ROLE` is `follower` for a voter and `learner` for a member still being added.
-`STATE` is `shipping` when the member has answered the leader and matched its log, and `stalled` otherwise.
-A new member starts `stalled` until its first answer.
+`STATE` is `shipping` when the member has answered the leader and matched its log, and `stalled` otherwise, so a new member starts `stalled` until its first answer.
 
 For a `stalled` member, check that its broker is up and its peer port is reachable.
-A member that has fallen behind a trimmed log is sent a snapshot, so falling behind alone never needs a rebuild.
+Falling behind alone never needs a rebuild, because a member that has fallen behind a trimmed log is sent a snapshot.
 
 A copy stopped by a storage error is in no majority.
 A publish to it on that broker is refused with `not_ready` and the message `this broker's copy of the shard was stopped by a storage error`.
 The broker's answer to `inspect shard` carries the term and the error in its `raft.stopped` field.
-At this release that field is left out of what felixctl prints, but the Rust client's `Connection::inspect_shard` returns it.
+At this release felixctl leaves that field out of what it prints, but the Rust client's `Connection::inspect_shard` returns it.
 
 **Where it is explained.** [When a flush fails](../part3/when-a-flush-fails.md) explains why a copy stops.
 [Snapshots and catching up](../part5/snapshots-and-catching-up.md) explains how a member catches up.
@@ -180,11 +173,12 @@ At this release that field is left out of what felixctl prints, but the Rust cli
 | `overloaded`, such as `publish admission timed out` | Retryable | The broker had no room in its publish queue, or its byte budgets, in time |
 | `shard_unavailable` | Retryable | See the section above |
 
-**What to run.** For `quorum_timeout`, `felixctl inspect shard`.
+**What to run.** For `quorum_timeout`, run `felixctl inspect shard`.
 If the followers are `stalled` or `unreachable`, no majority can form, and every `Quorum` write to the shard waits out `FELIX_PUBLISH_QUORUM_TIMEOUT_MS`, 5000 ms by default.
 For `overloaded`, look at that broker's CPU and its `/metrics`.
 
-**What it means.** A `quorum_timeout` is not a refusal: the record may still commit, so only an idempotent producer may send it again.
+**What it means.** It is tempting to treat a `quorum_timeout` as a refusal.
+It isn't one: the record may still commit, so only an idempotent producer may send it again.
 
 **Where it is explained.** [A publish arrives](../part2/a-publish-arrives.md) explains the publish queue and who is refused.
 [Claiming a place in line](../part2/claiming-a-place-in-line.md) explains the wait for a majority.
@@ -193,7 +187,7 @@ For `overloaded`, look at that broker's CPU and its `/metrics`.
 ### A subscriber is dropping records or lagging
 
 **What you see.** A subscriber of a durable stream sees offsets jump, or ends with `subscription_lagged`.
-Or records arrive later and later.
+Or you notice records arriving later and later.
 
 **What to run.**
 
@@ -207,16 +201,17 @@ NODE      STREAM/SHARD           SUB  CONNECTION          PRINCIPAL  POLICY    Q
 broker-a  acme/default/orders/0  4    17 10.0.4.12:50122  p:billing  drop_new  498/512  0        1040000   1048576  8576
 ```
 
-**What it means.** Run it a few times. `QUEUE` is depth and capacity in batches, and `DROPPED` counts records.
-`POSITION` is one past the last offset taken from the queue for the client, `TAIL` the shard's next offset, and `BEHIND` the difference.
-A full queue under the default overflow policy drops the batch for that subscriber only.
-One subscriber behind points at that client; every subscriber on a broker behind points at the broker.
+**What it means.** Run it a few times.
+`QUEUE` is depth and capacity in batches, and `DROPPED` counts records.
+`POSITION` is one past the last offset taken from the queue for the client, `TAIL` is the shard's next offset, and `BEHIND` is the difference.
+When a queue fills under the default overflow policy, the batch is dropped for that subscriber only.
+So if one subscriber is behind, look at that client, and if every subscriber on a broker is behind, look at the broker.
 
 A page holds 100 subscriptions per broker unless `--limit` says otherwise, and at most 1000; felixctl prints the `--cursor` that continues.
 
 **Where it is explained.** [Fanout](../part2/fanout.md) explains the queues and the overflow policy.
 [Subscribing](../part2/subscribing.md) explains gaps.
-[Slow consumers](../part7/slow-consumers.md) is the client's side.
+For the client's side, see [Slow consumers](../part7/slow-consumers.md).
 
 ### A consumer group is stuck
 
@@ -230,27 +225,26 @@ SHARD  COMMITTED  TAIL   LAG   IN_FLIGHT  OWED  DEAD_LETTERS
 ```
 
 **What it means.** `COMMITTED` is the offset below which everything is finished, and `LAG` is `TAIL` minus `COMMITTED`.
-The cursor moves only over a run of finished records.
-So one record a worker holds and never settles keeps `COMMITTED` still, however many records after it are done.
-It stays until the claim lapses at its visibility timeout and the record is owed again.
+Because the cursor moves only over a run of finished records, one record that a worker holds and never settles keeps `COMMITTED` still, however many records after it are done.
+That lasts until the claim lapses at its visibility timeout and the record is owed again.
 A record owed again too many times becomes a dead letter, and `DEAD_LETTERS` counts those.
-`IN_FLIGHT` and `OWED` are the leader's memory, so they start again from zero after a leader change.
+`IN_FLIGHT` and `OWED` live in the leader's memory, so don't be surprised to see them start again from zero after a leader change.
 
 **Where it is explained.** [Queues: claims and the cursor](../part6/queues.md) explains the cursor.
 [Dead letters and redrive](../part6/dead-letters.md) explains the attempt bound and redrive.
-[Working a queue](../part7/working-a-queue.md) is the worker's side.
+For the worker's side, see [Working a queue](../part7/working-a-queue.md).
 
 ### The control plane is unavailable
 
 **What you see.** felixctl commands that go to the control plane, such as `shard ls` or `placement plan`, end with status 3, or with status 4 and `503`.
 A control-plane member's `/v1/system/ready` answers `503 not_ready`.
 
-**What to run.** `/v1/system/ready` on each member, to find how many are serving.
-Then confirm that traffic still flows: `felixctl inspect shard` from a context with no control-plane URL.
-With one configured, `inspect shard` asks the control plane for the assignment first and fails when it cannot reach it.
+**What to run.** Check `/v1/system/ready` on each member to find how many are serving.
+Then confirm that traffic still flows by running `felixctl inspect shard` from a context with no control-plane URL.
+The context matters, because with a URL configured, `inspect shard` asks the control plane for the assignment first and fails when it cannot reach it.
 
 **What it means.** Publishing and subscribing carry on, and each Raft group still elects its own leader.
-Nothing new is decided: no stream is created, no shard is placed and no copy is moved.
+What stops is anything that needs a new decision, so no stream is created, no shard is placed and no copy is moved.
 A broker that restarts during the outage opens none of its Raft members until the control plane answers, unless `FELIX_START_WITHOUT_CONTROLPLANE` is on.
 
 **Where it is explained.** [The control plane](../part5/the-control-plane.md), "While the control plane is away".
@@ -260,11 +254,11 @@ A broker that restarts during the outage opens none of its Raft members until th
 **What you see.** A broker's data disk grows without levelling off.
 `felix_storage_full_total` counts storage errors that found the disk or a quota full.
 
-**What to run.** On the broker's `/metrics`, `felix_broker_raft_retention_trims_refused_total` and, if offload is on, `felix_storage_offload_held_bytes`.
-Then `felixctl data inspect segments` for how many bytes each shard holds.
+**What to run.** On the broker's `/metrics`, look at `felix_broker_raft_retention_trims_refused_total` and, if offload is on, `felix_storage_offload_held_bytes`.
+Then run `felixctl data inspect segments` to see how many bytes each shard holds.
 
 **What it means.** Retention is off unless a stream sets a bound.
-A Raft member frees disk only through a purge, which waits for the fleet feature `raft_stream_purge` ([Upgrades and fleet features](upgrades.md) explains fleet features).
+And a Raft member frees disk only through a purge, which waits for the fleet feature `raft_stream_purge` ([Upgrades and fleet features](upgrades.md) explains fleet features).
 With offload on, a segment is kept until it is copied, so a broken offload directory holds the disk.
 A flush that fails for want of space counts as a failed flush, and stops that copy as above.
 
@@ -285,9 +279,9 @@ Listing: The statuses every cluster command ends with.
 
 What to notice:
 
-- The file's own comment says scripts branch on these, so each one means one thing and they do not change.
-- `Unknown` is the unknown outcome from [Unknown outcomes and retries](../part7/unknown-outcomes.md). At this release only `stream trim` marks an error with it.
-- An error is given a status where it was classified, or from its type: any refusal a broker sends back is `Server`, and an HTTP connect or timeout error is `Connection`.
+- The file's own comment says scripts branch on these, which is why we give each one a single meaning and do not change them.
+- `Unknown` is the unknown outcome from [Unknown outcomes and retries](../part7/unknown-outcomes.md), though at this release only `stream trim` marks an error with it.
+- An error is given a status where it was classified, or from its type. Any refusal a broker sends back is `Server`, for instance, and an HTTP connect or timeout error is `Connection`.
 
 ### The data tool's statuses
 
@@ -301,12 +295,12 @@ Listing: `felix-broker inspect` has statuses of its own, which `felixctl data` p
 
 What to notice:
 
-- 6 and 7 are verdicts, not failures of the tool. A script run across every broker can collect the 7s and leave the 6s to startup.
+- A 6 or a 7 is a verdict, and the tool itself has not failed. If you run a script across every broker, it can collect the 7s and leave the 6s to startup.
 
 ### Whose word decides a shard's state
 
-`build`, in `services/felix-broker-service/src/serving/inspect.rs`, turns what a broker observed into its answer.
-This is where it decides whether the shard is served here, and why not:
+After an election the assignment can still name the old leader, so a broker's answer cannot simply repeat it.
+`build`, in `services/felix-broker-service/src/serving/inspect.rs`, turns what a broker observed into that answer, and this is where it decides whether the shard is served here, and why not:
 
 <!-- expect-end: }; -->
 <!-- expect: let (reason, detail) = if role != "leader" { -->
@@ -318,27 +312,26 @@ Listing: A broker's reason for not serving a shard, decided from its Raft group'
 
 What to notice:
 
-- `role` came from the Raft group's own status when the broker runs a member of the group. The assignment is used only when there is no group.
-- A member that does not lead names the leader and term its group knows. That is the `not_assigned_here` line in the table above.
-- A Raft leader answers `serving` with no further checks. The phase checks in `not_serving` apply only before the group is running, such as while the log is still `opening`, or after it `failed`.
+- When the broker runs a member of the group, `role` came from the Raft group's own status. The assignment is used only when there is no group.
+- A member that does not lead names the leader and term its group knows, which gives you the `not_assigned_here` line in the table above.
+- A Raft leader answers `serving` with no further checks.
+  The phase checks in `not_serving` apply only before the group is running (while the log is still `opening`, for example) or after it `failed`.
 
 ## What goes wrong if you get this wrong
 
-**An inspection that changed what it looked at.**
+An inspection can change what it looks at.
 If `inspect shard` opened a log that was not open, it would create one on disk, on a broker that may not hold the shard.
-The handler reads only snapshots the lifecycle and the Raft group publish, and finds a log only when it is already open.
+So we have the handler read only snapshots the lifecycle and the Raft group publish, and it finds a log only when it is already open.
 
-**Taking the assignment's word over the group's.**
-After an election, the assignment can still name the old leader.
+Taking the assignment's word over the group's goes wrong after an election, when the assignment can still name the old leader.
 An inspection that trusted it would call the real leader a follower.
 
-**One status for two meanings.**
-A script that retried every refusal would write a record twice whenever the outcome was unknown.
-That is why 6 is a status of its own.
+Then there is the cost of one status with two meanings.
+A script that retried every refusal would write a record twice whenever the outcome was unknown, and that is why we gave 6 a status of its own.
 
 ## Proving it
 
-The broker's view is built by a pure function, `build`, tested phase by phase without a cluster in `services/felix-broker-service/src/serving/inspect/tests.rs`.
+The broker's view is built in a pure function, `build`, which is tested phase by phase without a cluster, in `services/felix-broker-service/src/serving/inspect/tests.rs`.
 `each_phase_that_does_not_serve_says_why` checks every non-serving phase.
 `a_raft_member_reports_the_role_its_group_gave_it` checks that a Raft member reports the role its group gave it, whatever the route says.
 
@@ -361,13 +354,14 @@ In `build`, find the branch that lets a Raft leader serve, `} else if raft.is_so
     } else if false {
 ```
 
-Predict what a healthy Raft leader would now report, then run the first command again.
+Before you run the first command again, predict what a healthy Raft leader would now report.
 One test fails: `a_raft_member_reports_the_role_its_group_gave_it`.
 Its leader now falls through to `not_serving`, which finds no lifecycle phase recorded and answers `opening`.
 The assertion prints `(false, Some("opening"))` where it expected `(true, None)`.
 Revert the change when you are done.
 
-**What an operator would see.** Every healthy Raft leader would read `not serving: opening, assigned here, and this broker has not started opening it`, while its publishes succeeded, and send the operator after a fault that does not exist.
+**What an operator would see.** Every healthy Raft leader would read `not serving: opening, assigned here, and this broker has not started opening it` while its publishes succeeded.
+That would send the operator after a fault that does not exist.
 
 ## Operating notes
 
@@ -375,9 +369,9 @@ Revert the change when you are done.
 
 <div class="in-production">
 
-**In production:** when publishes to one shard fail with `shard_unavailable` and the error does not clear, run `felixctl inspect shard` for that shard and read the leader line before changing anything. See [A shard is not serving, or refuses writes](https://docs.getfelix.dev/deployment/diagnosing/#a-shard-is-not-serving-or-refuses-writes).
+**In production:** when publishes to one shard fail with `shard_unavailable` and the error does not clear, we recommend running `felixctl inspect shard` for that shard and reading the leader line before you change anything. See [A shard is not serving, or refuses writes](https://docs.getfelix.dev/deployment/diagnosing/#a-shard-is-not-serving-or-refuses-writes).
 
-**Why:** `shard_unavailable` is retryable, because nothing was applied, and a client that retries rides out a move or a short failover. It is worth looking further only when it does not clear.
+**Why:** `shard_unavailable` is retryable because nothing was applied, and a client that retries rides out a move or a short failover, so it is only worth looking further when the error does not clear.
 
 </div>
 
@@ -391,4 +385,4 @@ Revert the change when you are done.
 ## What comes next
 
 You can now find what is wrong with a shard, a subscriber or a disk.
-[Upgrades and fleet features](upgrades.md) covers changing the brokers themselves: a rolling upgrade, and turning on what the new build adds.
+[Upgrades and fleet features](upgrades.md) covers changing the brokers themselves, with a rolling upgrade and then turning on what the new build adds.

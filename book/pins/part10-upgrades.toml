@@ -59,7 +59,7 @@ file = "crates/tools/felixctl/src/features.rs"
 pattern = "\"Finalize {feature}? This is one-way: brokers without it are refused from \\"
 
 [[pin]]
-claim = "`felixctl features ls` asks the control plane's `GET /v1/fleet/features`"
+claim = "`felixctl features ls`, which asks the control plane's `GET /v1/fleet/features`"
 file = "crates/tools/felixctl/src/features.rs"
 pattern = "let features = api.get(\"/v1/fleet/features\", &[]).await?;"
 
@@ -89,7 +89,7 @@ file = "crates/server/felix-storage/src/segment/format.rs"
 pattern = "pub const FORMAT_VERSION: u16 = 9;"
 
 [[pin]]
-claim = "Its log reports a segment version \"written by a newer build\""
+claim = "its log reports a segment version \"written by a newer build\""
 file = "crates/server/felix-storage/src/error/corruption.rs"
 pattern = "was written by a newer build; this one reads up to {}"
 
@@ -129,7 +129,7 @@ file = "crates/server/felix-common/src/fleet.rs"
 pattern = "and the copy's `raft-reserved` covers it"
 
 [[pin]]
-claim = "and prints three lines: how many brokers are serving"
+claim = "It prints three lines: how many brokers are serving"
 file = "crates/tools/felixctl/src/features.rs"
 pattern = "\"serving brokers: {}\\nsupported: {}\\nenabled:   {}\","
 

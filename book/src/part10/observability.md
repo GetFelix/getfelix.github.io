@@ -7,25 +7,22 @@
 ## The short answer
 
 A broker serves Prometheus text at `/metrics` on a plain HTTP listener of its own, beside the `/live` and `/ready` probes.
-Every metric name starts with `felix_`, and most rules in this book have a counter that moves when the rule is under pressure: subscriber drops, failed flushes, stopped Raft copies, a lapsed lease.
-Labels are kept small on purpose.
-The one label that grows with your users, `tenant`, is capped at 100 values per broker, and tenants past the cap share one `_overflow` series.
-Logs go to stdout through `tracing`, written by a thread of their own so a slow disk cannot stall the broker.
-Traces leave the process only if you set an OTLP endpoint.
-Felix ships a Grafana dashboard and a Prometheus rule file in `deploy/observability/`, and the alerts in it are the signals worth waking someone for.
+Every metric name starts with `felix_`, and most rules in this book have a counter that moves when they come under pressure: subscriber drops, failed flushes, stopped Raft copies, a lapsed lease.
+We keep labels small on purpose.
+The one that grows with your users, `tenant`, is capped at 100 values per broker, and tenants past the cap share one `_overflow` series.
+Logs go to stdout through `tracing`, from a thread of their own so that a slow disk can't stall the broker, and traces leave the process only if you set an OTLP endpoint.
+We ship a Grafana dashboard and a Prometheus rule file in `deploy/observability/`, and the alerts in that file are the signals worth waking someone for.
 
 ## How it works
 
 ### What a broker reports, and where
 
-A running broker reports through three channels: metrics, logs and traces.
-A **metric** is a named number the process keeps and a scraper reads.
-A counter only goes up, a gauge goes up and down, and a histogram records a distribution of values.
+When something goes wrong in a running broker, what you have to go on is what it reports, through three channels: metrics, logs and traces.
+A **metric** is a named number the process keeps and a scraper reads, where a counter only goes up, a gauge goes up and down, and a histogram records a distribution of values.
 A **label** is a key and value attached to a metric, and each distinct set of label values is a separate **series** that the scraper stores.
 
-The broker builds its observability once, at start, in `init_observability`.
-That installs a Prometheus recorder for the `metrics` crate, a `tracing` subscriber for logs, and an OpenTelemetry layer when an endpoint is configured.
-Code anywhere in the broker then records with the `metrics` macros, and the recorder holds the values until something renders them.
+The broker builds all of this once, at start, in `init_observability`, which installs a Prometheus recorder for the `metrics` crate, a `tracing` subscriber for logs and, when an endpoint is configured, an OpenTelemetry layer.
+From then on, code anywhere in the broker records with the `metrics` macros, and the recorder holds the values until something renders them.
 
 ```mermaid
 flowchart LR
@@ -51,8 +48,7 @@ flowchart LR
 
 The listener is set by `FELIX_BROKER_METRICS_BIND`, `0.0.0.0:8080` by default, and serves `/metrics`, `/live`, `/ready` and `/backup/offsets`.
 The control plane has its own listener, set by `FELIX_CONTROLPLANE_METRICS_BIND`, with the same default.
-The listener has no authentication.
-So it carries counts and listings, and nothing that changes state.
+The listener has no authentication, so we put only counts and listings on it, and nothing that changes state.
 Anything that needs a principal goes over the client listener instead, which is why `felixctl inspect` is a separate tool (see below).
 
 <div class="in-production">
@@ -65,13 +61,12 @@ Anything that needs a principal goes over the client listener instead, which is 
 
 ### Names and families
 
-Names follow the Prometheus conventions.
-`_total` marks a counter, and `_seconds`, `_ms` and `_ns` give the unit.
-The word after `felix` says where the number comes from: broker machinery (`felix_broker_lease_held`), the segment store (`felix_storage_sync_total`), subscriber queues (`felix_sub_queue_len`), per-tenant traffic (`felix_tenant_published_messages_total`), and for the control plane often a plain noun (`felix_shards_under_replicated`).
+We name metrics by the Prometheus conventions: `_total` marks a counter, and `_seconds`, `_ms` and `_ns` give the unit.
+The word after `felix` says where the number comes from, whether that is broker machinery (`felix_broker_lease_held`), the segment store (`felix_storage_sync_total`), subscriber queues (`felix_sub_queue_len`) or per-tenant traffic (`felix_tenant_published_messages_total`).
+For the control plane it is often a plain noun (`felix_shards_under_replicated`).
 Storage series are process-wide, not per stream.
 
-The table maps each part of the book to the series that moves when its rule is under strain.
-The [Metrics reference](https://docs.getfelix.dev/reference/metrics/) has every name.
+The table maps each part of the book to the series that move when its rule is under strain, and the [Metrics reference](https://docs.getfelix.dev/reference/metrics/) has every name.
 
 | Part of the book | Series | What a change means |
 | --- | --- | --- |
@@ -88,37 +83,37 @@ The [Metrics reference](https://docs.getfelix.dev/reference/metrics/) has every 
 | [Cache watches](../part6/cache-watches.md) | `felix_cache_watch_lagged_total`, `felix_cache_watch_queue_bytes` | Watches that fell behind, and the bytes queued for them. |
 | [Queues](../part6/queues.md) | `felix_group_polls_capped_total` | Group polls held short by the in-flight cap. |
 
-One family is easy to misread.
-`felix_storage_sync_batch_appends` is recorded only when the log runs `OnCommit`, the fsync mode that answers a write after its flush.
-Under the other modes a write is answered before the flush, so the fan-in would mean nothing, and the series does not exist.
+You can easily go looking for `felix_storage_sync_batch_appends` and not find it.
+It is recorded only when the log runs `OnCommit`, the fsync mode that answers a write after its flush.
+The other modes answer a write before the flush, which would leave the fan-in meaning nothing, so under them the series does not exist.
 
 ### Counters appear on first use
 
-The `metrics` crate creates a series the first time it is touched.
-A counter like `felix_storage_sync_failures_total` therefore does not exist until the first failure, and its first sample is already 1.
-`increase()` over that series reports 0, because Prometheus has no earlier sample to subtract.
-The shipped alerts handle this by adding a clause that is true for a series that did not exist a window ago:
+The first sync failure in a broker's life is the one an alert written with `increase()` alone will miss.
+The `metrics` crate creates a series the first time it is touched, so a counter like `felix_storage_sync_failures_total` does not exist until the first failure, and its first sample is already 1.
+Prometheus has no earlier sample to subtract, and `increase()` over that series reports 0.
+Our shipped alerts add a clause that is true for a series that did not exist a window ago:
 
 ```promql
 increase(felix_storage_sync_failures_total[5m]) > 0
   or (felix_storage_sync_failures_total unless felix_storage_sync_failures_total offset 5m)
 ```
 
-Write your own counter alerts the same way, or the first event in a broker's life goes unseen.
+Write your own counter alerts the same way, or you won't see the first event in a broker's life.
 
 ### Cardinality: the tenant cap
 
-**Cardinality** is the number of series a metric has.
-Every distinct label value is a series that both the broker's recorder and the scraper keep for good, so a label that grows without bound is a memory leak in two processes.
+A label that grows without bound is a memory leak in two processes, because both the broker's recorder and the scraper keep a series for every distinct label value, for good.
+The number of series a metric has is its **cardinality**.
 
-Felix keeps labels to small, fixed sets.
-`result`, `reason`, `call`, `bound`, `boundary` and `phase` each take a handful of values the code names; `felix_broker_shard_phase` is bounded at six series.
+That is why we keep labels to small, fixed sets.
+`result`, `reason`, `call`, `bound`, `boundary` and `phase` each take a handful of values the code names, and `felix_broker_shard_phase` is bounded at six series.
 No series a default build records is labelled by stream, shard or connection.
 
 The `tenant` label is the exception, because the number of tenants is yours.
 The first `FELIX_TENANT_METRICS_MAX` tenants a broker sees, 100 by default, get their own label.
 After that, every new tenant is counted under the label `_overflow`, and `felix_tenant_metrics_overflow_total` counts each recording that went there.
-A tenant keeps its label once it has one, and labels are never removed.
+Labels are never removed, so a tenant that has one keeps it.
 
 ```mermaid
 flowchart TD
@@ -131,39 +126,37 @@ flowchart TD
 
 <p class="figure-caption">The tenant cap. A tenant gets its own series only while the labelled set has room, and once labelled it keeps that series.</p>
 
-The cap is per broker, and the set fills in the order tenants arrive.
-Two brokers may label different tenants, and a tenant that is `_overflow` on one may have its own series on another.
+The cap is per broker and the set fills in the order tenants arrive.
+So two brokers may label different tenants, and a tenant that is `_overflow` on one may have its own series on another.
 
 ### Histograms, and summaries by default
 
-The Prometheus exporter renders a histogram as a **summary** unless told otherwise.
-A summary reports quantiles that the broker computes, as series with a `quantile` label.
-It has no `_bucket` series, so `histogram_quantile` cannot use it, and two brokers' quantiles cannot be averaged.
-The shipped dashboard reads `quantile="0.99"` and shows the worst broker.
+You can't average two brokers' p99s, and by default quantiles are what a broker gives you.
+The Prometheus exporter renders a histogram as a **summary** unless told otherwise, with quantiles that the broker computes, as series with a `quantile` label.
+A summary has no `_bucket` series, so `histogram_quantile` cannot use it either.
+Our shipped dashboard reads `quantile="0.99"` and shows the worst broker.
 
-Felix asks for real buckets on three series only, where a cluster-wide distribution matters: `felix_broker_shard_move_seconds`, `felix_broker_shard_switchover_seconds` and `felix_broker_shard_move_hold_seconds`.
+We ask for real buckets on three series only, where a cluster-wide distribution matters: `felix_broker_shard_move_seconds`, `felix_broker_shard_switchover_seconds` and `felix_broker_shard_move_hold_seconds`.
 Their bounds are set in code, from 5 ms to 30 s for a switch-over and from 100 ms to an hour for a move, which includes the copy.
 
-The exporter keeps every raw sample until it renders or runs upkeep.
-A broker nobody scrapes would hold one `f64` per sample for as long as it ran.
+Summaries bring a second problem, since the exporter keeps every raw sample until it renders or runs upkeep, and a broker nobody scrapes would hold one `f64` per sample for as long as it ran.
 So the broker starts a plain thread, `felix-metrics-upkeep`, that folds samples into summaries every five seconds, scraped or not.
-It is a thread, not a task, so it keeps draining while the async runtime is saturated.
+We made it a thread, not a task, so that it keeps draining while the async runtime is saturated.
 
 ### Logs
 
-Felix logs through `tracing`.
-The filter comes from `RUST_LOG`; when that is unset or does not parse, a service logs at `info`.
-Lines are structured key-value events, so a line carries fields such as the tenant and the error beside its message.
+Felix logs through `tracing`, with the filter taken from `RUST_LOG`; when that is unset or does not parse, a service logs at `info`.
+Lines are structured key-value events, so beside its message a line carries fields such as the tenant and the error.
 There is no JSON output mode.
 
-A broker's runtime worker never writes a log line itself.
-When stdout is a file, a write can wait a second or more on the filesystem journal, and a runtime worker stuck there stalls every task behind it, the lease heartbeat included.
-So the subscriber hands each line to a bounded queue of 16,384 lines, and a thread called `felix-log-writer` drains it.
+When stdout is a file, a single write can wait a second or more on the filesystem journal, and a runtime worker stuck there stalls every task behind it, the lease heartbeat included.
+So a broker's runtime worker never writes a log line itself.
+The subscriber hands each line to a bounded queue of 16,384 lines, and a thread called `felix-log-writer` drains it.
 No line is dropped: a full queue makes the logging thread wait.
 The queue is flushed on a clean exit and from the panic hook, which waits at most 5 s so a dead disk cannot keep a panicking process alive.
 Only a process killed outright, by `SIGKILL` or the OOM killer, loses the lines still queued.
 
-The book has already quoted a few lines you should know on sight:
+You should know on sight a few lines the book has already quoted:
 
 - At start, one line says what runs the durable stream shards, such as `durable stream shards run on Raft`.
 - A Raft log call slower than a heartbeat is logged as a warning, at most every 10 s per log, as [A Raft group on the segment store](../part5/a-raft-group-on-the-segment-store.md) describes.
@@ -173,30 +166,30 @@ The book has already quoted a few lines you should know on sight:
 
 ### Probes
 
-`/live` and `/ready` are covered stage by stage in [Configuration, startup and shutdown](configuration-and-lifecycle.md).
-In short, `/live` answers `ok` for the whole life of the process.
-`/ready` is 503 while the broker starts, while it drains, and when a sync of one of the broker's own node records has failed.
 A poisoned Raft log does not fail `/ready`, because its group stops that one copy and the broker's other shards keep serving.
-That copy shows up in `felix_broker_raft_shards_stopped_on_storage_error` instead, which is why that gauge has its own alert.
+The stopped copy shows up in `felix_broker_raft_shards_stopped_on_storage_error` instead, which is why we give that gauge its own alert.
+As for the probes themselves, `/live` answers `ok` for the whole life of the process.
+`/ready` is 503 while the broker starts, while it drains, and when a sync of one of the broker's own node records has failed.
+[Configuration, startup and shutdown](configuration-and-lifecycle.md) covers both stage by stage.
 
 ### Traces and per-stage timings
 
 Tracing export is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set to a non-empty value.
-With one, the broker adds a `tracing-opentelemetry` layer that exports spans over OTLP gRPC, tagged with `service.name` and, from the environment, `service.instance.id`, the Kubernetes cluster, namespace and pod, the cloud region and the deployment environment.
+Once you set one, the broker adds a `tracing-opentelemetry` layer that exports spans over OTLP gRPC.
+The spans are tagged with `service.name` and, from the environment, `service.instance.id`, the Kubernetes cluster, namespace and pod, the cloud region and the deployment environment.
 
-Per-stage timings are a profiling tool, not production metrics.
-They exist only in a build with the `telemetry` feature.
-In a default build, the shims in `felix-broker`'s `telemetry.rs` compile every timing call to nothing, so the publish path pays nothing.
-That same feature gates a set of hot-path series, such as `felix_publish_latency_ms` and the ingress queue counters.
-On a default build those series never appear, and the dashboard's p99 publish latency panel stays empty.
+Per-stage timings are a different thing, and we treat them as a profiling tool, not production metrics.
+They exist only in a build with the `telemetry` feature; in a default build the shims in `felix-broker`'s `telemetry.rs` compile every timing call to nothing, so the publish path pays nothing.
+The same feature gates a set of hot-path series, such as `felix_publish_latency_ms` and the ingress queue counters.
+If you run a default build, those series never appear, and the dashboard's p99 publish latency panel stays empty.
 
 ### The shipped dashboard and alerts
 
-`deploy/observability/grafana/felix-dashboard.json` has rows for traffic, subscribers, durability, group commit, replication and leadership, storage and retention, and the control plane.
-`deploy/observability/prometheus/felix-alerts.yaml` is a plain rule file; the Helm chart renders the same rules as a `PrometheusRule` when `prometheusRule.enabled` is set.
-A script, `scripts/check_observability_assets.py`, fails CI when either file queries a metric the code does not register, or when the chart's copy differs.
+The dashboard, `deploy/observability/grafana/felix-dashboard.json`, has rows for traffic, subscribers, durability, group commit, replication and leadership, storage and retention, and the control plane.
+The rules are in `deploy/observability/prometheus/felix-alerts.yaml`, a plain rule file; the Helm chart renders the same rules as a `PrometheusRule` when `prometheusRule.enabled` is set.
+So that neither file drifts from the code, a script, `scripts/check_observability_assets.py`, fails CI when either one queries a metric the code does not register, or when the chart's copy differs.
 
-These are the signals to alert on, each tied to the chapter that explains the rule behind it:
+These are the signals we recommend alerting on, each tied to the chapter that explains the rule behind it:
 
 | Alert | Fires on | Rule it guards |
 | --- | --- | --- |
@@ -210,14 +203,14 @@ These are the signals to alert on, each tied to the chapter that explains the ru
 | `FelixAckedPublishesDropped` | `felix_broker_acked_publishes_dropped_total` rose | Acknowledging on enqueue can lose a record: [A publish arrives](../part2/a-publish-arrives.md) |
 | `FelixDrainForced` | `felix_drain_forced_total` rose | A drain that ran out of time dropped work: [Configuration, startup and shutdown](configuration-and-lifecycle.md) |
 
-`felix_broker_lease_held` needs an alert of its own.
-A broker that is up, answers `/ready`, and holds no lease is serving nothing, and from every other signal it looks like a healthy idle broker.
+A broker that is up, answers `/ready` and holds no lease is serving nothing, and from every other signal it looks like a healthy idle broker.
+So `felix_broker_lease_held` needs an alert of its own.
 
 ### Live introspection with `felixctl inspect`
 
-Metrics are counts, so they cannot say which shard or which subscription.
-`felixctl inspect shard` asks every broker that holds a shard for its own view of it, and `felixctl inspect subs` asks each broker for the subscriptions it serves, at most 1000 per page.
-Both go over the authenticated client listener and need a token allowed `node.view` on `cluster:*`, because their answers name principals and shards across every tenant.
+Metrics are counts, so they cannot tell you which shard or which subscription is in trouble.
+For that, `felixctl inspect shard` asks every broker that holds a shard for its own view of it, and `felixctl inspect subs` asks each broker for the subscriptions it serves, at most 1000 per page.
+Their answers name principals and shards across every tenant, so both go over the authenticated client listener and need a token allowed `node.view` on `cluster:*`.
 [Diagnosing and inspecting](diagnosing.md) shows how to read them on a failing cluster.
 
 ## Try it
@@ -265,14 +258,12 @@ You should see something like:
 {{#include ../../labs/10.2-read-the-metrics/sample/counters.txt}}
 ```
 
-The tenant counters say that `t1` published four messages and one subscriber received four.
-`result="ok"` counts four requests, one for each publish.
+The tenant counters say that `t1` published four messages and one subscriber received four, and `result="ok"` counts four requests, one for each publish.
 The `error` and `unroutable` series come from `felix-cluster` retrying its probe before the shard could be served.
-Each refused attempt is counted under both labels, so do not add the `result` series up to get a request total.
-Their count varies from run to run, and they may be missing.
+Their count varies from run to run, and they may be missing altogether.
+Each refused attempt is counted under both labels, so don't add the `result` series up to get a request total.
 
-One publisher that waits for each acknowledgement gives group commit little to group.
-Run eight at once, each publishing 50 records:
+One publisher that waits for each acknowledgement gives group commit little to group, so run eight at once, each publishing 50 records:
 
 ```sh
 {{#include ../../labs/10.2-read-the-metrics/steps.sh:load}}
@@ -296,10 +287,9 @@ You should see something like:
 {{#include ../../labs/10.2-read-the-metrics/sample/group-commit.txt}}
 ```
 
-Both are summaries: `quantile` series with a `_sum` and a `_count`.
-Divide `sum` by `count` to get an average.
+Both are summaries, `quantile` series with a `_sum` and a `_count`, so you get an average by dividing `sum` by `count`.
 In this run, 139 flushes covered 410 records, about three records per flush.
-Storage series are process-wide, so the sum includes more than the records you published.
+The sum includes more than the records you published, because storage series are process-wide.
 `felix_broker_publish_claim_jobs` counted 404 publishes in 355 claims, so most claims held one publish and a few held several.
 Your numbers will differ with the speed of your disk.
 
@@ -335,7 +325,7 @@ You should see something like:
 `felix_publish_latency_ms` needs a build with the `telemetry` feature.
 `felix_storage_sync_batch_appends` has no `_bucket` series, because Felix asks for buckets on the three shard-move histograms only.
 
-You have watched the rules from this book as numbers: publishes and deliveries counted by tenant, concurrent writes sharing flushes, and Raft copies that are all running.
+You have now watched this book's rules as numbers, with publishes and deliveries counted by tenant, concurrent writes sharing flushes, and Raft copies that are all running.
 You have also seen why an alert on a failure counter must allow for a series that was not there before.
 
 ## The code
@@ -384,26 +374,21 @@ What to notice:
 
 - The common case, a tenant already labelled, takes only the read lock.
 - The size check is made twice, under the read lock and again under the write lock, so two threads racing for the last slot cannot both take it.
-- An overflow tenant is not remembered. The set holds at most `max` entries, and that set is the bound.
-- The publish path does not call this for every record. `PublishedCache` resolves a tenant's counters once per identity, keeps up to eight, and records with two atomic adds.
+- An overflow tenant is not remembered, so the set holds at most `max` entries, and that set is the bound.
+- The publish path does not call this for every record, because `PublishedCache` resolves a tenant's counters once per identity, keeps up to eight, and records with two atomic adds.
 
 ## What goes wrong if you get this wrong
 
-**An unbounded label.**
-Without the cap, a broker serving many tenants grows one series per tenant per family.
-The scraper's memory grows with it, and a query across all tenants slows down.
-A per-connection label would be worse, which is why those series exist only in telemetry builds.
+Without the tenant cap, a broker serving many tenants grows one series per tenant per family, so the scraper's memory grows with your tenants and a query across all of them slows down.
+A per-connection label would be worse still, which is why we leave those series to telemetry builds.
 
-**No upkeep.**
-A broker that Prometheus never scrapes, such as one whose scrape job is misnamed, would hold every histogram sample it ever recorded.
-That is a slow leak on a hot path, and it shows up as memory, not as a metric.
+Skip the upkeep thread, and a broker that Prometheus never scrapes, say because its scrape job is misnamed, holds every histogram sample it ever records.
+It is a slow leak on a hot path, and it shows up as memory, not as a metric.
 
-**Logging on the runtime.**
-A worker blocked on a journal write delays the lease heartbeat queued behind it.
-Enough of that and the broker loses its lease, its shards stop being served, and the log line that would explain it is the one still waiting to be written.
+If you log on the runtime instead, a worker blocked on a journal write delays the lease heartbeat queued behind it.
+Enough of that and the broker loses its lease and its shards stop being served, while the log line that would explain why is the one still waiting to be written.
 
-**Alerts on `increase()` alone.**
-The first sync failure in a broker's life creates the counter at 1, and `increase()` sees nothing.
+And if your alerts use `increase()` alone, the first sync failure in a broker's life creates the counter at 1 and they see nothing.
 The `unless ... offset` clause is what makes that first failure page someone.
 
 ## Proving it
@@ -430,7 +415,7 @@ let _ = &mut labelled;
 ```
 
 Every tenant still gets its own id as its label, so every count is still right.
-Before you run it, predict which tests notice, and what they print.
+Before you run the tests, predict which of them notice, and what they print.
 
 ```sh
 cargo test -p felix-broker-service --lib observability::tenants::
@@ -442,14 +427,13 @@ Three fail:
 - `overflow_tenants_are_counted_on_every_publish_through_a_cached_handle` expects 6 messages under `_overflow` and finds none.
 - `a_cached_overflow_tenant_is_labelled_once_the_cap_has_room` expects one recording under `_overflow` and finds none.
 
-`publishes_and_deliveries_are_counted_by_tenant` and `a_cap_of_zero_labels_nobody` still pass.
-The counts are correct, and a cap of zero needs no remembered tenants.
+`publishes_and_deliveries_are_counted_by_tenant` and `a_cap_of_zero_labels_nobody` still pass, because the counts are correct and a cap of zero needs no remembered tenants.
 Only a test that asks how many series exist can see the leak.
 Revert the change when you are done.
 
 **What an operator would see.**
-Nothing on the broker's dashboard.
-`felix_tenant_metrics_overflow_total` would stay at zero however many tenants arrived, and the scraper's series count and memory would climb with every new tenant until Prometheus ran short of memory.
+On the broker's dashboard, you would see nothing.
+`felix_tenant_metrics_overflow_total` would stay at zero however many tenants arrived, while the scraper's series count and memory climbed with every new tenant until Prometheus ran short of memory.
 
 ## Operating notes
 
@@ -459,14 +443,14 @@ Nothing on the broker's dashboard.
 
 **In production:** import the dashboard and load the alert rules, with a route to whoever is on call. See the [hardening checklist](https://docs.getfelix.dev/deployment/production/#hardening-checklist).
 
-**Why:** the checklist puts them beside backups and upgrade procedures as part of being ready to run Felix, not something to add after the first incident.
+**Why:** the checklist puts them beside backups and upgrade procedures, as part of being ready to run Felix and not as something you add after the first incident.
 
 </div>
 
 ### Raise the tenant cap deliberately
 
-If `felix_tenant_metrics_overflow_total` rises, the broker has seen more than `FELIX_TENANT_METRICS_MAX` tenants.
-Raise it only as far as your Prometheus can hold up to nine series per tenant per broker; tenants already labelled keep their labels either way.
+A rising `felix_tenant_metrics_overflow_total` means the broker has seen more than `FELIX_TENANT_METRICS_MAX` tenants.
+If you raise the cap, go only as far as your Prometheus can hold up to nine series per tenant per broker; tenants already labelled keep their labels either way.
 See [Environment variables](https://docs.getfelix.dev/reference/environment-variables/#connection-limits-and-tenant-quotas).
 
 ## Further reading
@@ -477,6 +461,5 @@ See [Environment variables](https://docs.getfelix.dev/reference/environment-vari
 
 ## What comes next
 
-The metrics say that a rule is under pressure, and roughly where.
-They cannot say which shard, which member or which subscription.
-[Diagnosing and inspecting](diagnosing.md) takes over from there: the tools that answer for one shard, and what to run for each kind of failure.
+Metrics will tell you that a rule is under pressure, and roughly where, but not which shard, which member or which subscription.
+[Diagnosing and inspecting](diagnosing.md) takes over from there, with the tools that answer for one shard and what to run for each kind of failure.

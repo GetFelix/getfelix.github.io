@@ -7,43 +7,43 @@
 ## The short answer
 
 A broker holds a member of one Raft group for every shard placed on it, and that can be thousands.
-Run as the textbook describes, each member would have a heartbeat timer and an election timer of its own, and most of that work would be for shards nobody is writing to.
+If you ran them as the textbook describes, each member would have a heartbeat timer and an election timer of its own, and most of that work would be for shards nobody is writing to.
 
-Felix turns both of openraft's timers off and runs one task per broker in their place, the **node ticker**.
-It looks only at the groups whose timer could have run out, and a follower that keeps hearing its leader is never looked at.
-The heartbeats of every group that are bound for one broker travel as one message.
-An idle group heartbeats about eight times less often than a busy one.
-When many groups lose their leader in the same moment, the broker lets only some of them hold an election at once, so the disk can save their votes in time.
+So we turn both of openraft's timers off and run one task per broker in their place, the **node ticker**.
+It looks only at the groups whose timer could have run out, which never includes a follower that keeps hearing its leader.
+Heartbeats bound for the same broker travel as one message, and an idle group sends them about eight times less often than a busy one.
+When many groups lose their leader at once, the broker lets only some of them hold an election at a time, so the disk can save their votes in time.
 
 ## How it works
 
 ### What the naive way costs
 
-In Raft, a leader sends each follower a heartbeat on a timer, and a follower starts an election when it has heard nothing for its election timeout.
-A group of three has a timer running on every member, and a steady trickle of messages that carry no data.
+With openraft's own tick on, 1,000 idle members cost 86% of a core, and Felix's design document records that as the measurement that settled the matter.
+
+The cost comes from how Raft keeps time.
+A leader sends each follower a heartbeat on a timer, and a follower starts an election when it has heard nothing for its election timeout.
+So a group of three has a timer running on every member and a steady trickle of messages that carry no data.
 
 Now multiply.
 A broker that holds 2,000 members at a replication factor of 3 leads about 667 of them.
-Each led group heartbeats two followers, so the broker sends about 1,300 heartbeats in every interval and answers about as many.
+Each led group heartbeats two followers, which means the broker sends about 1,300 heartbeats in every interval and answers about as many.
 Every one wakes a task, and every member has a timer firing whether or not anything changed.
-Felix's design document records the measurement that settled it: with openraft's own tick on, 1,000 idle members cost 86% of a core.
 
-Almost all of that work carries no information.
-A cluster's shards are mostly idle at any moment, and an idle group has nothing to say except "I am still here".
-The rest of this chapter is how Felix keeps that message cheap for thousands of groups.
+Almost all of that work carries no information, because most of a cluster's shards are idle at any moment, and an idle group has nothing to say except "I am still here".
+The rest of this chapter is about how we keep that message cheap for thousands of groups.
 
 ### One ticker for every group
 
-Every group is built with openraft's heartbeat timer and election timer switched off.
+A timer for every member is what costs, so we build every group with openraft's heartbeat timer and election timer switched off.
 Left like that, a leader would never heartbeat and a follower would never stand.
 One task per broker, the node ticker, does both jobs for all of them.
 
 The ticker wakes every 50 ms.
 Each group keeps one number, the time its next **timer check** is due, and the ticker runs a check only on the groups that are due:
 
-- **A leader** is due when its next heartbeat is. The check sends one.
-- **A follower** is due when its wait for its leader could have run out. That wait restarts each time it takes a message from the leader, so a follower that keeps hearing its leader is never due, and is never checked.
-- **A follower whose wait did run out** has its election timer turned on. openraft then picks the moment it stands, and runs the election and its retries. After that the ticker looks at it once a heartbeat, only to see whether it now leads.
+- A leader is due when its next heartbeat is, and the check sends one.
+- A follower is due when its wait for its leader could have run out. That wait restarts each time it takes a message from the leader, so a follower that keeps hearing its leader is never due, and is never checked.
+- A follower whose wait did run out has its election timer turned on. openraft then picks the moment it stands, and runs the election and its retries. After that the ticker looks at it once a heartbeat, only to see whether it now leads.
 
 ```mermaid
 flowchart LR
@@ -57,29 +57,25 @@ flowchart LR
 
 <p class="figure-caption">One pass of the ticker. Only the groups that are due cost anything, and the heartbeats they send leave together.</p>
 
-Three rules keep one task from becoming one bottleneck.
+Putting every group behind one task risks making that task the bottleneck, and three rules prevent it.
 
-**It checks the due groups together.**
-A check waits while its group's queue is full.
-If the ticker asked each group in turn, one busy group would delay every group behind it.
-So it polls all of an interval's checks at once, in its own task, and starts no task per check.
+The first is that it checks the due groups together.
+A check waits while its group's queue is full, so if the ticker asked each group in turn, one busy group would delay every group behind it.
+Instead it polls all of an interval's checks at once, in its own task, and starts no task per check.
 
-**It drops, and never queues.**
-A check still waiting when the next interval starts is dropped.
-The next one does the same work, because a check reads the clock when it runs.
+It also drops, and never queues.
+A check still waiting when the next interval starts is dropped, and we lose nothing by that, because a check reads the clock when it runs and the next one does the same work.
 Dropped checks are counted, in `felix_broker_raft_dropped_ticks_total`.
 
-**It does not read every group.**
+Finally, it does not read every group.
 Reading a group's due time means touching the group, and with thousands of groups that is most of what a pass costs.
-Anything other than a check that moves a due time moves it at least one heartbeat ahead.
-So a group found not due is left alone for that long.
+Anything other than a check that moves a due time moves it at least one heartbeat ahead, so a group found not due can safely be left alone for that long.
 
-The interval adds to every timeout, because a timeout is noticed at the next pass.
+You pay for the interval in every timeout, because a timeout is noticed at the next pass.
 A busy leader's heartbeat is due 200 ms after the last one, and the pass that finds it due comes up to 50 ms later, so a busy leader heartbeats every 250 ms.
 
-The ticker visits groups in shard order, whatever order they were opened in.
-That costs nothing, and it means a simulation run with one seed replays exactly.
-[Deterministic simulation](../part9/deterministic-simulation.md), in Part 9, depends on it.
+We have the ticker visit groups in shard order, whatever order they were opened in.
+That costs nothing, and it means a simulation run with one seed replays exactly, which [Deterministic simulation](../part9/deterministic-simulation.md), in Part 9, depends on.
 
 One task for everything is also one thing to lose.
 Without a ticker no leader on the broker heartbeats and no follower starts an election, and nothing else would show it.
@@ -87,27 +83,29 @@ So the runtime catches a panic in the ticker, logs it, counts it in `felix_broke
 
 ### Idle groups
 
+An idle group that heartbeats at the busy pace spends messages on saying nothing, so we slow it down.
 A group is **idle** when its leader has sent no entry for 5 seconds.
 An idle leader heartbeats every 2 seconds instead of every 250 ms.
-The price is that a dead leader of an idle group is noticed later: in 6 to 7 seconds, where a busy group notices in 3 to 4.
+The price is that you notice a dead leader of an idle group later, in 6 to 7 seconds where a busy group takes 3 to 4.
 
 The danger in slowing a leader down is its own followers.
 A follower that still expects a heartbeat every 200 ms would call a slow leader dead and depose it.
-The rule is that a follower never waits less than its leader's current pace allows, and nothing is negotiated to keep it:
+Our rule is that a follower never waits less than its leader's current pace allows, and nothing is negotiated to keep it:
 
-- Every append and heartbeat carries the **heartbeat gap**: the longest the leader may now stay silent. It travels in Felix's envelope around the Raft message, in a field named `gap`.
+- Every append and heartbeat carries the **heartbeat gap**, which is the longest the leader may now stay silent. It travels in Felix's envelope around the Raft message, in a field named `gap`.
 - A follower that takes the message waits by that heartbeat gap. At the idle heartbeat gap it waits three idle intervals, plus a spread per member so that followers do not stand in the same pass.
 - A leader keeps heartbeating at the short interval, while naming the idle heartbeat gap, until every follower has answered a message that named it. Only then does it slow down.
-- A new entry puts the leader back at the short interval at once. So does a publish, as it hands its batch to the group.
+- A new entry puts the leader back at the short interval at once, and so does a publish, as it hands its batch to the group.
 
 A lost message can therefore leave a leader fast or a follower patient.
 It can never leave a slow leader with an impatient follower.
 
-No group sleeps at this release.
-An idle group is still ticked when it is due, and still heartbeats.
-Felix designed a deeper state, in which an idle group sends nothing at all, and deferred it: the design is kept in the Raft document under "Deferred: sleep and wake", and nothing in it runs in 0.8.
+No group sleeps at this release, so an idle group is still ticked when it is due, and still heartbeats.
+We designed a deeper state, in which an idle group sends nothing at all, and deferred it.
+The design is kept in the Raft document under "Deferred: sleep and wake".
+Nothing in it runs in 0.8.
 
-What an idle member costs, then, is small and not zero:
+An idle member therefore still costs something, though not much:
 
 | Resource | What an idle member holds |
 | --- | --- |
@@ -118,34 +116,35 @@ What an idle member costs, then, is small and not zero:
 
 ### Heartbeats sent together
 
-The ticker checks every due group in one pass, so the heartbeats of all those groups are handed off within a moment of each other.
-Felix wraps the transport to use that.
+Sent one by one, the heartbeats of thousands of groups are thousands of separate messages, many of them headed for the same broker.
+They are also ready together, because the ticker checks every due group in one pass and so hands all their heartbeats off within a moment of each other.
+We wrap the transport to use that.
 
 A heartbeat is an append with no entries.
-One bound for a broker waits up to 1 ms for others bound for the same broker, and then all of them go as one message.
-The answer holds one result per heartbeat, in order.
-Everything else goes at once on its own: an append that carries entries never waits.
+One bound for a broker waits up to 1 ms for others bound for the same broker, and then all of them go as one message, whose answer holds one result per heartbeat, in order.
+Everything else goes at once on its own, so an append that carries entries never waits.
 
-- **It is bounded.** One message holds at most 512 heartbeats. A batch that fills goes at once, and the next starts its own wait.
-- **It is agreed.** Only a peer that offered the `RAFT_BEATS` capability is sent a batch. Any other gets each heartbeat alone, the bytes it always read. [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) covered capabilities.
-- **One group cannot hold up the rest.** The receiver hands every heartbeat to its member at once. A member still silent 50 ms after the first one answered is answered **slow**, which its leader counts as not answered, from a broker that is up.
-- **A read does not wait in a batch.** While a read of a group waits on a round of heartbeats, that group's heartbeats go alone. [Reading safely](reading-safely.md) covers those rounds.
+Batching comes with four rules:
 
-Felix's own test of this measures 24 idle groups: 72 messages a second for each broker with every heartbeat sent alone, and 6 with them sent together.
+- One message holds at most 512 heartbeats. A batch that fills goes at once, and the next starts its own wait.
+- Only a peer that offered the `RAFT_BEATS` capability is sent a batch, and any other gets each heartbeat alone, the bytes it always read. [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) covered capabilities.
+- One group cannot hold up the rest, because the receiver hands every heartbeat to its member at once. A member still silent 50 ms after the first one answered is answered **slow**, which its leader counts as not answered, from a broker that is up.
+- A read does not wait in a batch. While a read of a group waits on a round of heartbeats, that group's heartbeats go alone. [Reading safely](reading-safely.md) covers those rounds.
+
+In Felix's own test of this, with 24 idle groups, each broker sent 72 messages a second with every heartbeat alone, and 6 with them sent together.
 
 The 1 ms wait can only shorten a leader's lease, never lengthen it, because the lease is counted from before the wait.
 [Terms, leases and fences](terms-leases-and-fences.md) has that argument.
 
 ### A commit goes on the next append
 
-One more message can be saved on the busy path.
+The busy path wastes a message too.
 Right after a leader commits an entry, openraft sends each follower an append with no entries, whose only news is the new commit index.
 When writes arrive one at a time, that is one extra message and one extra answer per follower per write.
 openraft also sends a follower one append at a time, so the next write's append would wait for that answer.
 
-So Felix holds a commit-only append for up to 1 ms.
-If the leader's next append to that follower comes in that time, it goes instead, and it carries the commit index anyway.
-The held one is never sent.
+So we have Felix hold a commit-only append for up to 1 ms.
+If the leader's next append to that follower comes in that time, it goes instead, carrying the commit index anyway, and the held one is never sent.
 
 ```mermaid
 sequenceDiagram
@@ -161,25 +160,23 @@ sequenceDiagram
 
 <p class="figure-caption">Under load, a follower learns of each commit from the append that carries the next entry.</p>
 
-A follower learns of a commit up to that hold later when no write follows.
-Its subscribers and its reads wait for it.
-The leader's answer to a publisher does not, and no member decides anything differently: followers apply what the leader committed, only a moment later.
+The cost falls on a write that nothing follows, where a follower learns of the commit up to that hold later, and its subscribers and its reads wait for it.
+The leader's answer to a publisher does not wait, and no member decides anything differently, since followers apply what the leader committed, only a moment later.
 
 ### Many groups electing at once
 
-So far every group has been quiet.
 The hard case is a broker dying.
 Every group it led loses its leader in the same instant, and every follower of those groups reaches its election timeout in the same second.
 
 The cost of an election is on the disk.
-A member's vote is a small file, written whole and renamed into place, and it must be synced before the member answers: two fsyncs.
-If a disk cannot save one round of votes inside the election timeout, the timeouts fire again.
-Each adds more saves, and no group settles.
+A member's vote is a small file, written whole and renamed into place.
+It must be synced before the member answers, which takes two fsyncs.
+If a disk cannot save one round of votes inside the election timeout, the timeouts fire again, each adds more saves, and no group settles.
 Felix found that 2,000 groups formed at once on a 4-vCPU machine never elected this way.
 
-So each broker bounds how many of its members are in an election at once.
+So we have each broker bound how many of its members are in an election at once.
 The bound only decides when a member's election timer is turned on.
-openraft still picks the moment the member stands, and the vote rules do not change: holding a member back is the same as its timeout coming later.
+openraft still picks the moment the member stands, and the vote rules do not change, because holding a member back is the same as its timeout coming later.
 
 - A member whose wait ran out joins a queue, and the ticker turns its timer on only while a **place** is free.
 - Members of groups that were taking writes go ahead of idle ones.
@@ -193,24 +190,23 @@ A group that loses its leader alone is never held back, because a place is free.
 
 Two more things spread an election storm out before the bound has to.
 Random election timeouts spread the members of one group apart.
-And pre-vote is on, as [Terms, leases and fences](terms-leases-and-fences.md#an-election) described, so a member nobody can hear keeps its term and does not depose a healthy leader when it comes back.
+We also have pre-vote on, as [Terms, leases and fences](terms-leases-and-fences.md#an-election) described, so a member nobody can hear keeps its term and does not depose a healthy leader when it comes back.
 
 After the storm, leaders are wherever elections left them, and the broker that came back leads nothing.
-Moving leadership back is paced so that it is not a second storm.
+Moving leadership back is paced, so that it does not become a second storm.
 [Leadership, membership and moves](leadership-membership-and-moves.md) covers how leaders follow placement.
 
 ### What the groups share
 
-A group's Raft state is its own.
-Nearly everything under it is shared, so that a cost paid once is not paid per group:
+Any cost that is paid once per group is paid thousands of times on a full broker.
+A group's Raft state is its own, but we share nearly everything under it:
 
-- **Connections.** Every group's messages leave through one transport, over the broker's peer connections. A group opens no connection.
-- **Threads.** On a broker with eight cores or more, every group's tasks run on a few **group threads**: one per four cores, and at most eight. A group stays on its thread, so a wake between its tasks is a push onto that thread's queue, and not a hop between threads.
-- **Disk.** Each log flushes on a thread of its own, never on a group thread, so a slow fsync on one shard stalls no other group.
-- **Memory for recent records.** Each log keeps its newest records in memory for replication to read. All the shard logs on a broker share one budget, 256 MiB by default, and idle logs give their bytes up first.
+- Every group's messages leave through one transport, over the broker's peer connections, and a group opens no connection.
+- On a broker with eight cores or more, every group's tasks run on a few **group threads**, one per four cores, and at most eight. A group stays on its thread, so a wake between its tasks is a push onto that thread's queue and never a hop between threads.
+- Flushes stay off those threads. Each log flushes on a thread of its own, so a slow fsync on one shard stalls no other group.
+- Each log keeps its newest records in memory for replication to read. All the shard logs on a broker share one budget, 256 MiB by default, and idle logs give their bytes up first.
 
-A hot group shares its thread fairly.
-The thread runs its ready tasks in turn, and a task that keeps finding work gives the thread up after a bounded number of steps.
+A hot group shares its thread fairly, because the thread runs its ready tasks in turn, and a task that keeps finding work gives the thread up after a bounded number of steps.
 
 ## Try it
 
@@ -231,8 +227,7 @@ You should see something like:
 {{#include ../../labs/5.10-many-groups-one-broker/sample/groups.txt}}
 ```
 
-Each broker holds all 128 groups and leads about a third of them.
-That is the arithmetic from the start of the chapter, at a small scale.
+Each broker holds all 128 groups and leads about a third of them, which is the arithmetic from the start of the chapter at a small scale.
 Your leader counts may differ by one.
 
 Now leave the cluster alone and measure what these groups cost while nothing is written.
@@ -249,8 +244,8 @@ You should see something like:
 ```
 
 Each broker spends a small share of one core on its 128 members.
-Your figures depend on the machine.
-What matters is that they are small and not zero: the idle leaders still heartbeat, and the node ticker wakes every 50 ms to find the few groups that are due.
+Your figures depend on the machine, but you should find them small and not zero.
+The reason is that the idle leaders still heartbeat, and the node ticker wakes every 50 ms to find the few groups that are due.
 
 Now stop `broker-0` without warning.
 `kill -9` gives it no time to hand anything over, so every group it led loses its leader in the same instant:
@@ -278,7 +273,7 @@ You should see something like:
 {{#include ../../labs/5.10-many-groups-one-broker/sample/watch.txt}}
 ```
 
-Nothing happens for the first few seconds.
+You will see nothing happen for the first few seconds.
 Every group was idle, so its followers were waiting three idle intervals for a heartbeat, and a dead leader of an idle group is noticed in 6 to 7 seconds.
 Then elections begin.
 The first number after "running/waiting" is the members holding an election, and the second is the members that wait for a place.
@@ -300,9 +295,10 @@ You should see something like:
 `broker-0` leads nothing, and the two survivors lead every shard between them.
 Each still holds a member of all 128 groups.
 
-Nothing in this run was a timer per group.
-One ticker per broker looked only at the groups that were due, so 128 idle members cost little, and a follower that heard its leader was never looked at.
-When a broker died, the members of its groups waited out their timeout together, and each broker let elections start only as the places and the disk allowed, so the shards were led again in seconds and not in a storm that never settled.
+At no point in this run was there a timer per group.
+One ticker per broker looked only at the groups that were due, never at a follower that heard its leader, so 128 idle members cost little.
+When a broker died, the members of its groups waited out their timeout together, and each broker let elections start only as the places and the disk allowed.
+So the shards were led again in seconds and not in a storm that never settled.
 Stop the cluster with Ctrl-C as usual.
 
 ## The code
@@ -322,10 +318,10 @@ Listing: The pass that picks which groups get a timer check.
 
 What to notice:
 
-- `if now < *look { continue; }` skips a group without touching it. On a quiet broker that is the fate of nearly every group on nearly every pass.
-- `group.due_at()` is the one read of the group. A follower that keeps hearing its leader keeps moving that time forward, so it is never pushed onto `due`.
+- `if now < *look { continue; }` skips a group without touching it, which on a quiet broker is what happens to nearly every group on nearly every pass.
+- `group.due_at()` is the one read of the group. Because a follower that keeps hearing its leader keeps moving that time forward, it is never pushed onto `due`.
 - A group found not due is not read again until its due time, or one heartbeat from now, whichever comes first. Nothing but a check can make it due sooner than that.
-- The `ptr_eq` test at the top notices that a group was opened or closed. The positions moved, so every group is read once more.
+- The `ptr_eq` test at the top notices that a group was opened or closed. That moves the positions, so every group is read once more.
 
 ### Together, and never queued
 
@@ -384,11 +380,11 @@ What to notice:
 
 **A timer per group.**
 Thousands of timers fire whether or not anything changed, and each wakes a task.
-An idle cluster then spends a core or more on keeping itself alive, and adding shards costs CPU before any of them takes a write.
+An idle cluster then spends a core or more on keeping itself alive, and every shard you add costs CPU before it takes a write.
 
 **Asking each group in turn.**
 One group with a full queue holds up the check of every group behind it.
-Their heartbeats go out late, their followers time out, and a busy shard has caused elections on idle ones.
+Their heartbeats go out late and their followers time out, so a busy shard has caused elections on idle ones.
 
 **Slowing the leader before its followers know.**
 A follower still waiting at the short pace hears nothing for a second and stands.
@@ -447,16 +443,18 @@ Eight tests fail, most of them the bound's own.
 
 `two_thousand_groups_elect_once_each_after_a_broker_dies` fails too.
 Every group does get a leader in the end, which is why this is a performance bug and not a safety one.
-It takes far longer than 30 seconds, and several times the elections, because rounds lose faster than the disk can save their votes.
+Getting there takes far longer than 30 seconds, and several times the elections, because rounds lose faster than the disk can save their votes.
 Revert the change when you are done.
 
-**What an operator would see.** After a broker died, `felix_broker_raft_elections_in_flight` would jump to the number of groups it led, terms would climb, and the shards it led would stay unavailable for most of a minute where they should be back in seconds.
+**What an operator would see.** After a broker died, `felix_broker_raft_elections_in_flight` would jump to the number of groups it led, and terms would climb.
+The shards it led would stay unavailable for most of a minute where they should be back in seconds.
 
 Felix also measures the whole of this chapter on real brokers.
 Its performance matrix has a cell, `rf3-idle-tput`, that runs a busy workload on three brokers beside 2,000 idle groups, and gates on the busy shards' throughput, acknowledgement latency and CPU per message.
 Idle groups that cost the busy ones anything fail it.
 A nightly job measures idle CPU and memory at up to 5,000 members a broker.
-Felix's design document records where that stands: its target is under 2% of a core for 2,000 idle members, and its last recorded run, a Linux release build with three brokers' group runtimes in one process, RF 3 and no network, measured 2.8% at a 1-second idle heartbeat, and 1.2% at 2 seconds, the default.
+Felix's design document records where that stands against our target of under 2% of a core for 2,000 idle members.
+Its last recorded run, a Linux release build with three brokers' group runtimes in one process, RF 3 and no network, measured 2.8% at a 1-second idle heartbeat, and 1.2% at 2 seconds, the default.
 About nine tenths of that cost was inside openraft, and a tenth in Felix's ticker and envelope.
 [Measuring performance honestly](../part9/measuring-performance.md), in Part 9, covers how those cells are run.
 
@@ -466,15 +464,15 @@ About nine tenths of that cost was inside openraft, and a tenth in Felix's ticke
 
 <div class="in-production">
 
-**In production:** leave `FELIX_SHARD_RAFT_ELECTIONS_AT_ONCE` at its default of 64, and watch `felix_broker_raft_elections_waiting` after a broker fails. See the [metrics reference](https://docs.getfelix.dev/reference/metrics/) and the [environment variable reference](https://docs.getfelix.dev/reference/environment-variables/).
+**In production:** we recommend you leave `FELIX_SHARD_RAFT_ELECTIONS_AT_ONCE` at its default of 64, and watch `felix_broker_raft_elections_waiting` after a broker fails. See the [metrics reference](https://docs.getfelix.dev/reference/metrics/) and the [environment variable reference](https://docs.getfelix.dev/reference/environment-variables/).
 
-**Why:** The broker already lowers the limit when its vote saves are slow and raises it when elections win. Many members waiting for a long time means the groups here lost their leaders together and the disk is slow to take the votes, so the disk is what to look at.
+**Why:** The broker already lowers the limit when its vote saves are slow and raises it when elections win. If many members wait for a long time, the groups here lost their leaders together and the disk is slow to take the votes, so the disk is what you should look at.
 
 </div>
 
 ### Size a broker by the shards it holds
 
-Every shard a broker holds is a member, whether it leads it or not, and whether or not anyone writes to it.
+Every shard a broker holds is a member, whether it leads it or not, and whether or not anyone writes to it, so size for all of them.
 Count six open files and about 150 KB of memory for each, before any record is held.
 [Segments and the byte format](../part3/segments-and-the-byte-format.md#disk-and-open-files) has Felix's advice on the open-file limit.
 Each broker also has a ceiling, `max_shards`, and placement refuses to put more on it with `at_capacity`.
@@ -488,5 +486,6 @@ Each broker also has a ceiling, `max_shards`, and placement refuses to put more 
 
 ## What comes next
 
-This is the end of Part 5, which built a shard's replication up from one log to a group of brokers that agree on it, and showed what it takes to run thousands of those groups on one broker.
+This is the end of Part 5, which built a shard's replication up from one log to a group of brokers that agree on it.
+It also showed what it takes to run thousands of those groups on one broker.
 Part 6, [Projections](../part6/index.md), returns to what is read from those logs: caches, queues, counters and atomic commits, each as one more reading of a replicated log.

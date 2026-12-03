@@ -7,16 +7,17 @@
 ## The short answer
 
 Felix 0.8 has no upgrade path from 0.7.
-Every 0.8 cluster starts as a new cluster on empty storage, and a new cluster finalizes its release's fleet features by itself.
-What follows is for the upgrades after that: from one 0.8 build to a later one, and later releases.
+Every 0.8 cluster starts as a new cluster on empty storage and finalizes its release's fleet features by itself.
+This chapter is about the upgrades after that, from one 0.8 build to a later one and to later releases.
 
 Upgrade the control plane first, one member at a time, then the brokers one at a time, then the clients whenever you like.
-Each place where two builds meet has its own guard, and changes that would split the fleet ship as fleet features.
-On an upgraded cluster, a feature the new build adds stays off until an operator finalizes it.
+Each place where two builds meet has its own guard.
+We ship changes that would split the fleet as fleet features.
+On an upgraded cluster a feature the new build adds stays off until you finalize it.
 
 Two things are one-way.
 A finalized fleet feature can never be turned off, and a broker without it is refused from then on.
-A segment written at a newer storage format cannot be read by a build that predates it.
+A segment written at a newer storage format can't be read by a build that predates it.
 Before either, any broker can go back to the build it came from.
 After either, rolling back means a build that still has the feature, or a restore from backup.
 
@@ -24,8 +25,8 @@ After either, rolling back means a build that still has the feature, or a restor
 
 ### Where two builds meet
 
-A rolling upgrade means that for a while the cluster runs two builds.
-They meet in five places, and Felix guards each one differently:
+For as long as a rolling upgrade lasts, your cluster is running two builds that have to work with each other.
+They meet in five places, and we guard each one differently:
 
 | Where | Between | What guards it | Book chapter |
 |---|---|---|---|
@@ -35,20 +36,20 @@ They meet in five places, and Felix guards each one differently:
 | Fleet features | every broker and every other | Off until finalized | [The control plane](../part5/the-control-plane.md#fleet-features) |
 | Storage format | a broker and its own disk | A version in every segment header | [Segments and the byte format](../part3/segments-and-the-byte-format.md#versions) |
 
-On most of them, old and new builds interoperate.
-Two kinds of change cannot be mixed at all.
-The internal protocol's version, `INTERNAL_VERSION`, is 1, and a frame at any other version is refused.
-A release that changes it cannot be rolled: every broker stops, is upgraded, and starts again.
-The storage format does not negotiate either, and it is the subject of the rollback section below.
+On most of them old and new builds interoperate, but two kinds of change can't be mixed at all.
+The internal protocol's version, `INTERNAL_VERSION`, is 1, and a frame at any other version is refused, so a release that changes it can't be rolled: every broker stops, is upgraded, and starts again.
+The storage format doesn't negotiate either, and the [rollback section](#rollback) below deals with it.
 
 ### Why the control plane goes first
 
-Brokers and the control plane talk over REST, and the shapes are additive: a field a broker does not know is ignored, and one the control plane does not send takes its default.
-So neither order breaks.
-The reason to start with the control plane is metadata levels.
-[The control plane](../part5/the-control-plane.md#metadata-levels) showed that each kind of command has a level, and the leader proposes a command only once every member says it can apply it.
+Finalizing some fleet features makes the control plane write something that an older control-plane member can't store.
+That is a matter of metadata levels, and they are why we have you start with the control plane.
+The REST traffic between brokers and the control plane wouldn't force either order.
+Its shapes are additive: a field a broker doesn't know is ignored, and one the control plane doesn't send takes its default.
+Levels are different.
+As [The control plane](../part5/the-control-plane.md#metadata-levels) showed, each kind of command has one, and the leader proposes a command only once every member says it can apply it.
 At this tag the newest level is 57.
-Several fleet features need a level of their own before they can be finalized, because finalizing them makes the control plane write something an older member cannot store:
+Several fleet features need a level of their own before they can be finalized:
 
 | Finalizing | Needs every member at level |
 |---|---|
@@ -58,18 +59,18 @@ Several fleet features need a level of their own before they can be finalized, b
 | `raft_alone_reform` | 55 |
 | any other feature | 2 |
 
-A finalize that needs a level some member lacks is refused until that member is upgraded.
+If some member lacks the level a finalize needs, the finalize is refused until you upgrade that member.
 
 Levels also guard the control plane's own rollback.
-A member must run a build at or above the group's join floor, the highest level the applied state already depends on.
-A member that comes back below it, for example after its volume was lost, is held: the leader sends it no entries and no snapshot, and sets `felix_meta_raft_member_below_floor` to 1 for it.
-The group keeps committing, with one fewer failure it can survive, until that member is upgraded.
+A member must run a build at or above the group's join floor, which is the highest level the applied state already depends on.
+If one comes back below it, for example after its volume was lost, the leader holds it: it sends that member no entries and no snapshot, and sets `felix_meta_raft_member_below_floor` to 1 for it.
+The group keeps committing, but until you upgrade that member it can survive one fewer failure.
 
 <div class="in-production">
 
-**In production:** upgrade in this order: control-plane members one at a time, then brokers one at a time, waiting for each broker to report ready and for its shards to be back in their replica sets, then clients whenever. Check that `felix_broker_raft_shards_stopped_on_storage_error` is 0 before moving to the next broker. See [Upgrade order](https://docs.getfelix.dev/deployment/upgrades/#upgrade-order).
+**In production:** upgrade control-plane members one at a time, then brokers one at a time, and then clients whenever you like. Between brokers, wait for each one to report ready and for its shards to be back in their replica sets. Check that `felix_broker_raft_shards_stopped_on_storage_error` is 0 before moving to the next broker. See [Upgrade order](https://docs.getfelix.dev/deployment/upgrades/#upgrade-order).
 
-**Why:** brokers serve from the catalog they hold while a control-plane member restarts, and the client protocol negotiates, so clients can move at any time. A copy that stopped during one restart is one that will not be there for the next.
+**Why:** brokers serve from the catalog they hold while a control-plane member restarts, and the client protocol negotiates, so clients can move at any time. A copy that stopped during one restart won't be there for the next.
 
 </div>
 
@@ -90,22 +91,26 @@ flowchart TD
 ### The mixed-version window
 
 Between the first broker restarting and the last, old and new brokers run side by side.
-Three things, each shown in an earlier chapter, keep that safe.
+They must never disagree about how a key maps to a shard or about which Raft entry kinds a member must accept.
+Fleet features take care of that, because a new build reports its features but uses none of them until they are finalized.
+Two other mechanisms from earlier chapters cover the traffic.
+A broker sends a peer a message only in a form that peer said it reads, using the peer's capabilities and Raft layouts.
+A new message kind sent to an older peer is answered `UnsupportedKind` ([Brokers talking to brokers](../part4/brokers-talking-to-brokers.md#saying-what-you-can-do)).
+On the client side, every 0.8 client and broker offers the same frozen baseline, and anything above it is agreed per connection ([Negotiation, not versions](../part4/negotiation-not-versions.md#the-baseline)).
 
-- **Peer capabilities and Raft layouts.** A broker sends a peer a message only in a form that peer said it reads, and a new message kind sent to an older peer is answered `UnsupportedKind` ([Brokers talking to brokers](../part4/brokers-talking-to-brokers.md#saying-what-you-can-do)).
-- **The client baseline.** Every 0.8 client and broker offers the same frozen baseline, and anything above it is agreed per connection ([Negotiation, not versions](../part4/negotiation-not-versions.md#the-baseline)).
-- **Fleet features.** A new build reports its features but uses none of them until they are finalized. So two builds never disagree about how a key maps to a shard, or about which Raft entry kinds a member must accept.
-
-The window has a cost even so.
-Each broker restart moves leadership of the shards it led.
-On a `periodic` or `none` broker, a stop that is not recorded as clean can also give it a new storage id, and then every shard it follows is copied to it again.
+The window still has a cost.
+Each broker restart moves leadership of the shards that broker led.
+On a `periodic` or `none` broker it can cost more.
+A stop that isn't recorded as clean can also give the broker a new storage id.
+Then every shard it follows is copied to it again.
 [Configuration, startup and shutdown](configuration-and-lifecycle.md#the-clean-stop-record-and-what-a-kill-leaves) explains when.
 
 ### Fleet features at this tag
 
+A member whose build predates a new Raft entry kind, such as a trim, a commit or a group write, refuses the entry whole, and replication to that member stops there.
+So the leader may not write the first one until every member can read it, and that is the reason behind most of our fleet features.
 [The control plane](../part5/the-control-plane.md#fleet-features) explained the mechanism.
-`felix_common::fleet::IMPLEMENTED` lists every feature this build reports.
-These are the ones a Raft cluster acts on, with the chapter that explains each.
+`felix_common::fleet::IMPLEMENTED` lists every feature this build reports, and the table has the ones a Raft cluster acts on, with the chapter that explains each.
 A new cluster turns on all of them by itself except `publisher_principal` ([below](#what-a-new-cluster-finalizes-by-itself)):
 
 | Feature | What finalizing it turns on | Needs first | Chapter |
@@ -124,65 +129,60 @@ A new cluster turns on all of them by itself except `publisher_principal` ([belo
 | `stream_incarnations`, `cache_incarnations` | A stream or cache deleted and created again under the same name starts empty | | felix's [durable storage](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/durable-storage.md) notes |
 | `raft_abandon` | The control plane may give up a Raft group whose every copy is lost | | felix's [per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md#abandoning-a-lost-group) notes |
 
-Most of these exist for the same reason.
-A new Raft entry kind, such as a trim, a commit or a group write, is refused whole by a member whose build predates it, and replication to that member stops at the entry.
-So the leader may not write the first one until every member can read it.
-
 `IMPLEMENTED` also lists six features that none of the Raft paths this book traces reads.
-One of them, `record_generations`, gates format version 9 for logs other than a Raft log, and a Raft log writes version 9 from its first segment.
+One of them, `record_generations`, gates format version 9 for logs other than a Raft log, whereas a Raft log writes version 9 from its first segment.
 
 ### Seeing what is supported and enabled
 
-`felixctl features ls` asks the control plane's `GET /v1/fleet/features` and prints three lines: how many brokers are serving, the features every one of them supports, and the features that are enabled.
-A feature some broker lacks is missing from "supported", and the list does not say which broker is behind.
-The dry run does.
+When one broker is behind, a feature it lacks goes missing from "supported", and the list doesn't tell you which broker that is.
+You get the list from `felixctl features ls`, which asks the control plane's `GET /v1/fleet/features`.
+It prints three lines: how many brokers are serving, the features every one of them supports, and the features that are enabled.
+To find the broker, use the dry run.
 
 `felixctl features finalize <feature> --dry-run` changes nothing.
 It answers that the feature can be finalized, that it is already enabled, that it needs another feature finalized first, or which serving brokers lack it.
-A broker that is down is not counted.
-It will be refused if it comes back on the old build, so replace or retire it before you finalize.
+It doesn't count a broker that is down, and that broker will be refused if it comes back on the old build, so replace or retire it before you finalize.
 
 ### Finalizing
 
-`felixctl features finalize <feature>` asks before it acts:
+Once a feature is on, brokers write things an older build can't read: an entry kind, a key mapping, a directory layout.
+An older broker let in after that would refuse what the fleet had already written, which is why we made finalizing one-way.
+The control plane answers such a broker's registration with 409, naming the missing feature, and the broker exits.
+The broker side agrees, and treats a heartbeat answer that lacks a feature it already has as stale and ignores it.
+
+Because there is no way back, `felixctl features finalize <feature>` asks before it acts:
 
 ```text
 Finalize <feature>? This is one-way: brokers without it are refused from then on.
 ```
 
 Pass `--yes` to skip the question, which a script must.
-The control plane checks again under the lock that registrations take, so a broker without the feature cannot slip in meanwhile.
-Each broker turns the feature on at its next heartbeat, logs "an operator finalized this fleet feature; enabled", and sets the gauge `felix_broker_fleet_feature_enabled{feature="..."}` to 1.
-
-Finalizing is one-way because, once a feature is on, brokers write things an older build cannot read: an entry kind, a key mapping, a directory layout.
-An older broker let in would refuse what the fleet had already written.
-So the control plane answers its registration with 409, naming the missing feature, and the broker exits.
-The broker side agrees: a heartbeat answer that lacks a feature the broker already has is taken as stale and ignored.
+The control plane checks again under the lock that registrations take, so a broker without the feature can't slip in meanwhile.
+Each broker then turns the feature on at its next heartbeat, logs "an operator finalized this fleet feature; enabled", and sets the gauge `felix_broker_fleet_feature_enabled{feature="..."}` to 1.
 
 ### What a new cluster finalizes by itself
 
 Every 0.8 cluster starts here, as a new cluster on empty storage.
-[The control plane](../part5/the-control-plane.md#fleet-features) gave the conditions for a cluster to count as new.
-In code they are checked at each broker registration, in two parts.
+[The control plane](../part5/the-control-plane.md#fleet-features) gave the conditions for a cluster to count as new, and the code checks them at each broker registration, in two parts.
 Before the registration lands, `never_placed` checks that the store was never restored from a backup, that its group did not form over existing data, and that no shard assignment was ever written.
 After it, `is_new_cluster` also needs every broker record at incarnation 0.
 A record's incarnation goes up each time its broker registers again, so one restarted broker ends a cluster's newness, as does the first shard placed.
-Streams and caches created before the first broker registers do not count.
-A new cluster finalizes the features in `NEW_CLUSTER`, in order, through the same checks as an operator's finalize.
-In practice that happens at the first broker registration.
-That is every feature in `IMPLEMENTED` except two, which stay the operator's: `publisher_principal`, because it grows every record by its publisher's id, and `record_generations`.
-A feature some serving broker does not report stays off, along with the features that need it, and is left to the operator.
+Streams and caches created before the first broker registers don't count against it.
+A new cluster finalizes the features in `NEW_CLUSTER`, in order, through the same checks as an operator's finalize, and in practice that happens at the first broker registration.
+The list is every feature in `IMPLEMENTED` except two, which stay the operator's: `publisher_principal`, which we leave to you because it grows every record by its publisher's id, and `record_generations`.
+If some serving broker doesn't report a feature, that feature stays off, along with the features that need it, and is left to the operator.
 
 The finalize also needs every control-plane member at the newest metadata level.
 If one is still starting, the control plane retries in the background, first after 1 second and doubling up to 30 seconds between tries, for up to 600 seconds.
-If it gives up, it logs a warning, and the features are finalized by hand with `felixctl features finalize`.
+If it gives up, it logs a warning, and you finalize the features by hand with `felixctl features finalize`.
 
-After that, a feature a later build adds stays off until an operator finalizes it, by the steps above.
-The same holds for a cluster first started on an earlier 0.8 preview: a feature its first registration did not finalize, because its build did not have it, is the operator's.
+After that, a feature that a later build adds stays off until you finalize it, by the steps above.
+The same holds for a cluster first started on an earlier 0.8 preview: if its first registration didn't finalize a feature because its build didn't have it, that feature is the operator's.
 
 ### Rollback
 
-What can be undone depends on what changed.
+Rolling back can be as easy as reversing the upgrade order, or it can take a restore from backup.
+It depends on what changed.
 
 | What changed | Can a broker go back? |
 |---|---|
@@ -195,29 +195,31 @@ What can be undone depends on what changed.
 | The storage format | No. Restore from backup |
 
 The storage format needs the most care, because nothing in the control plane guards it.
+A broker that has written even one segment at a new version can't be rolled back to a build that predates that version, since the older build refuses its own data directory.
 Each segment header carries the format version it was written at.
-A build reads versions 2 to 9, and refuses a segment from a newer build as corruption rather than misread it ([Segments and the byte format](../part3/segments-and-the-byte-format.md#versions)).
-So a broker that has written one segment at a new version cannot be rolled back to a build that predates it: the older build refuses its own data directory.
-The same holds for a record kind within version 9: a build that predates the kind refuses the log that holds it.
+A build reads versions 2 to 9, and rather than misread a segment from a newer build, it refuses it as corruption ([Segments and the byte format](../part3/segments-and-the-byte-format.md#versions)).
+A new record kind within version 9 behaves the same way: a build that predates the kind refuses the log that holds it.
 
 Two more limits apply.
-Once `raft_written_commit` is finalized, a broker must not go back below the build that carries the copy's `raft-reserved` reservation: every copy counts an entry only below it, and a later epoch needs it to start above every index a lost tail gave out ([Re-forming a group](../part5/re-forming-a-group.md)).
-A new 0.8 cluster finalizes it at its start, so this limit applies from the first day.
-And a control-plane member cannot go back below a level the group has already written at, which is the hold described earlier.
+Once `raft_written_commit` is finalized, a broker must not go back below the build that carries the copy's `raft-reserved` reservation.
+That is because every copy counts an entry only below it, and because a later epoch needs it to start above every index a lost tail gave out ([Re-forming a group](../part5/re-forming-a-group.md)).
+A new 0.8 cluster finalizes that feature at its start, so for you this limit applies from the first day.
+The other limit is on the control plane, where a member can't go back below a level the group has already written at.
+That is the hold described earlier.
 
 <div class="in-production">
 
-**In production:** before an upgrade that changes the storage format, take a backup and treat the rollout as one-way. See [Storage format](https://docs.getfelix.dev/deployment/upgrades/#storage-format-the-one-that-does-not-roll-back).
+**In production:** take a backup before any upgrade that changes the storage format, and treat the rollout as one-way. See [Storage format](https://docs.getfelix.dev/deployment/upgrades/#storage-format-the-one-that-does-not-roll-back).
 
-**Why:** a segment from a newer build is refused, not skipped, so the only way back to the older build is a restore. [Backup, restore and disaster recovery](backup-and-restore.md) covers taking and restoring one.
+**Why:** the older build refuses a segment from a newer one instead of skipping it, so the only way back is a restore. [Backup, restore and disaster recovery](backup-and-restore.md) covers taking and restoring one.
 
 </div>
 
 ### Upgrading clients
 
-Clients can move at any time, because nothing on the client wire is one-way, as [the mixed-version window](#the-mixed-version-window) showed.
-What a client upgrade cannot do is make a request work before the fleet does.
-A broker can advertise a request and still refuse it until the matching fleet feature is finalized, as a trim on a Raft shard is refused with `feature_not_enabled` before `raft_head_trim`.
+Upgrading a client can't make a request work before the fleet is ready for it.
+A broker can advertise a request and still refuse it until the matching fleet feature is finalized: a trim on a Raft shard, for instance, is refused with `feature_not_enabled` before `raft_head_trim`.
+Otherwise you can move clients whenever you like, because nothing on the client wire is one-way, as [the mixed-version window](#the-mixed-version-window) showed.
 
 ## The code
 
@@ -235,9 +237,9 @@ Listing: A heartbeat can only add features; a registration's answer replaces the
 
 What to notice:
 
-- `observe` uses `fetch_or`. A heartbeat answer that lacks a feature leaves it on, because a control-plane member whose copy lags can answer with an older set.
-- `restart` uses `swap`. A registration's answer is exact, so it replaces the set, and it returns what it turned off. That list is empty unless the control plane lost its state.
-- `bits` maps names through what this broker reported. A name it never reported has no bit, so the fleet can never enable here a feature this build lacks.
+- A control-plane member whose copy lags can answer a heartbeat with an older set, so `observe` uses `fetch_or`, and a feature missing from that answer stays on.
+- A registration's answer is exact, so `restart` uses `swap` to replace the set, and returns what it turned off. That list is empty unless the control plane lost its state.
+- `bits` maps names through what this broker reported. A name it never reported has no bit, which means the fleet can never enable here a feature this build lacks.
 
 ### What a new cluster starts with
 
@@ -254,20 +256,20 @@ Listing: `NEW_CLUSTER`: every implemented feature but two, each after the ones i
 What to notice:
 
 - The comment gives the reason for the whole rule: a finalize is one-way so that an upgraded fleet can roll back before it.
-- The order matters. `head_trim` comes before `raft_head_trim`, and `raft_stream_purge` after both, so a finalize in list order never meets an unmet prerequisite.
-- The array's length is part of its type, so adding a feature here is a deliberate edit.
+- Order matters here. We put `head_trim` before `raft_head_trim`, and `raft_stream_purge` after both, so a finalize in list order never meets an unmet prerequisite.
+- The array's length is part of its type, so adding a feature here has to be a deliberate edit.
 
 ## What goes wrong if you get this wrong
 
 Suppose finalizing were not one-way, and a broker without `raft_consumer_groups` could still register after the finalize.
-The fleet has already written group entries into stream shard logs.
+By then the fleet has already written group entries into stream shard logs.
 If placement put a copy of such a shard on the late broker, its Raft member would refuse the first group entry, and replication to it would stop there for good.
-That copy still counts as a member of the group, so the shard can survive one fewer failure.
-The cluster would behave differently depending on which broker holds a copy, which is the split fleet features exist to prevent.
-The 409 at registration keeps that broker out, and the broker exits with the reason rather than serving half a feature.
+That copy would still count as a member of the group, so the shard could survive one fewer failure, and the cluster would behave differently depending on which broker held a copy.
+That is the split fleet features exist to prevent.
+So the 409 at registration keeps the broker out, and it exits with the reason rather than serving half a feature.
 
-The storage format fails in a plainer way: a broker rolled back past a format it wrote does not start.
-Its log reports a segment version "written by a newer build", and the broker refuses to open the log rather than misread it.
+The storage format fails in a plainer way.
+A broker you roll back past a format it wrote doesn't start: its log reports a segment version "written by a newer build", and the broker refuses to open the log rather than misread it.
 
 ## Proving it
 
@@ -288,8 +290,7 @@ cargo test -p felix-controlplane-service --lib cluster::fleet::
 ```
 
 `a_new_cluster_leaves_publisher_principal_to_the_operator` checks that exactly `publisher_principal` and `record_generations` are left out of `NEW_CLUSTER`.
-`a_restored_store_is_not_new` and `a_broker_that_registers_again_is_not_new` check that an existing cluster never finalizes by itself.
-`nothing_is_refused_before_a_finalize` is the rollback window.
+`a_restored_store_is_not_new` and `a_broker_that_registers_again_is_not_new` check that an existing cluster never finalizes by itself, and `nothing_is_refused_before_a_finalize` covers the rollback window.
 
 The storage side has `a_newer_segment_version_says_a_newer_build_wrote_it`:
 
@@ -309,10 +310,10 @@ Before you run it, predict what a broker does when a control-plane member whose 
 Run the gate tests again.
 `a_lower_heartbeat_answer_does_not_turn_a_feature_off` fails at its last line, `assertion failed: gate.supports(ROUTING)`.
 The empty answer switched the feature off.
-The line before it still passes: it checks that `observe` reports nothing turned on, and `observe` returns only what it enabled, not what it lost.
+The line before it still passes, because it checks that `observe` reports nothing turned on, and `observe` returns only what it enabled, not what it lost.
 Revert the change when you are done.
 
-**What an operator would see.** A broker that flips features off and on as heartbeats land on members of different freshness. With consumer groups on Raft shards, group operations on that broker would be refused for a heartbeat and served the next. Nothing is logged when a feature goes off, and each time it comes back the broker logs "an operator finalized this fleet feature; enabled" again, though no operator did anything.
+**What an operator would see.** A broker that flips features off and on as heartbeats land on members of different freshness. With consumer groups on Raft shards, that broker would refuse group operations for one heartbeat and serve them the next. Nothing is logged when a feature goes off, yet each time it comes back the broker logs "an operator finalized this fleet feature; enabled" again, though no operator did anything.
 
 ## Operating notes
 
@@ -320,9 +321,9 @@ Revert the change when you are done.
 
 <div class="in-production">
 
-**In production:** give every broker the same settings before any of them starts, because the first broker to register decides what a new cluster finalizes. See [A new cluster: the first broker's configuration wins](https://docs.getfelix.dev/deployment/upgrades/#a-new-cluster-the-first-brokers-configuration-wins).
+**In production:** give every broker the same settings before any of them starts, since the first broker to register decides what a new cluster finalizes. See [A new cluster: the first broker's configuration wins](https://docs.getfelix.dev/deployment/upgrades/#a-new-cluster-the-first-brokers-configuration-wins).
 
-**Why:** a setting that drops a feature from a broker's report keeps it out of the new cluster's finalize if that broker registers first, and gets a later broker refused with 409 if it does not. Finalizing is one-way, so the only way to change what a new cluster finalized is to create it afresh.
+**Why:** if a setting drops a feature from a broker's report and that broker registers first, the feature stays out of the new cluster's finalize. If it registers later instead, it is refused with 409. Finalizing is one-way, so the only way to change what a new cluster finalized is to create it afresh.
 
 </div>
 
@@ -335,4 +336,4 @@ Revert the change when you are done.
 ## What comes next
 
 An upgrade keeps the cluster's shape and changes its builds.
-[Scaling and moving shards](scaling-and-moving-shards.md) keeps the builds and changes the shape: adding and removing brokers, and moving a shard's copies from one to another.
+[Scaling and moving shards](scaling-and-moving-shards.md) does the reverse, changing the shape while the builds stay put: you add and remove brokers, and move a shard's copies from one to another.

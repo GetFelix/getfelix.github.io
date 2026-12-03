@@ -34,40 +34,37 @@ A batch the group gives up on leaves a marked gap, so nothing behind it waits fo
 
 The previous chapter ended with a publish on its shard's lane.
 A publish carries one or more records, and the lane may run several queued publishes together.
-What reaches the Raft group is therefore a **batch** of records, and from here on the chapters follow the batch.
+So what reaches the Raft group is a **batch** of records.
+From here on the chapters follow the batch.
 When its turn on the lane comes, the broker hands the batch to the shard's Raft group.
 This chapter is about that hand-over.
 
 ### Two orders that must agree
 
-Every batch on a shard passes through two orders.
+If delivery and offsets ever disagree, readers see a different history from the log.
+A live subscriber might get offset 5 before offset 4, and a reader that later resumes from the log would see 4 before 5.
+Every batch on a shard passes through both orders.
 The first is the order of **offsets**, the positions the records take in the log.
 The second is the order of **delivery**, the order in which subscribers and the replay ring receive the batches.
 The **replay ring** is the shard's in-memory buffer of recent records, which a new subscriber catches up from.
-
-If they disagree, readers see a different history from the log.
-A live subscriber might get offset 5 before offset 4.
-A reader that later resumes from the log would then see 4 before 5.
-Felix's rule is that delivery always follows offsets.
+Our rule is that delivery always follows offsets.
 
 The offsets come from Raft.
-openraft, the Raft library Felix uses, gives each entry the next index in its log, and the index is the record's offset.
-So delivery must follow the order in which the batches reached openraft.
+openraft, the Raft library Felix uses, gives each entry the next index in its log, and the index is the record's offset, so delivery has to follow the order in which the batches reached openraft.
 
 ### Taking the place
 
-Each stream shard has a **proposal order**, guarded by a lock.
-To hand a batch over, the broker takes the lock, takes the next place in line, and queues the batch with openraft.
-Only then does it release the lock.
+Two batches must never reach openraft in one order and take places in the other.
+So each stream shard has a **proposal order**, guarded by a lock.
+To hand a batch over, the broker takes the lock, takes the next place in line, queues the batch with openraft, and only then releases the lock.
+Because the queueing happens under the lock, the order of places is the order of indexes.
 
-Because the queueing happens under the lock, two batches cannot reach openraft in one order and take places in the other.
-The order of places is the order of indexes.
-The place comes with a **turn**: a ticket that says "you join the delivery queue after the batch before you".
+The place comes with a **turn**, a ticket that says "you join the delivery queue after the batch before you".
 That queue is the stream's **commit hold**: committed batches wait in it until they are released to subscribers, which [Fanout](fanout.md) covers.
 
 Nothing about the place waits for the disk or for the followers.
-The batch is queued, the lock is released, and the next batch can be handed over at once.
-Many batches can be waiting for their commits together, and that is what keeps a shard busy.
+The batch is queued, the lock is released, and the next batch can be handed over at once, so many batches can be waiting for their commits together.
+That is what keeps a shard busy.
 
 ```mermaid
 sequenceDiagram
@@ -91,8 +88,8 @@ sequenceDiagram
 
 ### Waiting for the turn
 
-After the hand-over, each batch waits for two things.
-It waits for Raft to say it is committed, under the term that wrote it.
+A commit alone isn't enough to deliver a batch.
+After the hand-over, each batch waits first for Raft to say it is committed, under the term that wrote it.
 Then it waits for its turn, which comes when the batch before it has joined the delivery queue.
 Only then does it join, and the stream fans it out.
 
@@ -100,11 +97,12 @@ The turns are kept by a `CommitSequencer`, in felix-storage.
 It tracks the next place whose turn it is.
 A batch that finishes while an earlier one is still out is noted, and waits.
 When the earlier one finishes, the sequencer moves forward over every finished place in a row.
-It is the same rule as the queue cursor in [One kind of log, many semantics](../part1/one-log.md): move only over a run with no gaps.
+That is the same rule as the queue cursor in [One kind of log, many semantics](../part1/one-log.md): move only over a run with no gaps.
 
 ### What happens to a publish that gives up
 
-Once a batch has taken a place, its turn is always released, whichever way its publish ends.
+A batch that has taken a place can't be forgotten, because the batches behind it wait on its turn.
+So its turn is always released, whichever way its publish ends.
 
 ```mermaid
 flowchart TD
@@ -122,18 +120,16 @@ flowchart TD
 
 **The publisher times out.**
 The publisher is answered with a timeout, which its client reports as an unknown outcome.
-The batch itself keeps waiting for its commit.
-If it commits, it is delivered in its place, before the batches behind it.
+The batch itself keeps waiting for its commit, and if it commits, it is delivered in its place, before the batches behind it.
 
 **The publisher goes away.**
 A client can disconnect, or the task serving it can be cancelled, while its batch is in flight.
-The batch was already queued with Raft, so it may still commit.
-The rest of its work moves to a task of its own, which waits for the commit and the turn as before.
+The batch was already queued with Raft, so it may still commit, and the rest of its work moves to a task of its own, which waits for the commit and the turn as before.
 
 **The group gives up on the batch.**
 This happens when the broker stops leading the shard before the batch commits.
-A later leader may have replaced the record, so it must not be delivered from memory.
-It may also have committed, so it cannot be skipped without a trace.
+A later leader may have replaced the record, so the batch must not be delivered from memory.
+It may also have committed, so it can't be skipped without a trace.
 The batch takes its turn as a **gap**.
 Live subscribers see its offsets as a drop, and the replay ring restarts above it.
 A reader resuming below the gap is sent to the log, which holds the record if it did commit.
@@ -141,25 +137,25 @@ A reader resuming below the gap is sent to the log, which holds the record if it
 One case is simpler.
 The group can refuse a batch before writing any of it, so the batch can never commit.
 Its publisher is told at once, without waiting for the turn.
-The turn is still taken, so the order behind it is unchanged, and nothing is delivered for it.
+The turn is still taken so the order behind it is unchanged, and nothing is delivered for it.
 
 **The group cannot commit anything.**
 A leader cut off from its majority is not deposed, and its batches wait with their records in memory.
-So a hand-over is refused while the oldest unsettled batch has waited longer than the publish timeout, `FELIX_PUBLISH_QUORUM_TIMEOUT_MS`.
+That cannot pile up without limit: a hand-over is refused while the oldest unsettled batch has waited longer than the publish timeout, `FELIX_PUBLISH_QUORUM_TIMEOUT_MS`.
 That refusal comes before any place is taken, so nothing was written and the client may retry.
 It reaches the client as `shard_unavailable`.
 
 ### Not every entry holds a record
 
-Raft writes some entries of its own.
-A new leader writes a blank entry when its term opens, and a membership change is an entry too.
+Offsets are Raft indexes, so every entry uses one up, including entries that hold no record.
+Raft writes some of its own: a new leader writes a blank entry when its term opens, and a membership change is an entry too.
 Felix writes two more kinds.
 A conditional publish is written only if it lands at the offset its publisher expects, and one that is refused is written as a blank entry.
 A trim is an entry of its own.
 Each takes an index, so it takes an offset, and none holds a record a subscriber receives.
 
 A batch that comes just after such entries carries a count of them, `skipped_before`.
-Subscribers are told those offsets were skipped, so the jump is not mistaken for a drop.
+Subscribers are told those offsets were skipped, so they don't mistake the jump for a drop.
 
 ## The code
 
@@ -176,12 +172,13 @@ The `hand_over` closure is what queues the batch with openraft:
 
 Listing: The body of `ProposalOrder::hand_over`: a place taken and the batch queued, under one lock.
 
-What to notice:
+The stall check comes first, and a refused hand-over takes no place, so nothing is owed to anyone.
+`place` is taken and the turn reserved before `hand_over()` runs, all under `order`, which is what makes the order of places the order of indexes.
 
-- The stall check comes first. A refused hand-over takes no place, so nothing is owed to anyone.
-- `place` is taken and the turn reserved before `hand_over()` runs, all under `order`. That is what makes the order of places the order of indexes.
-- `answer_early` decides whether a `Leader` stream's publisher may be answered before its commit. Once 256 batches are unsettled (`ANSWERED_AHEAD`), or the oldest has waited more than a quarter of the stall time, it waits for the commit instead. A fast publisher is slowed to the group's pace before it is refused.
-- `pending` records when each batch was handed over. Its front is the oldest unsettled batch, which is what the stall check reads.
+`answer_early` decides whether a `Leader` stream's publisher may be answered before its commit.
+Once 256 batches are unsettled (`ANSWERED_AHEAD`), or the oldest has waited more than a quarter of the stall time, it waits for the commit instead.
+So a fast publisher is slowed to the group's pace before it is refused.
+`pending` records when each batch was handed over, and its front is the oldest unsettled batch, which is what the stall check reads.
 
 ### Moving over a run of finished places
 
@@ -197,8 +194,7 @@ This is `SequenceState::resolve` in `crates/server/felix-storage/src/commit_orde
 Listing: `SequenceState::resolve`: moving over a run of finished places.
 
 A finished range is stored by its first place.
-The `while` loop then moves `next` forward only while the range at `next` has finished.
-A range still out stops the walk, and the ranges behind it stay recorded until it finishes.
+The `while` loop moves `next` forward only while the range at `next` has finished, so a range still out stops the walk, and the ranges behind it stay recorded until it finishes.
 
 The turn is released in its `Drop`, a few lines further down the same file:
 
@@ -211,7 +207,7 @@ The turn is released in its `Drop`, a few lines further down the same file:
 Listing: `CommitTurn`'s `Drop`: a turn is released however its publish ends.
 
 Releasing on drop means a turn is released however its publish ends: success, error, or cancellation.
-The wake-up is sent outside the lock, because the woken task wants that lock at once.
+The wake-up is sent outside the lock because the woken task wants that lock at once.
 
 ### A dropped publish still finishes
 
@@ -228,8 +224,7 @@ Listing: `ProposedPublish`'s `Drop`: a dropped publish finishes on a task of its
 
 `finishing` is the rest of the batch's work: waiting for the commit, waiting for the turn, and joining delivery.
 `releasing` is the step after that, which appends the joined batches to the replay ring and fans them out.
-If the publish is dropped before either is done, both are moved onto a task of their own.
-Without that task, the work would be dropped too, and with it the batch's turn.
+If the publish is dropped before either is done, both are moved onto a task of their own, because without that task the work would be dropped too, and with it the batch's turn.
 
 ## What goes wrong if you get this wrong
 
@@ -237,14 +232,12 @@ Without that task, the work would be dropped too, and with it the batch's turn.
 Suppose a cancelled publish dropped all its work.
 Its turn would be released at once, and the batch behind it would be delivered.
 But the cancelled batch was already queued with Raft, and it commits a moment later.
-Live subscribers have now seen offset 1 and never offset 0, with no gap to tell them.
-A reader of the log sees offset 0 there.
+Live subscribers have now seen offset 1 and never offset 0, with no gap to tell them, while a reader of the log sees offset 0 there.
 Two readers of one shard disagree about its history, and neither got an error.
 
 **Never releasing a place.**
 The opposite mistake is worse.
-If a place were claimed only after its write succeeded, a failed write would leave offsets that no turn ever covers.
-Every later publish on the shard would wait for that turn for ever.
+If a place were claimed only after its write succeeded, a failed write would leave offsets that no turn ever covers, and every later publish on the shard would wait for that turn for ever.
 `CommitSequencer::reserve` documents this bug: an abandoned range was never released, and it stranded the stream.
 
 **Joining delivery in the order publishers hear back.**

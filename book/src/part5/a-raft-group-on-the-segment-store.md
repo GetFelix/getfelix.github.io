@@ -18,8 +18,8 @@ openraft decides, and Felix stores.
 openraft runs the elections, sends entries to the other members and works out what is committed.
 It keeps nothing on disk itself: it asks for a log, a state machine and a network, and Felix supplies all three.
 
-The log is the shard's own segment store, with nothing beside it.
-One record is one Raft entry, the record's offset is the entry's index, and the generation in its header gives the term.
+We gave Raft no log of its own.
+The log is the shard's segment store: one record is one Raft entry, the record's offset is the entry's index, and the generation in its header gives the term.
 So a record is written once, and the log a subscriber reads is the log Raft replicates.
 A stream shard's state machine has almost nothing to apply, because the data is already in the log.
 
@@ -48,7 +48,7 @@ flowchart TD
 
 <p class="figure-caption">One member. openraft holds the protocol and calls out for everything else.</p>
 
-Felix implements four things, and each lives where its dependencies allow:
+Felix implements four things, and we put each where its dependencies allow:
 
 | What openraft asks for | Felix's type | Where |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Felix implements four things, and each lives where its dependencies allow:
 | A network: `RaftNetworkFactory` | `Network` | `crates/server/felix-replication/src/raft/network.rs` |
 | A runtime for its tasks, timers and random draws | `ShardRuntime` | `crates/server/felix-replication/src/raft/draws.rs` |
 
-The log adapter is in the storage crate because it is storage: it knows segments and nothing about brokers.
+We put the log adapter in the storage crate because it is storage: it knows segments and nothing about brokers.
 It is generic over a **codec**, a small trait that says how one user's commands, memberships and member ids become bytes.
 The replication crate supplies the codec for shards, `ShardCodec`.
 
@@ -67,6 +67,8 @@ The runtime is Tokio's with two changes: short sleeps yield instead of arming a 
 
 ### One record is one entry
 
+A Raft log kept beside the data would write every record twice, once as an entry and once as a record, and a crash between the two files would leave one ahead of the other.
+We avoided that by making the entry and the record the same thing.
 A Raft log entry has an index, a term and a payload.
 A segment record has an offset, a generation and a payload.
 [Segments and the byte format](../part3/segments-and-the-byte-format.md#the-record) showed the record, and noted that it "is also a Raft log entry, with nothing added".
@@ -82,8 +84,7 @@ Nothing else is written.
 There is no second log that holds entries and is later applied to segments.
 
 The term is stored plus one for a reason from Part 3: a generation of zero already means "writer unknown".
-The adapter never reads such a record as an entry of term 0.
-It refuses it, and the read stops.
+Term 0 is a real term, so the adapter never reads such a record as an entry of it: it refuses the record, and the read stops.
 A record in a segment older than version 9 has no generation at all, and is refused the same way.
 
 A publish of several records becomes several entries.
@@ -112,14 +113,12 @@ The codec turns each into a record kind:
 | One record of a conditional batch | A conditional piece, naming its place in the batch |
 | A conditional publish that landed at the wrong offset | A generation-start record: a blank |
 
-A conditional publish names the offset it expects.
-Only the leader's append knows the index the entry finally got.
+A conditional publish names the offset it expects, but only the leader's append knows the index the entry finally got.
 So the decision is made there, from the command and its index alone: at the expected index the record is stored, and anywhere else a blank is stored in its place.
 Followers copy what the leader stored.
 The entry still takes its offset, and no reader ever sees a record at it.
 
-The membership payload is deliberately Felix's own layout and not openraft's.
-An upgrade of the library then cannot change bytes that are already on disk.
+We keep the membership payload in Felix's own layout and not openraft's, so an upgrade of the library cannot change bytes that are already on disk.
 
 Blank, membership, trim and group records hold nothing a subscriber receives.
 Each takes an offset, because the offset is the index.
@@ -162,17 +161,16 @@ A publisher on `Leader` consistency may still have been answered for one, which 
 
 Two facts about a member are not in its segments.
 
-**The vote** is which candidate the member voted for, in which term.
+The first is the vote: which candidate the member voted for, in which term.
 A member that forgot its vote could vote twice in one term and help elect two leaders.
-So the vote is kept in a small file beside the segments, `ballot`, and it is synced before openraft is told it is saved.
+So we keep the vote in a small file beside the segments, `ballot`, which is synced before openraft is told it is saved.
 No answer to a vote request leaves the member until then.
 The file holds the generation, the leader's member id, and whether that leader was elected by a majority.
 A saved vote only moves forward: to a higher term, or from "voted for" to "elected" within one.
 Anything else is refused with nothing written.
 
-**The saved commit** is how far the member knew the log was committed.
-It matters less, because Raft can always work the commit out again from a majority.
-A member that restarts with an older value only applies a little later.
+The second is the saved commit, how far the member knew the log was committed.
+It matters less, because Raft can always work the commit out again from a majority, and a member that restarts with an older value only applies a little later.
 So the adapter does not wait for it: the commit is written behind the call, at most once a second, and at shutdown.
 After a crash the value read back may be behind, and never ahead.
 
@@ -227,21 +225,18 @@ It refuses to open a relaxed log on a data directory that would not rotate after
 
 In both modes the flush is shared.
 Appends that must wait put their callback on the log's **flush queue**, and one task per log serves it.
-The task takes everything queued, waits once for the newest append, and then answers every append before it, in order.
-A flush covers a prefix of the file, so the newest being durable means the rest are.
+The task takes everything queued, waits once for the newest append, and then answers every append before it, in order. A flush covers a prefix of the file, so the newest being durable means the rest are.
 An append with nothing to wait for fires its callback before it returns, but only when the queue is empty, so no callback overtakes an earlier one.
 
-One more check sits in front of every write.
+One more check sits in front of every write, so that no offset is given out twice if the group is ever re-formed.
 Each copy keeps a **reservation**, a synced file naming the highest index it may count.
-An append raises it before it writes.
-If the group is ever re-formed, that file says how far any copy could have counted, so no offset is given out twice.
+An append raises it before it writes, which means the file says how far any copy could have counted.
 [Re-forming a group](re-forming-a-group.md) covers how it is used.
 
 Replication reads an entry moments after it is appended.
 So the adapter keeps the newest entries in memory, as the bytes the appender handed in, and a read among them touches no segment.
 
-Every call openraft makes into the log runs on the member's own task.
-While one runs, the member sends no heartbeat and takes no write.
+Every call openraft makes into the log runs on the member's own task, and while one runs the member sends no heartbeat and takes no write.
 So the adapter times them, and counts each that takes longer than a heartbeat in `felix_storage_raft_log_slow_calls_total`, labelled by call.
 
 ### What "apply" means when the log is the data
@@ -250,8 +245,7 @@ In most Raft systems the state machine is where the data lives.
 A key-value store's log holds commands, and applying a command changes the map.
 
 A stream shard has no such map.
-Its state is its log, and a committed entry is already in it.
-So when openraft applies a run of entries, the state machine does little:
+Its state is its log, and a committed entry is already in it, so when openraft applies a run of entries, the state machine does little:
 
 - It records the last applied entry, which openraft asks for at startup.
 - It keeps the membership in force, taken from the membership entries.

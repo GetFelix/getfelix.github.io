@@ -17,16 +17,15 @@ A peer that never offers the bit sends and receives exactly the bytes it did bef
 
 ### Why not a version number
 
-A version number orders releases in one line.
-A peer at version 7 is taken to have everything in versions 1 to 6.
+A version number promises more than a peer can keep.
+A client in another language may implement record headers and not consumer groups, and a broker with no disk has nothing to offer a consumer group, whatever release it is.
+Yet a version orders releases in one line, so a peer at version 7 is taken to have everything in versions 1 to 6.
 That is a strong promise, and it is easy to break.
-A client in another language may implement record headers and not consumer groups.
-A broker with no disk has nothing to offer a consumer group, whatever release it is.
 
 A version also turns every addition into a question about every peer.
 When the number goes up, each client has to decide what it does with an older broker, and each broker with an older client.
 
-Felix asks a smaller question instead: do you have this one thing?
+We chose a smaller question: do you have this one thing?
 Each thing is a bit in a bitset, and a peer sets the bits for what it has.
 The frame header's version field stays at 1, as [Frames and flags](frames-and-flags.md) showed.
 
@@ -42,10 +41,10 @@ A **feature** says that a request or a message exists.
 It never appears on a frame.
 Offering a feature means "I serve this request", or "I can read this message if you send it".
 
-They are kept apart on purpose.
+We keep them apart on purpose.
 If they shared one numbering, a client that offered "I know about cache deletes" would also be offering to receive some frame layout it has no decoder for.
 
-Both sets have outgrown their first word, and both grew the same way.
+Both sets have outgrown their first word, and we grew them the same way.
 The last bit of the flag word, `FLAG_EXTENDED`, marks a second word of **extension flags**.
 The last bit of the feature word, `FEATURE_EXTENDED`, marks a second word of features.
 A second word is sent in a field of its own, and only when it holds something.
@@ -92,25 +91,28 @@ It has no way to hear an answer, so a broker that refuses it closes the stream w
 
 ### Which way a bit runs
 
-A bit protects whichever side would otherwise receive something it cannot read.
-So the side that reads is the side that offers.
+A bit protects whichever side would otherwise receive something it cannot read, so the side that reads is the side that offers.
 
-- **A request runs client to broker**, so the broker advertises it. `FEATURE_CACHE_DELETE` says the broker has a handler for `cache_delete`. A client sends that request only to a broker that set the bit.
-- **A message runs broker to client**, so the client offers it. `FEATURE_REDIRECT` says the client can read `not_leader`, the message that names another broker. A broker sends it only to a client that set the bit.
-- **A frame layout can run either way**, so both sides state it. A subscriber that wants each record's append time offers `FLAG_EVENT_BATCH_TIMESTAMPS`, and the broker gives it that [frame shape](../part2/fanout.md#one-envelope-encoded-once). A subscriber that did not offer the flag gets the frame without the field.
+A request runs client to broker, so the broker advertises it.
+`FEATURE_CACHE_DELETE` says the broker has a handler for `cache_delete`, and a client sends that request only to a broker that set the bit.
+A message runs broker to client, so the client offers it.
+`FEATURE_REDIRECT` says the client can read `not_leader`, the message that names another broker, and a broker sends it only to a client that set the bit.
+A frame layout can run either way, so both sides state it.
+A subscriber that wants each record's append time offers `FLAG_EVENT_BATCH_TIMESTAMPS`, and the broker gives it that [frame shape](../part2/fanout.md#one-envelope-encoded-once).
+A subscriber that did not offer the flag gets the frame without the field.
 
 A broker also advertises only what it can really serve.
-One with no durable storage does not offer consumer groups: a group's position would be lost at every restart.
+One with no durable storage does not offer consumer groups, because a group's position would be lost at every restart.
 One that is not in a cluster does not offer `topology`, the request that lists a cluster's brokers.
 
-A request type the broker does not know used to end its read loop, and the connection with it.
+A request type the broker did not know used to end its read loop, and the connection with it.
 `FEATURE_UNSUPPORTED` changed that: a broker that sets it answers an unknown request with an `unsupported` message and reads on.
 Every 0.8 broker sets it, so a request added from here on does not always need a bit of its own.
 
 ### The baseline
 
 Felix 0.8 starts fresh, with no upgrade path from 0.7.
-So the bits that existed when 0.8 was cut are no longer optional.
+So we made the bits that existed when 0.8 was cut mandatory.
 They are the **baseline**:
 
 - A client must offer 13 of the 15 flags other than `FLAG_EXTENDED`, and all but three of the features.
@@ -132,51 +134,46 @@ flowchart TD
 
 <p class="figure-caption">The broker's side. A client below the baseline hears about the baseline, whatever its token.</p>
 
-The baseline buys a simpler protocol.
-Neither side keeps a fallback for a peer without a baseline bit, so those branches are gone from the code.
+The baseline buys a simpler protocol, because neither side keeps a fallback for a peer without a baseline bit and those branches are gone from the code.
 A broker always sends error codes, and a binary acknowledgement always carries its code on a failure and its offset on a success that has one.
 [Subscribing](../part2/subscribing.md) relied on this: every 0.8 client reads offsets and the lag report, because both are baseline bits.
 
 What stays optional are the bits a client asks for only when its application wants them, because each costs something on every frame it changes.
 There are six: the publisher and the append time on delivered events, acknowledgement only after the write, the same publisher and time on consumer group records, and record headers.
 
-The baseline is frozen.
-A bit added after 0.8 never joins it.
-If it did, a newer broker would refuse a 0.8 client for lacking a bit that did not exist when the client was built.
+We froze the baseline, and a bit added after 0.8 never joins it.
+If one did, a newer broker would refuse a 0.8 client for lacking a bit that did not exist when the client was built.
 
 ### After the baseline
 
-A new capability gets a new bit, and three rules keep older peers undisturbed.
+A new capability gets a new bit, and we hold to three rules so that older peers are undisturbed.
 
-**The offer itself must not change an old peer's bytes.**
+The offer itself must not change an old peer's bytes.
 A second word travels in its own JSON field, and only when it is not zero.
 A client with no extension to offer sends the `Auth` it always did.
 A broker gives its second word only to a client that set the marker bit, because any other client could not read it.
 
-**A sender uses a layout only where it was agreed.**
+A sender uses a layout only where it was agreed.
 The broker serves an extension only if the client offered it and the broker has it.
 A frame that sets `FLAG_EXTENDED` on a stream that agreed nothing is refused, as [Frames and flags](frames-and-flags.md#why-an-unknown-flag-is-refused) showed.
 
-**An optional field's absence means the old behaviour.**
-Most control messages are JSON, and a new field is added as optional.
-It is left out of the message unless it says something new.
+An optional field's absence means the old behaviour.
+Most control messages are JSON, so a new field is added as optional and left out of the message unless it says something new.
 For example, a broker tells a client how a stream maps keys to shards in a `routing` field.
 It sends the field only for a jump-hash stream, and absent means modulo, the only mapping that existed before the field did.
 So for a modulo stream the answer is byte for byte what it was before.
 
-Together these give the property in the chapter's title.
-Between two peers that have not agreed a feature, every frame is identical to the one they exchanged before the feature existed.
+Together these give the property in the chapter's title: between two peers that have not agreed a feature, every frame is identical to the one they exchanged before the feature existed.
 
 Unknown bits are treated by kind.
-An unknown feature bit in an offer is ignored: it names a request the reader will never use.
+An unknown feature bit in an offer is ignored, since it names a request the reader will never use.
 An unknown flag on a frame is refused, because it changes where the fields are.
 
 ### What `ORIGINAL_V1_FLAGS` was for
 
-Before negotiation existed, a broker answered `Auth` with a plain `ok` and no bits.
-A client had to read that silence somehow.
+Before negotiation existed, a broker answered `Auth` with a plain `ok` and no bits, and a client had to read that silence somehow.
 The only safe reading was the three flags that existed at the time, named `ORIGINAL_V1_FLAGS`.
-The constant was frozen so that no later bit could be assumed of a broker that never mentioned it.
+We froze the constant so that no later bit could be assumed of a broker that never mentioned it.
 
 In 0.8 no broker sends a plain `ok`, and a peer that does not negotiate is refused.
 The constant is still in felix-wire, still frozen, and no longer stands for anything a peer can send.
@@ -268,24 +265,24 @@ What to notice:
 
 ## What goes wrong if you get this wrong
 
-**Assuming a bit the other side never offered.**
+Assuming a bit the other side never offered goes wrong in both directions.
 A client that sent a new request to a broker without the feature would send a message type the broker cannot decode.
 A broker that sent a new field layout to a client without the flag would have its frame misread, field by field.
 Neither fails cleanly, which is why the stored words are consulted every time.
 
-**Letting the baseline grow.**
+Letting the baseline grow is just as bad.
 Suppose a release after 0.8 added its new flag to the client baseline.
 Every 0.8 client would then be refused by the newer broker, for lacking a bit that did not exist when it shipped.
 A rolling upgrade of the brokers would cut off every client that had not been upgraded first.
 The exercise below makes this mistake with a flag that already exists.
 
-**Always sending the second word.**
+Always sending the second word changes bytes an old peer never agreed to.
 A broker that sent `server_flags_ext` to every client would change the `AuthOk` an older client receives.
 Worse, a marker bit set for a client that cannot read the word behind it invites a layout that client never asked for.
 
-**A new field that is always written.**
-A field that is written even when it holds the old default changes every message, for every peer.
-The frames are no longer identical, and "old peers are unaffected" becomes something to test for each field instead of something true by construction.
+A new field that is always written does the same to every message.
+A field that is written even when it holds the old default changes the frames for every peer.
+Then "old peers are unaffected" becomes something to test for each field instead of something true by construction.
 
 ## Proving it
 

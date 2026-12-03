@@ -81,7 +81,7 @@ file = "services/felix-broker-service/src/serving/quic/preauth.rs"
 pattern = "pub(crate) const CREDENTIAL_EXPIRED_CLOSE_CODE: u32 = 2;"
 
 [[pin]]
-claim = "apart from a grace window of 30 seconds (`FELIX_REFRESH_REUSE_GRACE_SECONDS`)"
+claim = "a grace window of 30 seconds (`FELIX_REFRESH_REUSE_GRACE_SECONDS`)"
 file = "services/felix-controlplane-service/src/auth/refresh.rs"
 pattern = "const DEFAULT_REUSE_GRACE_SECONDS: i64 = 30;"
 

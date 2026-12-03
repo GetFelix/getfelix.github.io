@@ -7,12 +7,12 @@
 ## The short answer
 
 Old records leave a shard in two steps, and each step has its own rule.
-First the records are hidden: a trim record in the log sets a floor, and every read below it is refused.
-Then the disk is freed, by deleting whole sealed segments below the floor, oldest first.
+First a trim record in the log sets a floor that hides them, and every read below it is refused.
+Then the disk is freed by deleting whole sealed segments below the floor, oldest first.
 
-On a Raft shard, the leader alone decides where retention cuts, and proposes the trim as one Raft entry.
-Every member applies the floor at that entry, so all of them hide the same records.
-Each member then frees its own disk through a Raft log purge, never by deleting segments itself.
+On a Raft shard, we let the leader alone decide where retention cuts, and it proposes the trim as one Raft entry.
+Because every member applies the floor at that entry, they all hide the same records.
+Each member then frees its own disk through a Raft log purge and never deletes segments itself.
 
 *Following one record:* shard 2's stream keeps a bounded number of bytes.
 Long after `device-42`'s record at offset 41 was written, its segment falls outside the bound.
@@ -30,26 +30,27 @@ The leader trims past it, and a subscriber resuming at 41 is told the oldest off
 
 </div>
 
-A stream's retention has two optional bounds: a size and an age.
-The control plane holds them per stream, as `max_size_bytes` and `max_age_seconds`.
-A bound the stream leaves unset falls back to the broker's `FELIX_DURABLE_RETENTION_BYTES` or `FELIX_DURABLE_RETENTION_SECONDS`.
+With no bound and no trim, a durable log grows until the disk is full.
+You can give a stream's retention two bounds, a size and an age, and both are optional.
+The control plane holds them per stream, as `max_size_bytes` and `max_age_seconds`, and a bound the stream leaves unset falls back to the broker's `FELIX_DURABLE_RETENTION_BYTES` or `FELIX_DURABLE_RETENTION_SECONDS`.
 
-A bound never cuts inside a segment.
-It chooses whole sealed segments, from the oldest, and stops at the first one it must keep.
+[Recovery](recovery.md) trusts that valid bytes end at the end of the file, and it can because records are never rewritten.
+Cutting inside a segment would break that, so a bound never does it, and a segment is kept or dropped whole.
+A bound chooses whole sealed segments, starting from the oldest, and stops at the first one it must keep.
 The cut is one past the last record of the last segment chosen.
-Three rules shape that choice:
 
-- **The active segment is never chosen.** A log always keeps the records written since its last roll, however small the bound.
-- **The newest record decides a segment's age.** A segment goes only once every record in it is older than the bound.
-- **Age comes from the records, not the file system.** Each record carries a timestamp, so copying a directory does not reset the clock.
+We never let a bound choose the active segment, so however small the bound, a log keeps the records written since its last roll.
+A segment's age is decided by its newest record, which means the segment goes only once every record in it is older than the bound.
+We take that age from the records and not from the file system: each record carries a timestamp, so copying a directory does not reset the clock.
 
-Records are never rewritten, which is what lets [recovery](recovery.md) trust that valid bytes end at the end of the file.
-Cutting inside a segment would break that, so a segment is kept or dropped whole.
-
-Retention runs on its own timer, every `FELIX_DURABLE_RETENTION_INTERVAL_SECONDS`, never on an append.
-Deleting files is bulk work, and doing it on the publish path would make the publishes behind it wait for it.
+Deleting files is bulk work, and if it happened on the publish path, the publishes behind it would wait for it.
+So we run retention on its own timer, every `FELIX_DURABLE_RETENTION_INTERVAL_SECONDS`, never on an append.
 
 ### The trim hides, and every member agrees
+
+Members' clocks and segment sizes differ.
+If each one judged the bounds for itself, two of them could hide different prefixes and then serve different answers to the same read.
+So we have only the leader evaluate the bounds, and followers never do.
 
 ```mermaid
 flowchart TD
@@ -65,66 +66,59 @@ flowchart TD
 
 <p class="figure-caption">Retention on a Raft shard. Hiding is one agreed entry; freeing the disk is each member's own purge.</p>
 
-Only the leader evaluates the bounds.
-Followers never do, because their clocks and segment sizes differ.
-Two members that hid different prefixes would serve different answers to the same read.
-
-The leader's pass works out where the bounds would start the log.
+On each pass, the leader works out where the bounds would start the log.
 When that is past the current floor, it proposes a head trim to that offset.
-The trim is the same record a client's `trim_before` call writes, with the floor it sets.
+That trim is the same record a client's `trim_before` call writes, with the floor it sets.
 Two things refuse it: a fleet that has not finalized the fleet feature `raft_head_trim`, and a stream that holds atomic commits, which takes no trim at all.
 A pass that cannot trim counts `felix_broker_raft_retention_trims_refused_total`, and logs a warning when its reason changes.
 
 A client's trim is conditional on the tail, like a conditional publish.
-Retention's is not, because on a busy shard a publish would land first nearly every time, and a conditional trim would never succeed.
-Retention's trim does not need the condition either.
-The cut is at or below the tail the leader read, and the trim entry goes after every entry the leader holds.
-So the entry always lands past the floor it sets.
+If retention's trim were conditional too, a publish on a busy shard would land first nearly every time and the trim would never succeed, so we leave the condition off.
+Nor does retention need it.
+The cut is at or below the tail the leader read, and the trim entry goes after every entry the leader holds, which means the entry always lands past the floor it sets.
 
-A Raft log applies a trim's floor only once the trim entry is committed.
-A later leader may still cut an entry above the commit, and a floor from a cut entry would hide records nobody asked to hide.
+A later leader may still cut any entry above the commit, and a floor from a cut entry would hide records nobody asked to hide.
+That is why a Raft log applies a trim's floor only once the trim entry is committed.
 Once a member's commit passes the trim, it hides exactly what every other member hides.
 
 ### What a reader sees
 
-A read below the floor is refused, never served from wherever the log happens to start.
+A resuming subscriber needs to tell records that existed and are gone from records not written yet.
+So a read below the floor is refused, never served from wherever the log happens to start.
 A subscriber gets `subscribe_cursor_error` with the reason `too_old`, and `available` names the oldest offset still readable.
-That is how a resuming subscriber tells records that existed and are gone from records not written yet, which get `in_future`.
+Records not written yet get `in_future` instead.
 
-A subscriber asking for `earliest` keeps working on a trimmed stream.
-It means the oldest record still retained, so it starts at the first readable record.
+If you subscribe at `earliest`, a trimmed stream keeps working, because `earliest` means the oldest record still retained and you start at the first readable one.
 
 A follower may not yet hold a trim its leader has already answered.
-So before it serves a read from an offset, a follower asks the leader how far it must have applied, and waits.
+So before it serves a read from an offset, it asks the leader how far it must have applied, and waits.
 [Reading safely](../part5/reading-safely.md) covers that read index, and the leader's side of it.
 
 ### Freeing the disk is a purge
 
-A trim only hides records.
-Their bytes stay on disk until something deletes them, and on a Raft shard only a Raft log purge may.
+A trim only hides records, so their bytes stay on disk until something deletes them.
+You might expect the storage engine to delete the segments below the floor, but on a Raft shard only a Raft log purge may.
 
-The reason is that openraft, the Raft library, owns the start of a Raft log.
-It takes the log to start just after the entry it last purged.
+The reason is that openraft, the Raft library, owns the start of a Raft log, and it takes the log to start just after the entry it last purged.
 A log that started above that point would be missing entries openraft believes it holds.
 So the storage engine deletes no segment of a Raft log below a floor.
 
 On the same retention timer, every member purges in two steps:
 
-1. It writes and syncs a **stream snapshot** at a point below its floor. A snapshot is a small file that stands in for the log below that point, so a member that is far behind can start from it instead of from the dropped entries.
+1. It writes and syncs a **stream snapshot** at a point below its floor. A snapshot is a small file that stands in for the log below that point, so that a member that is far behind can start from it instead of from the dropped entries.
 2. It drops its Raft log up to that point.
 
-The order means the log never starts above the snapshot.
-A leader purges no further than what its live members have already received.
-So it does not force snapshots on members that are only slightly behind.
-A member that stopped answering is not waited for, so it cannot keep the leader's disk full.
+Doing them in that order means the log never starts above the snapshot.
+A leader also purges no further than what its live members have already received, so it does not force snapshots on members that are only slightly behind.
+Nor is a member that stopped answering waited for, so it cannot keep the leader's disk full.
 When it comes back behind the purge, it installs the leader's snapshot and keeps the floor that snapshot carries.
 
-The purge waits for the fleet feature `raft_stream_purge`.
-A build older than it refuses every stream snapshot, and would be stuck behind its leader after a purge.
-Every 0.8 cluster finalizes it by itself; only if the control plane logged that it gave up does a shard run without it, hiding what retention drops but keeping all of it on disk, until an operator finalizes it ([Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself)).
+A build that predates `raft_stream_purge` refuses every stream snapshot and would be stuck behind its leader after a purge, which is why the purge waits for the fleet feature `raft_stream_purge`.
+Every 0.8 cluster finalizes it by itself; only if the control plane logged that it gave up does a shard run without it, until an operator finalizes it ([Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself)).
+Such a shard hides what retention drops but keeps all of it on disk.
 
-The size bound counts hidden segments too, until a purge deletes them.
-So it keeps about that many bytes readable, not that many bytes on disk.
+Until a purge deletes them, hidden segments still count toward the size bound.
+So expect the bound to keep about that many bytes readable, which is not the same as that many bytes on disk.
 
 ## Try it
 
@@ -172,7 +166,7 @@ You should see something like:
 ```
 
 Three segments are sealed, and the last one is the active segment.
-`orders` has no retention bound yet, so a read from offset 0 still starts at the beginning:
+Because `orders` has no retention bound yet, a read from offset 0 still starts at the beginning:
 
 ```sh
 {{#include ../../labs/3.4-retention-hides-old-records/steps.sh:read-before}}
@@ -208,9 +202,8 @@ You should see something like:
 {{#include ../../labs/3.4-retention-hides-old-records/sample/refused.txt}}
 ```
 
-Neither read is served from wherever the log now starts.
-Each is refused, and the refusal names the oldest offset still readable.
-Your offsets may differ, but both refusals name the same one.
+Neither read is served from wherever the log now starts; each is refused, and the refusal names the oldest offset still readable.
+Your offsets may differ, but both of your refusals will name the same one.
 
 A reader that asks for `earliest` is not refused:
 
@@ -240,13 +233,13 @@ You should see something like:
 ```
 
 The three sealed segments are gone, and a stream snapshot stands in for the log below the purge.
-The bound is 1 MiB, but only about 200 KB is left.
-The newest sealed segment and the active one together were over the bound, a segment is kept or dropped whole, and the active segment is never chosen.
+The bound is 1 MiB, but you will find only about 200 KB left.
+That is because the newest sealed segment and the active one together were over the bound, a segment is kept or dropped whole, and the active segment is never chosen.
 The active segment is a few bytes longer than before, because the trim is a record in the log too.
 
 You have seen both steps from [The short answer](#the-short-answer).
 The leader's retention timer chose a cut at a sealed segment boundary and proposed a head trim, which hid everything below its floor.
-Then the member purged its Raft log below that floor, which is what freed the disk.
+Then the member freed the disk by purging its Raft log below that floor.
 
 ## The code
 
@@ -265,9 +258,9 @@ Listing: Whole sealed segments, oldest first, until the first one a bound keeps.
 What to notice:
 
 - The candidates are sealed segments only, so the active segment cannot be chosen.
-- The loop `break`s at the first segment no bound drops. Retention only ever cuts from the head, so it never leaves a gap.
-- An unreadable timestamp keeps the segment. Missing evidence is never a reason to delete.
-- A segment a trim already hides is taken without reading it. An age bound does not reread hidden segments on every pass.
+- The loop `break`s at the first segment no bound drops. Retention only ever cuts from the head, and so it never leaves a gap.
+- An unreadable timestamp keeps the segment, since we never treat missing evidence as a reason to delete.
+- A segment a trim already hides is taken without reading it, which spares an age bound from rereading hidden segments on every pass.
 
 `DiskLog::retention_cut`, in `crates/server/felix-storage/src/disk_log/retention.rs`, turns that choice into an offset, and deletes nothing:
 
@@ -294,8 +287,8 @@ Listing: The leader reads the stream's bounds and proposes a trim only when the 
 
 What to notice:
 
-- The pass asks for the cut, not a deletion. On a Raft log, the trim it proposes next is the only way retention acts.
-- A cut at or below the floor is nothing to do, so an idle shard proposes no entry on every tick.
+- The pass asks only for the cut and deletes nothing itself. On a Raft log, the trim it proposes next is the only way retention acts.
+- When the cut is at or below the floor there is nothing to do, so an idle shard doesn't propose an entry on every tick.
 
 ### The storage engine stands aside
 
@@ -311,8 +304,8 @@ Listing: A Raft log's floor stays logical. Its segments leave only through a pur
 
 What to notice:
 
-- The first check returns before anything is read or locked. On a Raft log, everything after it is skipped.
-- On any other log, deletion stops at `delete_bound`, below the trim record that set the floor. So the floor can always be read back.
+- The first check returns before anything is read or locked, so a Raft log skips everything after it.
+- On any other log, deletion stops at `delete_bound`, below the trim record that set the floor, so that the floor can always be read back.
 
 ### Each member purges
 
@@ -328,30 +321,26 @@ Listing: The purge point: below the floor, applied here, and on a leader, receiv
 
 What to notice:
 
-- `floor.checked_sub(1)?` puts the purge strictly below the floor. With no floor, there is nothing to purge.
-- `last_applied` bounds it too: a member never purges past what it has applied.
-- On a leader, only members in `live` are counted. A member that stopped answering does not hold the purge back.
+- `floor.checked_sub(1)?` puts the purge strictly below the floor, and with no floor there is nothing to purge.
+- `last_applied` bounds it too, so a member never purges past what it has applied.
+- A leader counts only the members in `live`, which is how a member that stopped answering is kept from holding the purge back.
 
 ## What goes wrong if you get this wrong
 
-**Followers that judge retention for themselves.**
-Each member would cut at its own segment boundaries, by its own clock.
-A record readable on one member would be refused on another, and a client's answer would depend on which broker served it.
+If followers judged retention for themselves, each member would cut at its own segment boundaries, by its own clock.
+A record readable on one member would be refused on another, so the answer a client got would depend on which broker served it.
 
-**A Raft log that deletes its own segments.**
-The log would start above the point openraft last purged.
+A Raft log that deleted its own segments would start above the point openraft last purged.
 openraft would still believe it holds the entries in between, which are gone.
 The exercise below makes exactly this change.
 
-**Deleting segments out of order.**
-A power loss can keep a newer unlink and undo an older one, unless each is synced before the next.
-The surviving segments would then have a gap in their offsets, and recovery refuses a gap as corruption.
-So segments go oldest first, with a directory sync after each.
+Order matters when segments are deleted, because a power loss can keep a newer unlink and undo an older one unless each is synced before the next.
+The surviving segments would then have a gap in their offsets, which recovery refuses as corruption.
+So segments go oldest first, with a directory sync after each one.
 A crash mid-pass leaves a longer log, never a gap.
 
-**Age taken from the file system.**
 Copying or restoring a directory resets a file's times.
-A bound read from them would keep data far too long, or drop data at once.
+If a bound took age from those, it would keep data far too long, or drop data at once.
 
 ## Proving it
 
@@ -389,11 +378,11 @@ It commits a trim to offset 25, forces a retention pass, and checks that the log
  right: 0
 ```
 
-No read goes wrong: the floor still refuses everything below 25.
-What breaks is that the log now starts at 24, though openraft has purged nothing and takes it to start at 0.
+No read goes wrong, since the floor still refuses everything below 25.
+The damage is that the log now starts at 24, though openraft has purged nothing and takes it to start at 0.
 Revert the change when you are done.
 
-**What an operator would see.** Nothing at first, because reads below the floor are refused either way. The disk would shrink sooner than the docs say it should, and the log would no longer hold entries its Raft group counts on.
+**What an operator would see.** Nothing at first, because reads below the floor are refused either way. But the disk would shrink sooner than the docs say it should, and the log would no longer hold entries its Raft group counts on.
 
 ## Operating notes
 
@@ -416,5 +405,5 @@ Revert the change when you are done.
 ## What comes next
 
 Retention is deletion the log chose.
-[When a flush fails](when-a-flush-fails.md), the next chapter, is about bytes the log did not choose to lose.
-It shows why one failed fsync stops a log for good, and how its shard gets a new copy.
+The next chapter, [When a flush fails](when-a-flush-fails.md), is about bytes the log did not choose to lose.
+It shows why one failed fsync stops a log for good and how its shard gets a new copy.

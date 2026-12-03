@@ -56,12 +56,12 @@ file = "crates/protocol/felix-wire/src/client/message.rs"
 pattern = "/// For `too_old`, the oldest offset still retained. For `in_future`,"
 
 [[pin]]
-claim = "The purge waits for the fleet feature `raft_stream_purge`."
+claim = "the purge waits for the fleet feature `raft_stream_purge`"
 file = "crates/server/felix-common/src/fleet.rs"
 pattern = "pub const RAFT_STREAM_PURGE: FleetFeature = FleetFeature::new(\"raft_stream_purge\");"
 
 [[pin]]
-claim = "The purge waits for the fleet feature `raft_stream_purge`."
+claim = "the purge waits for the fleet feature `raft_stream_purge`"
 file = "services/felix-broker-service/src/shards/raft/retention.rs"
 pattern = ".supports(felix_common::fleet::RAFT_STREAM_PURGE)"
 

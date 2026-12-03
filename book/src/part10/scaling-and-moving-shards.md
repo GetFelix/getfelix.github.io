@@ -14,23 +14,22 @@
 
 ## The short answer
 
-To scale a cluster, you change a broker's state, not where its shards live.
-Placement, which runs on the control plane every few seconds, writes the moves that follow from it.
+To scale a cluster, you change a broker's state, not where its shards live, and placement, which runs on the control plane every few seconds, writes the moves that follow.
 A new broker that registers gets shards by the balance rules.
-A broker you mark draining loses its leaderships first and its copies after, while it keeps serving.
+A broker you mark draining keeps serving while it loses its leaderships first and its copies after.
 A broker that dies keeps its copies on paper for five minutes, in case it comes back, and only then are they copied elsewhere.
-To move one shard yourself, `felixctl shard move` writes the same kind of step placement would, and is refused where the shard's Raft group could not carry it out.
+You can also move one shard yourself with `felixctl shard move`, which writes the same kind of step placement would and is refused where the shard's Raft group could not carry it out.
 A stream's shard count and replication factor are fixed when it is created.
 
 ## How it works
 
-[Leadership, membership and moves](../part5/leadership-membership-and-moves.md) showed the mechanism: the control plane writes a preferred leader and a target set, and the group's own leader carries out each change through its log.
-This chapter is the operator's side: what you do, what placement writes in answer, and what to watch.
+In [Leadership, membership and moves](../part5/leadership-membership-and-moves.md) you saw how a change happens, with the control plane writing a preferred leader and a target set and the group's own leader carrying out each change through its log.
+Here you are the operator, so we follow what you do, what placement writes in answer, and what to watch.
 
 ### A broker's lifecycle
 
-The control plane keeps one record per broker, with a **lifecycle**: `live`, `draining`, `down` or `left`.
-Only two of those moves are yours to make.
+The control plane keeps one record per broker, and that record has a **lifecycle**, which is `live`, `draining`, `down` or `left`.
+Only two of the moves between those states are yours to make.
 
 ```mermaid
 stateDiagram-v2
@@ -50,34 +49,33 @@ stateDiagram-v2
 
 <p class="figure-caption">A broker's lifecycle in the control plane. An operator moves a broker only between live and draining, and deletes a record that nothing names.</p>
 
-A `PATCH /v1/nodes/{id}` may move a broker between `live` and `draining`, and nothing else.
-`down` and `left` are observed, never set.
+We let a `PATCH /v1/nodes/{id}` move a broker between `live` and `draining` and nothing else; `down` and `left` are things the control plane observes, never things you set.
 Every registration sets the lifecycle to `live`.
 
 ### Adding a broker
 
-Start the new broker with a node id no other broker uses, the same control-plane URL as the others, a control-plane credential that holds `node.manage` on its own node id (`node:<id>`) or on `cluster:*`, and its zone if the cluster uses zones.
+A new broker holds no copy of anything, and only a member of a group can lead that group.
+To get it into the cluster, start it with a node id no other broker uses and the same control-plane URL as the others.
+It also needs a control-plane credential that holds `node.manage` on its own node id (`node:<id>`) or on `cluster:*`, and its zone if the cluster uses zones.
 [Configuration, startup and shutdown](configuration-and-lifecycle.md) covers the settings.
 Once it registers it is `live`, and the next placement pass may use it.
 Passes run every 5 seconds by default (`FELIX_SHARD_RECONCILE_INTERVAL_MS`).
 
-A new broker holds no copy of anything, and only a member of a group can lead it.
-Placement uses two rules.
+Placement then works from two rules, and for each shard it counts how many shards each live broker leads, for that stream and in total.
+The first rule moves leadership within a set.
+If a member of the shard's set leads two or more fewer than the current leader, placement names that member the preferred leader, evening out each stream first and then the totals.
+We ask for a gap of two so that two brokers don't trade one shard back and forth.
 
-**Leadership within a set.** For each shard, placement counts how many shards each live broker leads, for that stream and in total.
-If a member of the shard's set leads two or more fewer than the current leader, placement names that member the preferred leader.
-It evens out each stream first, then the totals.
-The gap of two stops two brokers trading one shard back and forth.
-
-**A seat outside the set.** If no member qualifies, but a live broker outside the set leads two or more fewer, placement writes one step that gives that broker a follower's seat and names it leader.
+The second rule reaches outside the set.
+If no member qualifies, but a live broker outside the set leads two or more fewer, placement writes one step that gives that broker a follower's seat and names it leader.
 The group's leader adds the new copy as a learner, swaps the follower out once the copy has caught up, and then hands leadership over.
 This `raft_replace` step is how a new broker gets its first shards.
-A one-copy shard has no follower to swap, so it moves the way an operator's move does: the set grows to two, then shrinks to the new broker.
-Because that copies a whole log, placement only does it where the cluster's totals also improve.
+A one-copy shard has no follower to swap, so it moves the way an operator's move does, with the set growing to two and then shrinking to the new broker.
+That copies a whole log, which is why we only have placement do it where the cluster's totals also improve.
 
 ### The pace of a rebalance
 
-Several limits keep a new broker from setting off many elections at once.
+A new broker could set off many elections at once, and several limits hold that back.
 
 | Limit | Value |
 | --- | --- |
@@ -86,10 +84,9 @@ Several limits keep a new broker from setting off many elections at once.
 | How often a pass runs | `FELIX_SHARD_RECONCILE_INTERVAL_MS`, 5 seconds by default |
 | Hand-overs per broker | 8 in flight, 20 started per second ([Leadership, membership and moves](../part5/leadership-membership-and-moves.md#pacing-so-a-group-does-not-churn)) |
 
-Balance also stops for the whole cluster while it is **recovering**.
-That means any broker is `down` or `left` and was last heard from less than the [restore delay](#a-broker-that-died) ago.
-Failover is busy opening that broker's shards, and a leader change for balance would add to it.
-Drains, replacements and your own moves go on, so a new broker added just after another one died waits up to five minutes before it gets shards.
+After a broker dies, failover is busy opening its shards, and a leader change for balance would add to that work.
+So balance also stops for the whole cluster while it is **recovering**, meaning that some broker is `down` or `left` and was last heard from less than the [restore delay](#a-broker-that-died) ago.
+Drains, replacements and your own moves go on, but if you add a new broker just after another one died, it waits up to five minutes before it gets shards.
 `felixctl placement plan` shows each held shard as waiting with `a broker is down or a copy is being restored; moves for balance wait until that is over`.
 
 New shards are placed as [The control plane](../part5/the-control-plane.md) described.
@@ -97,16 +94,16 @@ For 10 seconds after the first broker registered (`FELIX_PLACEMENT_SETTLE_MS`), 
 
 ### Draining a broker
 
-Drain a broker before you take it down for maintenance:
+Before you take a broker down for maintenance, drain it:
 
 ```sh
 felixctl node drain broker-2
 ```
 
 This is `POST /v1/nodes/broker-2/drain`, and needs `node.manage` on `node:broker-2` or on `cluster:*`.
-A broker that is `down` or `left` is refused with 409.
+You can't drain a broker that is `down` or `left`; the request is refused with 409.
 
-The broker keeps serving, nothing new is placed on it, and placement moves what it has in two phases.
+A draining broker keeps serving and gets nothing new, while placement moves what it already has in two phases.
 
 ```mermaid
 flowchart TD
@@ -124,14 +121,15 @@ flowchart TD
 
 <p class="figure-caption">What a drain writes for one shard. Leadership goes first; the copy goes on a later pass, as a follower.</p>
 
-**Leaderships first.** Every shard the draining broker leads gets a new preferred leader among the live members: the one the group last reported electing if there is one, otherwise the member leading fewest.
+Leaderships go first.
+Every shard the draining broker leads gets a new preferred leader among the live members: the one the group last reported electing if there is one and otherwise the member leading fewest.
 The group's leader then hands over, by the rules in [Leadership, membership and moves](../part5/leadership-membership-and-moves.md#handing-leadership-over).
 
-**Copies after.** On later passes, each seat the broker still holds as a follower is swapped for a live broker outside the set.
-The newcomer is the one holding fewest shards, preferring a zone the staying members lack.
+The copies follow on later passes, as each seat the broker still holds as a follower is swapped for a live broker outside the set.
+The newcomer is the broker holding fewest shards, preferring a zone the staying members lack.
 A swap needs every other member serving and the group settled on its current set, so each shard makes one set change at a time.
 
-A swap waits, and the plan says why, when nothing can take the seat:
+Sometimes nothing can take the seat, so a swap has to wait, and the plan tells you why:
 
 | `felixctl placement plan` says | Meaning |
 | --- | --- |
@@ -139,66 +137,65 @@ A swap waits, and the plan says why, when nothing can take the seat:
 | `a copy must move off a broker that is draining; waiting for broker-3 to serve before replacing it` | Another member is down; the joint change needs it |
 | `waiting for a move slot` | This pass spent its 16 set changes |
 
-To watch a drain finish, first wait until the broker leads nothing:
+A drain can look finished before it is, so judge it by the assignments: it is done when none names the broker.
+To watch it get there, first wait until the broker leads nothing:
 
 ```sh
 felixctl shard ls --leader broker-2
 ```
 
-Then wait until no assignment names it as a follower either.
-`felixctl shard ls --json` lists `leader` and `replicas`.
+Then wait until no assignment names it as a follower either, which you can check in the `leader` and `replicas` that `felixctl shard ls --json` lists.
 On each broker, the gauge `felix_broker_raft_shards_off_placement` counts groups whose voters are not yet the brokers placement names, and falls to zero as the swaps land.
-It also reads zero before placement has written any swap, so zero alone does not mean the drain is done.
-`felixctl shard moves` lists only an operator's leader moves on Raft shards; a drain's swaps do not appear there.
-An empty list does not mean the drain is done either.
-The assignments are the test: the drain is done when none names the broker.
+But it also reads zero before placement has written any swap, so zero alone does not mean the drain is done.
+Nor does an empty list from `felixctl shard moves`, which lists only an operator's leader moves on Raft shards, so a drain's swaps never appear there.
 
-Cancel a drain by setting the broker back to live:
+To cancel a drain, set the broker back to live:
 
 ```sh
 curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"lifecycle":"live"}' http://controlplane:8443/v1/nodes/broker-2
 ```
 
-A restart cancels a drain too, because registering sets `live`.
-Drain again after restarting a broker you meant to empty.
+A restart cancels a drain too, because registering sets `live`, so if you restart a broker you meant to empty, drain it again.
 
-A broker told to stop drains itself but waits only for its leaderships; see [Configuration, startup and shutdown](configuration-and-lifecycle.md).
+A broker told to stop also drains itself, but it waits only for its leaderships; see [Configuration, startup and shutdown](configuration-and-lifecycle.md).
 
 ### What clients see
 
-A drain is a series of hand-overs and membership changes.
+A drain is a series of hand-overs and membership changes, and clients notice some of them.
 During a hand-over, publishers see a short run of retryable refusals, and the cluster client resends each publish to the new leader, as [The cluster client](../part7/the-cluster-client.md) showed.
 A subscriber on a broker that stops leading the shard gets `shard_moved` and resumes elsewhere without gaps or repeats, as [Subscribing across brokers](../part7/subscribing-across-brokers.md) showed.
-A swap of a follower, with the leader staying put, is invisible to clients.
+When only a follower is swapped and the leader stays put, clients see nothing.
 
 ### Removing a broker for good
+
+Removing a broker without draining it leaves the shards it followed a copy short, so go in this order:
 
 1. Drain it, and wait until no assignment names it, as leader or as follower.
 2. Stop the process. On its way down it deregisters, and its lifecycle becomes `left`.
 3. Delete its record: `DELETE /v1/nodes/broker-2`.
 
-The delete is refused with 409 while the broker is `live` or `draining`, and while any shard names it, because an assignment is the only record of where a copy is.
-`felixctl` has no command for it.
+The delete is refused with 409 while the broker is `live` or `draining`, and also while any shard names it, because an assignment is the only record of where a copy is.
+`felixctl` has no command for the delete.
 
 ### A broker that died
 
 A broker that stops sending heartbeats is marked `down` once the expiry timeout passes, 15 seconds by default.
-What happens next depends on the shard.
+What that costs depends on what it held for each shard.
+Where it led, the group elects a new leader if a majority is up, and placement names the member it elected.
+Where it was a follower, its seat stays in the set and the shard runs one copy short.
+And a shard whose only copy it held has to wait for it to return; [Backup, restore and disaster recovery](backup-and-restore.md) covers what to do when it will not.
 
-- **It led a shard.** The group elects a new leader if a majority is up, and placement names the member it elected.
-- **It was a follower.** Its seat stays in the set, and the shard runs one copy short.
-- **It held the only copy.** The shard waits for the broker to return. [Backup, restore and disaster recovery](backup-and-restore.md) covers what to do when it will not.
-
-The follower's seat is given away only once the broker has been down or gone for the **restore delay**, `restore_after_millis` in the control plane's move policy, set by `FELIX_SHARD_RESTORE_AFTER_MS`.
+A restarted broker only has to reopen its log and catch up on what it missed, whereas a replacement copies the whole log to a new broker.
+That is why a follower's seat is given away only once the broker has been down or gone for the **restore delay**, `restore_after_millis` in the control plane's move policy, set by `FELIX_SHARD_RESTORE_AFTER_MS`.
+It is also why that delay is minutes, not seconds.
 Its default is five minutes.
 After that, placement swaps the lost seat for a live broker, through the same membership change a drain uses, and lost seats go before draining ones.
 
-The delay is minutes, not seconds, because a restarted broker reopens its log and catches up on what it missed, while a replacement copies the whole log to a new broker.
-A delay shorter than a restart makes every rolling restart copy every shard once for each broker restarted.
-Setting `FELIX_SHARD_RESTORE_AFTER_MS` to `0` never replaces a lost follower at all; a set short of its factor is still topped up.
+If the delay is shorter than a restart, every rolling restart copies every shard once for each broker restarted.
+Setting `FELIX_SHARD_RESTORE_AFTER_MS` to `0` never replaces a lost follower at all, though a set short of its factor is still topped up.
 
-Once its seats are replaced, nothing names it, and you can delete its record.
+Once the dead broker's seats are replaced, nothing names it, and you can delete its record.
 If its disk is gone for good, `felixctl node declare-dead` records that, which [Re-forming a group](../part5/re-forming-a-group.md) relies on.
 
 ### Moving one shard by hand
@@ -209,9 +206,9 @@ felixctl shard move orders 0 --to broker-3 --dry-run
 felixctl shard move sessions 2 --to broker-3 --cache
 ```
 
-This is `POST /v1/shard-moves` with a body naming `tenant_id`, `namespace`, `stream`, `shard`, `kind` (`stream` or `cache`), `destination` and `dry_run`.
-It needs `node.manage` on `cluster:*`.
-A pause does not hold it: pausing placement is how you keep placement's own moves out of the way while you move shards yourself.
+This is `POST /v1/shard-moves` with a body naming `tenant_id`, `namespace`, `stream`, `shard`, `kind` (`stream` or `cache`), `destination` and `dry_run`, and it needs `node.manage` on `cluster:*`.
+While you move shards yourself, you may want placement's own moves out of the way.
+Pausing placement does that, and the pause does not hold your move.
 
 The answer names the step written, and `felixctl` prints it with the new assignment:
 
@@ -223,9 +220,9 @@ The answer names the step written, and `felixctl` prints it with the new assignm
 
 When brokers report zones, the answer also says how many zones the shard's copies span before and after.
 
-Placement may move your shard again to keep leadership even; pause it to keep an uneven layout.
-A move cannot be cancelled: `felixctl shard move cancel` always answers `not_moving` on a shard with an assignment, because each step is one membership change the group commits.
-Move the shard back instead.
+Placement may later move your shard again to keep leadership even, so if you want to keep an uneven layout, pause placement.
+You also can't cancel a move, because each step is one membership change the group commits.
+`felixctl shard move cancel` always answers `not_moving` on a shard with an assignment, and the way back is to move the shard back.
 
 ### When a move is refused
 
@@ -242,16 +239,14 @@ Every refusal is a 409, except an unknown shard or node, which is 404.
 ### Zones and placement labels
 
 A broker registers a zone from `FELIX_NODE_ZONE`.
-A broker without one counts as a failure domain of its own, so a cluster that reports no zones is as spread as it can be.
-A replacement prefers a zone the staying members lack, and a balance swap never leaves a spread set short of a zone.
-Placement does not move a follower only to spread zones.
+A broker without one counts as a failure domain of its own, which means a cluster that reports no zones is as spread as it can be.
+A replacement prefers a zone the staying members lack, and a balance swap never leaves a spread set short of a zone, but placement does not move a follower only to spread zones.
 `felix_shards_zone_unspread` counts shards whose copies share a zone although brokers in another zone could hold them.
-An operator's move is never refused for zones, but one that narrows the spread logs a warning.
+An operator's move is never refused for zones, though one that narrows the spread logs a warning.
 
-A broker's labels are set at registration and by `PATCH`.
-Placement acts on two reserved ones, which the patch cannot change through `labels`:
+A broker's labels are set at registration and by `PATCH`, and placement acts on two reserved ones, which the patch cannot change through `labels`:
 
-- `felix.dev/node-role=internal`, from `FELIX_NODE_ROLE=internal`, holds no tenant shard. Placement treats such a broker as draining. The patch's `internal` field changes it.
+- `felix.dev/node-role=internal`, from `FELIX_NODE_ROLE=internal`, holds no tenant shard; placement treats such a broker as draining. The patch's `internal` field changes it.
 - `felix.dev/node-storage=none` marks a broker with no durable storage.
 
 The patch's `capacity.max_shards` caps the roles a broker holds, leaders and followers counted alike.
@@ -260,23 +255,21 @@ The patch's `capacity.max_shards` caps the roles a broker holds, leaders and fol
 
 A broker started without `FELIX_DURABLE_STORAGE_DIR` registers with `felix.dev/node-storage=none`.
 Placement gives it no durable stream's shard and no cache's shard, so it holds only in-memory stream shards.
-An in-memory shard has one owner and no log, so moving one is a single write naming a new owner, counted as `owner_replaced`.
+An in-memory shard has one owner and no log, which makes moving one a single write naming a new owner, counted as `owner_replaced`.
 Nothing is copied, and the new owner starts empty.
 
 ### Changing a stream's shape
 
-`PATCH` on a stream takes retention, consistency, delivery, durability and its mount.
-It has no field for the replication factor or the shard count, so neither can change after creation at this release.
+At this release you can't change a stream's replication factor or shard count after creating it.
+`PATCH` on a stream takes retention, consistency, delivery, durability and its mount, and has no field for either of those two.
 [Keys and shards](../part1/keys-and-shards.md) explains why the shard count is fixed.
 
 ## Try it
 
 Start a three-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows, with `felix-cluster up --nodes 3 --shards 3 --replication-factor 2`.
 
-One limit first.
-`felix-cluster up` runs placement only while the cluster starts.
-So on this cluster a drain is recorded, and you can see what placement would write, but nothing moves.
-That makes it a good place to learn what an unfinished drain looks like.
+This cluster has one limit, which is that `felix-cluster up` runs placement only while the cluster starts.
+A drain is recorded here and you can see what placement would write, but nothing moves, which makes it a good place to learn what an unfinished drain looks like.
 
 List the brokers and the shards:
 
@@ -307,8 +300,7 @@ You should see something like:
 
 That token may view brokers, but not manage them.
 
-Each broker's own credential holds `node.manage` on itself.
-On this local, throwaway cluster, you can borrow `broker-2`'s from its data directory.
+Each broker's own credential holds `node.manage` on itself, and on this local, throwaway cluster you can borrow `broker-2`'s from its data directory.
 In a deployment, use an operator's credential.
 
 ```sh
@@ -321,8 +313,7 @@ You should see something like:
 {{#include ../../labs/10.5-drain-a-broker/sample/drain.txt}}
 ```
 
-Only the lifecycle and the `ELIGIBLE` column changed.
-The broker is still running and still sending heartbeats.
+Only the lifecycle and the `ELIGIBLE` column changed, and the broker is still running and still sending heartbeats.
 
 Ask what a placement pass would write now:
 
@@ -336,9 +327,8 @@ You should see something like:
 {{#include ../../labs/10.5-drain-a-broker/sample/plan.txt}}
 ```
 
-This is the first phase from earlier in the chapter: leadership goes first.
-`raft_leader` names the other member of the group as leader.
-The plan is a preview, and no pass here will write it.
+This is the drain's first phase, with `raft_leader` naming the other member of the group as leader.
+The plan is only a preview, and no pass here will write it.
 
 Publish six records with different keys, then read all three shards.
 The seventh record is `felix-cluster`'s own probe:
@@ -369,14 +359,12 @@ You should see something like:
 {{#include ../../labs/10.5-drain-a-broker/sample/finished.txt}}
 ```
 
-It has not.
-`broker-2` still leads a shard, and an assignment still names it.
+It has not, because `broker-2` still leads a shard and an assignment still names it.
 Yet `shard moves` reports nothing, and the off-placement gauge reads zero on all three brokers.
-Neither proves a drain is done.
-The gauge compares each group's voters with the brokers placement has named, and placement has named nothing new.
+Neither proves a drain is done: the gauge compares each group's voters with the brokers placement has named, and placement has named nothing new.
 
 In a deployment you would repeat the first two commands until both print nothing.
-First `broker-2` would lead nothing, then its follower seat would be swapped to the broker outside the group, and no assignment would name it.
+First `broker-2` would lead nothing, and then its follower seat would be swapped to the broker outside the group, leaving no assignment that names it.
 Only then is it safe to stop the process.
 
 Cancel the drain.
@@ -394,9 +382,8 @@ You should see something like:
 
 The broker is eligible again, and the plan has nothing left to do.
 
-You saw the split this chapter describes.
 Draining only changes a broker's state.
-Placement turns that state into moves, and the groups carry them out, so judge a drain by what the assignments still say about the broker.
+Placement turns that state into moves and the groups carry them out, so judge a drain by what the assignments still say about the broker.
 
 ## The code
 
@@ -415,8 +402,8 @@ Listing: A follower's broker counts as lost once it is not serving and has been 
 What to notice:
 
 - `restore_after` is `None` when the variable is `0`, and then nothing is ever lost.
-- The clock is the time of the reports this pass reads. With no reports, nothing is copied.
-- A `draining` broker is serving, so it is never lost. The drain moves it instead.
+- The clock is the time of the reports this pass reads, so with no reports, nothing is copied.
+- A `draining` broker is serving, so it is never lost, and the drain moves it instead.
 
 ### When balance waits
 
@@ -452,31 +439,27 @@ What to notice:
 - Any member not serving gives `member_down`, before anything else is checked.
 - `seat_open` is the one-change-at-a-time rule. Its failure becomes `set_unsettled`.
 - A one-copy shard gets `grown`: the leader and the destination, shrunk once the destination votes.
-- `expected_generation` makes the write conditional, so a pass that changed the shard first wins.
+- `expected_generation` makes the write conditional, which means a pass that changed the shard first wins.
 
 ## What goes wrong if you get this wrong
 
-**A restore delay shorter than a restart.**
-Every broker restart in a rolling upgrade would count as a loss.
-Placement would copy each of its followers' logs to another broker, instead of letting it catch up in seconds.
+With a restore delay shorter than a restart, every broker restart in a rolling upgrade would count as a loss.
+Placement would copy each of its followers' logs to another broker instead of letting it catch up in seconds.
 
-**Balancing during a failover.**
-The brokers left are busy opening the dead broker's shards, and each hand-over for balance closes another shard for writes.
+If balance carried on during a failover, each hand-over it made would close another shard for writes while the brokers left were still busy opening the dead broker's shards.
 
-**Removing a broker without draining it.**
-Each shard it followed runs a copy short until the restore delay passes, and a shard that loses one more member in that window has lost its majority.
+And a broker removed without a drain leaves each shard it followed a copy short until the restore delay passes, with the majority gone if one more member is lost in that window.
 
 ## Proving it
 
-The placement tests build a cluster in memory and plan one pass, so they need no brokers:
+You don't need any brokers to run the placement tests, because they build a cluster in memory and plan one pass:
 
 ```sh
 cargo test -p felix-controlplane-service --lib cluster::placement::tests::
 ```
 
 In `tests/raft_leaders.rs`, `a_raft_follower_lost_past_the_delay_is_replaced` checks that a follower silent for one minute stays and one silent for ten is swapped.
-`a_raft_leader_balances_outside_its_set_only_while_nothing_recovers` is the balance hold.
-`a_raft_leader_balances_onto_a_broker_that_holds_no_seat` is a new broker getting shards.
+The balance hold is covered by `a_raft_leader_balances_outside_its_set_only_while_nothing_recovers`, and a new broker getting shards by `a_raft_leader_balances_onto_a_broker_that_holds_no_seat`.
 In `tests/raft_drain.rs`, `an_rf3_drain_moves_the_lead_then_the_copy` checks the drain's two phases, and `a_drain_moves_a_one_member_raft_shard_to_a_live_broker` the one-copy case.
 In `tests/operator.rs`, `an_operator_move_is_refused_where_placement_would_not_make_it` checks the refusals, including `member_down`.
 
@@ -506,9 +489,9 @@ Revert the change when you are done.
 
 <div class="in-production">
 
-**In production:** keep `FELIX_SHARD_RESTORE_AFTER_MS` above your longest broker restart. Its default is five minutes. See [Tuning](https://docs.getfelix.dev/deployment/scaling/#tuning).
+**In production:** we recommend keeping `FELIX_SHARD_RESTORE_AFTER_MS` above your longest broker restart. Its default is five minutes. See [Tuning](https://docs.getfelix.dev/deployment/scaling/#tuning).
 
-**Why:** It is how long a follower's broker may be gone before placement copies the shard to another broker. Set below a restart, a rolling restart copies every shard once per broker.
+**Why:** It is how long a follower's broker may be gone before placement copies the shard to another broker. If you set it below a restart, a rolling restart copies every shard once per broker.
 
 </div>
 
@@ -521,4 +504,4 @@ Revert the change when you are done.
 ## What comes next
 
 Moving shards keeps a cluster serving while brokers come and go, but only while a majority of each group survives.
-[Backup, restore and disaster recovery](backup-and-restore.md) covers what to do when it does not: a lost disk, a lost broker holding the only copy, or a lost cluster.
+When one doesn't, whether through a lost disk, a lost broker holding the only copy or a lost cluster, you need [Backup, restore and disaster recovery](backup-and-restore.md).

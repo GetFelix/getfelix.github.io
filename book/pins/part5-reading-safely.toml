@@ -11,12 +11,12 @@ file = "crates/server/felix-replication/src/raft/group.rs"
 pattern = "let patience = Duration::from_millis(self.pace.timers.election_max);"
 
 [[pin]]
-claim = "One round waits about one lease, 1.5 seconds by default."
+claim = "one round waits about one lease, 1.5 seconds by default."
 file = "crates/server/felix-replication/src/raft/runtime.rs"
 pattern = "lease: Duration::from_millis(1500),"
 
 [[pin]]
-claim = "One round waits about one lease, 1.5 seconds by default."
+claim = "one round waits about one lease, 1.5 seconds by default."
 file = "crates/server/felix-replication/src/raft/group.rs"
 pattern = "let round_limit = Duration::from_millis(timers.lease.max(timers.heartbeat)).min(patience);"
 
@@ -26,7 +26,7 @@ file = "crates/server/felix-broker/src/broker/subscribe.rs"
 pattern = "const PENDING_TRIM_WAIT: std::time::Duration = std::time::Duration::from_secs(5);"
 
 [[pin]]
-claim = "So it waits for the fleet feature `raft_follower_read`."
+claim = "So we hold it back behind the fleet feature `raft_follower_read`."
 file = "crates/server/felix-common/src/fleet.rs"
 pattern = "pub const RAFT_FOLLOWER_READ: FleetFeature = FleetFeature::new(\"raft_follower_read\");"
 

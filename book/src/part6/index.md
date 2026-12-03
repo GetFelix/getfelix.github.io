@@ -1,15 +1,20 @@
 # Part 6: Projections
 
 Part 1 claimed that a cache, a queue and a counter are each a way of reading a log.
-This part shows each one from the broker's side: what is written to the log, what is kept beside it, what is rebuilt after a restart or a change of leader, and which guarantees come from the log for free.
+A broker has to make that claim good, even after a restart or a change of leader.
+So this part takes the broker's side.
+It shows you, for each of them, what is written to the log, what is kept beside it, what is rebuilt after either event, and which guarantees come from the log for free.
 
-Chapters 6.1 to 6.3 are the cache shard's log: values, watches and counters.
-Chapters 6.4 and 6.5 are consumer groups, which keep their state in a stream shard's own log.
-Felix has decided that in 0.8.0 a group's claims will be held by the shard's leader instead of written to that log ([#3360](https://github.com/GetFelix/felix/issues/3360)), and both chapters say what that changes.
-Chapter 6.6 is the atomic commit, which writes an event and the state it changes as one record.
-The last two chapters are Kafka and MQTT, two protocols that are not Felix's own and read and write the same streams.
+Chapters 6.1 to 6.3 stay with the cache shard's log and take up values, watches and counters.
+Consumer groups follow in chapters 6.4 and 6.5.
+They keep their state in a stream shard's own log.
+However, we have decided that in 0.8.0 the shard's leader will hold a group's claims instead of writing them to that log ([#3360](https://github.com/GetFelix/felix/issues/3360)).
+Both chapters say what that changes.
+Chapter 6.6 is about the atomic commit, which writes an event and the state it changes as one record.
+Kafka and MQTT get the last two chapters.
+Neither protocol is Felix's own, but both read and write the same streams.
 
-The chapters stand on their own, apart from 6.2 and 6.3, which build on 6.1, and 6.5, which builds on 6.4.
+You can read most of these chapters on their own; the exceptions are 6.2 and 6.3, which build on 6.1, and 6.5, which builds on 6.4.
 Part 7 covers the same features from the client's side.
 
 | Chapter | The question it answers |

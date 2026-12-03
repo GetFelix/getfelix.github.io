@@ -51,7 +51,7 @@ file = "crates/server/felix-broker/src/queue/tracker.rs"
 pattern = "self.attempts.remove(&offset);"
 
 [[pin]]
-claim = "Dead letters at or above the new position are dropped from the set."
+claim = "Dead letters at or above the new position are dropped from the set"
 file = "crates/server/felix-broker/src/queue/table.rs"
 pattern = "state.dead.split_off(&to);"
 

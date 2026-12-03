@@ -1,7 +1,7 @@
 # Facts stated in book/src/part7/working-a-queue.md, each tied to the line of felix that proves it.
 
 [[pin]]
-claim = "A poll can ask the broker to wait for work, up to 30 seconds by default"
+claim = "a poll can ask the broker to wait for work, up to 30 seconds by default"
 file = "services/felix-broker-service/src/config/defaults.rs"
 pattern = "pub(super) const DEFAULT_GROUP_MAX_WAIT_MS: u64 = 30_000;"
 
@@ -16,7 +16,7 @@ file = "services/felix-broker-service/src/config/defaults.rs"
 pattern = "pub(super) const DEFAULT_GROUP_MAX_VISIBILITY_MS: u64 = 12 * 60 * 60 * 1000;"
 
 [[pin]]
-claim = "A group on a shard hands out at most 10,000 unsettled records at once"
+claim = "a group on a shard hands out at most 10,000 unsettled records at once"
 file = "crates/server/felix-broker/src/queue/reader.rs"
 pattern = "pub(crate) const DEFAULT_MAX_IN_FLIGHT: usize = 10_000;"
 

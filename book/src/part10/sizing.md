@@ -6,19 +6,18 @@
 
 ## The short answer
 
-A broker is sized by the shard copies it holds and the traffic through them.
-Count the copies first: every shard of every stream, cache and counter, times its replication factor, spread over the brokers.
-Then each resource follows from a mechanism an earlier chapter explained.
+What sizes a broker is the shard copies it holds and the traffic through them.
+So count the copies first: every shard of every stream, cache and counter, times its replication factor, spread over the brokers.
+Each resource then follows from a mechanism an earlier chapter explained.
 Disk is each shard's retention bound plus one segment.
 Memory is a set of bounded holders, most of which you can cap broker-wide, plus every cache shard's table.
 Open files are six per shard, plus a fixed cache of sealed segments and a reserve for sockets.
 CPU and network follow the publish rate for some work and the delivery rate for the rest.
-Felix gives the formulas, and publishes few measured numbers to put in them, so measure your own traffic before you buy hardware.
+We can give you the formulas, but we publish few measured numbers to put in them, so measure your own traffic before you buy hardware.
 
 ## How it works
 
-Every rule below comes from a chapter you have read.
-This chapter collects them, gives the arithmetic, and works one cluster through it.
+Every rule below comes from a chapter you have read, and here we collect them, give the arithmetic and work one cluster through it.
 
 ```mermaid
 flowchart LR
@@ -36,25 +35,26 @@ flowchart LR
 
 ### Shard copies on a broker
 
-A broker holds a copy of a shard whether it leads it or follows it, and whether or not anyone writes to it.
-So the first number is the copies per broker:
+An idle shard still costs you, because a broker holds a copy of it whether it leads it or follows it, and whether or not anyone writes to it.
+That makes the copies per broker the first number to work out:
 
 ```text
 copies on a broker  ~  sum over streams of (shards x replication factor) / brokers
 ```
 
-Cache and counter shards open a log each and count here too.
-The spread is even only when placement can make it so.
-Each broker has a ceiling, `max_shards`, which the control plane treats as unbounded unless you set it; placement refuses a move past it with `at_capacity`.
+Cache and counter shards open a log each, so they count here too.
+The copies spread evenly only when placement can make the spread even.
+Each broker also has a ceiling, `max_shards`, which the control plane treats as unbounded unless you set it, and placement refuses a move past it with `at_capacity`.
 
 How many shards a stream should have is a separate question, answered in [The kind of system Felix is](../part1/distributed-systems-primer.md#choosing-a-routing-key-and-a-shard-count).
-A stream's shard count is fixed when it is created.
-Give it at least as many shards as brokers you expect to lead it, and a few times that to leave room to grow.
+You can't change the answer later, because a stream's shard count is fixed when it is created.
+We suggest at least as many shards as brokers you expect to lead the stream, and a few times that to leave room to grow.
 
 ### Disk
 
-[Retention and trimming](../part3/retention-and-trimming.md) showed that retention deletes whole sealed segments and never the active one.
-So a shard's log on one broker settles near its retention bound, and can hold up to one more segment:
+A shard's log can take more disk than its retention bound says.
+[Retention and trimming](../part3/retention-and-trimming.md) showed why: retention deletes whole sealed segments and never the active one.
+So on each broker the log settles near the bound and can hold up to one more segment:
 
 ```text
 shard log on disk  ~  retention bound + FELIX_DURABLE_SEGMENT_BYTES
@@ -64,16 +64,16 @@ broker disk        ~  sum over copies on the broker of (shard log on disk)
 ```
 
 `FELIX_DURABLE_SEGMENT_BYTES` is 256 MiB by default.
-Retention runs every 60 seconds by default, so usage overshoots between passes.
-With neither retention setting, a log is never trimmed and grows without bound.
-Take the ingest figure from `rate(felix_storage_append_bytes_total[5m])`, which counts encoded bytes with their record headers.
+Retention runs every 60 seconds by default, which means usage overshoots between passes.
+If you set neither retention setting, a log is never trimmed and grows without bound.
+For the ingest figure, use `rate(felix_storage_append_bytes_total[5m])`, which counts encoded bytes with their record headers.
 
 One kind of stream breaks the formula.
 [Atomic commits and keyed state](../part6/atomic-commits-and-keyed-state.md) showed that a stream holding any commit takes no head trim: a client's trim is refused with `stream_has_commits`, and so is retention's.
-Its log only grows, so size its disk as its ingest rate times the life of the cluster.
+Its log only grows, so you have to size its disk as its ingest rate times the life of the cluster.
 
-Leave room for copies on the move too.
-A move, a restore or a drain builds a whole copy of a shard on another broker, so every broker needs room for a few shard logs; [Scaling and moving shards](scaling-and-moving-shards.md) covers when that happens.
+Copies on the move need room too.
+A move, a restore or a drain builds a whole copy of a shard on another broker, so leave every broker space for a few shard logs; [Scaling and moving shards](scaling-and-moving-shards.md) covers when that happens.
 
 ### Memory
 
@@ -81,12 +81,13 @@ A move, a restore or a drain builds a whole copy of a shard on another broker, s
 
 **In production:** set the broker-wide totals `FELIX_SUB_QUEUE_MAX_BYTES_TOTAL` and `FELIX_REPLAY_RING_MAX_BYTES_TOTAL`, then size the memory limit above the sum of every holder. See [Memory](https://docs.getfelix.dev/deployment/production/#memory).
 
-**Why:** The defaults favour throughput, and several are per subscriber or per stream shard, so the worst case multiplies by a count you do not control. A bound that fires shows up as counted drops, never as an out-of-memory kill.
+**Why:** The defaults favour throughput, and several are per subscriber or per stream shard, so the worst case multiplies by a count you do not control. When a bound fires, it shows up as counted drops, never as an out-of-memory kill.
 
 </div>
 
-Everything that holds record bytes in memory has a bound.
-Some are per subscriber or per shard, and the table gives the worst case for each:
+A limit that is safe for one subscriber can still get the broker killed when hundreds of slow ones reach it together and no broker-wide total is set.
+Everything that holds record bytes in memory has a bound, but some bounds are per subscriber or per shard, so they add up.
+The table gives the worst case for each:
 
 | What holds memory | Chapter | Worst case at the defaults | Broker-wide cap |
 | --- | --- | --- | --- |
@@ -97,26 +98,25 @@ Some are per subscriber or per shard, and the table gives the worst case for eac
 | Cache shard tables | [Caches](../part6/caches.md) | a little under 1 GiB of snapshot bytes per cache shard copy | none |
 | Idle Raft members | [Thousands of groups per broker](../part5/thousands-of-groups.md) | under 160 KB of heap each | none |
 
-**Subscriber queues** drop under the default overflow policy, `DropNew`.
+Subscriber queues that fill up drop, because the default overflow policy we chose is `DropNew`.
 A full queue costs its own subscriber a batch, counted in `felix_sub_queue_byte_dropped_total`, and nobody else waits.
-The total caps the queues and the writer lanes together.
+The broker-wide total caps the queues and the writer lanes together.
 
-**Replay rings** give up records when their bound is reached.
-That costs a resuming reader replay depth and never affects live delivery.
-A follower copy delivers to its own subscribers through the same ring, so count a ring for every stream shard copy, not only for leaders.
+A replay ring that reaches its bound gives up records, which costs a resuming reader replay depth and never affects live delivery.
+Count a ring for every stream shard copy and not only for leaders, because a follower copy delivers to its own subscribers through the same ring.
 
-**Raft tail caches** share one budget per broker, `TailBudget::DEFAULT_LIMIT_BYTES`.
-It is not a setting at this release.
-The limit is soft: an eviction pass empties idle logs first, and a log whose lock is busy is passed over until the next pass.
+All the Raft tail caches on a broker share one budget, `TailBudget::DEFAULT_LIMIT_BYTES`, which we haven't made a setting at this release.
+The limit is soft: an eviction pass empties idle logs first, and it passes over a log whose lock is busy until the next pass.
 
-**Cache shard tables** are the row to plan for.
-[Caches](../part6/caches.md) showed that every member holds its whole table in memory, so a cache shard costs this on every broker that holds a copy.
+Cache shard tables are the row to plan for.
+[Caches](../part6/caches.md) showed that every member holds its whole table in memory, so you pay for a cache shard on every broker that holds a copy.
 The bound is 1 GiB less a sixteenth, about 960 MiB, counted in the bytes a snapshot would write.
-A put past it is answered `cache_full`, and nothing frees a counter at 0.8, so a shard filled with counters stays full.
-The bound counts snapshot bytes, not heap bytes, and Felix publishes no ratio between them.
+A put past it is answered `cache_full`, and because nothing frees a counter at 0.8, a shard filled with counters stays full.
+The bound counts snapshot bytes, not heap bytes, and we publish no ratio between them.
 
 ### Open files
 
+A broker that runs out of file descriptors can't serve its next shard, and every shard it holds costs several.
 [Segments and the byte format](../part3/segments-and-the-byte-format.md#disk-and-open-files) listed the six files a shard's log keeps open: the active segment three times, its index, its durable mark and its directory.
 Sealed segments that were read stay open too, in one cache for the whole broker, which [Indexes and the read path](../part3/indexes-and-the-read-path.md#the-sealed-segment-cache) described.
 `FELIX_DURABLE_MAX_OPEN_SEALED_SEGMENTS` sizes it, 1,024 by default.
@@ -127,45 +127,44 @@ shards that fit  =  (open-file limit - 1,024 - sealed-segment cache) / 6
 ```
 
 At start, the broker raises its soft limit to the hard limit, reports the result as `felix_broker_open_file_limit`, and warns if the limit holds fewer than 2,000 shards.
-To hold 2,000 shards with the default cache, the hard limit must be at least 14,048.
-A limit of 65,536 holds 10,581.
+To hold 2,000 shards with the default cache, you need a hard limit of at least 14,048, and a limit of 65,536 holds 10,581.
 A shard past the limit is not served.
-The broker logs "shard could not open: the open-file limit is exhausted", keeps serving every shard it already holds, and tries again on its next pass.
+The broker logs "shard could not open: the open-file limit is exhausted", but it keeps serving every shard it already holds and tries again on its next pass.
 
 ### CPU and network
 
-[Fanout](../part2/fanout.md) gave the rule for CPU: a batch is encoded once and the frame shared, so encoding follows the publish rate.
-Writing the frames follows delivered messages, and TLS encrypts every byte once per subscriber on the way out.
-Compare `felix_tenant_published_messages_total` with `felix_tenant_delivered_messages_total` for your real fanout ratio.
+Publish rate alone won't tell you what a broker's CPU is doing.
+[Fanout](../part2/fanout.md) gave the rule: a batch is encoded once and the frame shared, so encoding follows the publish rate.
+Writing the frames, though, follows delivered messages, and TLS encrypts every byte once per subscriber on the way out.
+To find your real fanout ratio, compare `felix_tenant_published_messages_total` with `felix_tenant_delivered_messages_total`.
 
-Two pieces of the broker set how many cores it can use.
-A QUIC endpoint's driver is a single task, so a broker binds `FELIX_QUIC_LISTENERS` listeners; unset, that is half its cores, at least 1 and at most 4.
-On a broker with eight cores or more, the Raft groups run on one group thread per four cores, at most eight.
+How many cores a broker can use depends on two of its pieces.
+A QUIC endpoint's driver is a single task, so we have a broker bind `FELIX_QUIC_LISTENERS` listeners; unset, that is half its cores, at least 1 and at most 4.
+On a broker with eight cores or more, the Raft groups also run on one group thread per four cores, at most eight.
 
-A leader ships every record to each follower.
-So the network out of a broker is roughly:
+The network can carry more than you publish, since a leader ships every record to each follower.
+The traffic out of a broker is roughly:
 
 ```text
 network out  ~  payload bytes it delivers
               + (replication factor - 1) x bytes published to the shards it leads
 ```
 
-Size the network card for that, not for the publish rate alone.
+Size the network card for that sum, because the publish rate alone leaves out both the followers and the subscribers.
 
 ### Replication factor and zones
 
-A `Quorum` stream needs a majority of its copies.
-Replication factor 3 keeps writing with one broker down, and 5 with two.
-Factor 2 gains nothing on `Quorum`, since its majority is both copies.
 Factor 1 is one disk, and losing it loses the shard.
+A `Quorum` stream needs a majority of its copies, so replication factor 3 keeps writing with one broker down, and 5 with two.
+Factor 2 gains nothing on `Quorum`, because its majority is both copies.
 
-Each copy also costs a whole share of disk, open files and, for a cache, memory.
-So the replication factor multiplies every per-copy line above.
+Extra copies aren't free, either.
+Each one costs a whole share of disk, open files and, for a cache, memory, so the replication factor multiplies every per-copy line above.
 
-Placement spreads a shard's copies over **failure domains**.
+Copies that share a zone can all be hit by one outage, so placement spreads a shard's copies over **failure domains**.
 A broker's domain is the zone it registered with `FELIX_NODE_ZONE`, and a broker with no zone is a domain of its own.
-Run at least as many zones as the replication factor, or one zone's outage can take a majority.
-`felix_shards_zone_unspread` counts shards whose copies share a zone although live brokers in other zones could hold them.
+We recommend at least as many zones as the replication factor, since with fewer, one zone's outage can take a majority.
+To catch copies that could have been spread and weren't, watch `felix_shards_zone_unspread`, which counts shards whose copies share a zone although live brokers in other zones could hold them.
 
 ### A worked example
 
@@ -175,43 +174,39 @@ Three brokers in three zones run three things, all at replication factor 3:
 - `ledger`: 2 shards with atomic commits, 0.05 MiB/s in all.
 - `profiles`: a cache with 4 shards.
 
-With three brokers and three copies, every broker holds a copy of every shard: 12 + 2 + 4 = 18 copies.
+With three brokers and three copies, every broker holds a copy of every shard, which is 12 + 2 + 4 = 18 copies.
 
-**Disk.**
+Start with disk.
 An `orders` shard takes 0.1 MiB/s, so its bound is 0.1 x 86,400 = 8,640 MiB, and 8,896 MiB with one segment.
-Twelve copies are 106,752 MiB, about 104 GiB.
-Room for two shard logs in flight adds about 17 GiB.
+Twelve copies come to 106,752 MiB, about 104 GiB, and room for two shard logs in flight adds about 17 GiB.
 Each `ledger` copy grows 0.025 x 86,400 = 2,160 MiB a day and is never trimmed, so its two copies add about 4.2 GiB a day, about 1.5 TiB a year.
-Felix's docs give no disk formula for a cache shard, so measure `profiles` on a test broker.
+For `profiles`, Felix's docs give no disk formula for a cache shard, so you'll have to measure it on a test broker.
 
-**Memory.**
-With `FELIX_SUB_QUEUE_MAX_BYTES_TOTAL` at 2 GiB, the subscriber queues and lanes take at most 2,048 MiB, however many subscribers connect.
+For memory, set `FELIX_SUB_QUEUE_MAX_BYTES_TOTAL` to 2 GiB, and the subscriber queues and lanes take at most 2,048 MiB, however many subscribers connect.
 Without it, 300 subscriptions could pin 300 x 128 MiB, 37.5 GiB, before their lanes.
-Fourteen stream shard rings take up to 14 x 64 MiB = 896 MiB.
-The Raft tails take about 256 MiB, and publishes in flight 64 MiB.
-The four cache copies are the largest line: 4 x 960 MiB = 3,840 MiB if `profiles` fills.
-Eighteen idle members are under 3 MB.
+Fourteen stream shard rings take up to 14 x 64 MiB = 896 MiB, the Raft tails about 256 MiB, and publishes in flight 64 MiB.
+The largest line is the four cache copies, 4 x 960 MiB = 3,840 MiB if `profiles` fills, while eighteen idle members are under 3 MB.
 That is about 7,100 MiB of bounded holders.
-The rest of the process is not in any formula, so measure a broker under load and set the limit above both.
+No formula covers the rest of the process, so measure a broker under load and set the limit above both.
 
-**Open files.**
-18 x 6 + 1,024 + 1,024 = 2,156.
-The broker still warns below 14,048, so set the hard limit higher than that anyway.
+Open files come to 18 x 6 + 1,024 + 1,024 = 2,156.
+You should still set the hard limit higher than 14,048, because the broker warns below that.
 
-**Network.**
-Each broker leads about a third of `orders`, so 0.4 MiB/s arrives at it as leader and 2 x 0.4 = 0.8 MiB/s leaves for followers.
+On the network, each broker leads about a third of `orders`, so 0.4 MiB/s arrives at it as leader and 2 x 0.4 = 0.8 MiB/s leaves for followers.
 If five subscribers each read all of `orders`, spread evenly, each broker delivers 2 MiB/s more.
 
 ### What Felix has not measured
 
-Felix publishes few measured sizing numbers, because they depend on payload size, fanout and the device under the log.
+We publish few measured sizing numbers, because they depend on payload size, fanout and the device under the log.
 At this release:
 
-- There is no measured memory cost per cache entry. The bound is in snapshot bytes.
+- We have no measured memory cost per cache entry, only the bound in snapshot bytes.
 - The hardware bands in Felix's performance guide are labelled illustrative, not measured.
-- What a Raft member keeps after a burst of writes is reported by a nightly run with no bound, and Felix's design document quotes no figure for it yet.
-- Idle members are measured: a test in CI fails if one takes more than 160 KB of heap, and Felix's design document reports 1.2% of a core per broker at the default 2 s idle heartbeat, for three brokers' group runtimes in one process with no network, against a target of under 2% at 2,000 members.
-- Durable storage is measured on one machine, a Mac Studio with NVMe, in `docs/storage-performance.md`. There `on_commit` costs about 4 ms per device flush, shared by concurrent publishers.
+- A nightly run reports what a Raft member keeps after a burst of writes, but it sets no bound, and Felix's design document quotes no figure for it yet.
+- Idle members are measured: a test in CI fails if one takes more than 160 KB of heap.
+  Felix's design document reports 1.2% of a core per broker at the default 2 s idle heartbeat, for three brokers' group runtimes in one process with no network.
+  The target for that is under 2% at 2,000 members.
+- Durable storage is measured on one machine, a Mac Studio with NVMe, in `docs/storage-performance.md`, where `on_commit` costs about 4 ms per device flush, shared by concurrent publishers.
 
 ## The code
 
@@ -227,8 +222,8 @@ Listing: `FDS_PER_SHARD_LOG`, the open files each shard's log costs.
 
 What to notice:
 
-- A log without Raft holds one fewer file. The budget takes the larger of the two, so the count never comes out short.
-- Sealed segments are not counted per shard. They are a fixed cost per broker, which is why the formula subtracts the cache once.
+- A log without Raft holds one fewer file, but we budget for the larger of the two so the count never comes out short.
+- Sealed segments aren't counted per shard because they are a fixed cost per broker, which is why the formula subtracts the cache once.
 
 ### How many shards fit
 
@@ -244,7 +239,7 @@ What to notice:
 
 - `SOCKET_RESERVE` is 1,024, and comes off first.
 - `sealed_slots` is the cache after it was held to a quarter of the limit, not the configured value.
-- `saturating_sub` makes a limit at or below the reserve hold no shards rather than wrapping. That is the case on a default soft limit of 1,024, which is why the broker raises it.
+- `saturating_sub` makes a limit at or below the reserve hold no shards rather than wrapping. A default soft limit of 1,024 is exactly that case, which is why the broker raises it.
 
 ### The cache bound
 
@@ -259,7 +254,7 @@ Listing: A cache shard's size bound, the snapshot cap less a sixteenth.
 What to notice:
 
 - `cap` is `MAX_SNAPSHOT_BYTES`, `1 << 30`. A member takes no snapshot bigger than that, so the table must fit under it.
-- The sixteenth left over, 64 MiB, holds producers' floors and kept answers, which the bound does not count.
+- The bound doesn't count producers' floors and kept answers, and the sixteenth left over, 64 MiB, holds them.
 - Earlier in the file, a value counts `4 + key + 8 + 8 + 4 + value` bytes. A 16-byte key with a 200-byte value is 240 bytes, so a full shard holds about 4.19 million of them.
 
 ### The Raft tail budget
@@ -274,27 +269,22 @@ Listing: The one tail budget every Raft log on a broker shares.
 
 What to notice:
 
-- The comment is the sizing argument: 256 MiB is a quarter of a 1 GB memory target for a broker's Raft groups, at 2,000 groups.
-- It is a constant, so you count it, not tune it.
+- The comment is our sizing argument: 256 MiB is a quarter of a 1 GB memory target for a broker's Raft groups, at 2,000 groups.
+- Because it is a constant, you count it in your sum and can't tune it.
 
 ## What goes wrong if you get this wrong
 
-**Sizing disk for the bytes published.**
-`felix_storage_append_bytes_total` counts record headers, so payload rates understate the log.
-Leaving out the segment per shard understates it further on many small shards.
+If you size disk from the bytes you publish, you'll come up short.
+`felix_storage_append_bytes_total` counts record headers, so payload rates understate the log, and leaving out the segment per shard understates it further on many small shards.
 [When a flush fails](../part3/when-a-flush-fails.md) showed that a full disk can leave part of a batch in the file.
 
-**Forgetting a stream that never trims.**
-A stream with atomic commits grows for ever, whatever its retention says.
-It fills its brokers on a schedule you can compute in advance.
+A stream with atomic commits is easy to forget, and it grows for ever, whatever its retention says.
+You can compute in advance when it will fill its brokers.
 
-**Leaving the broker-wide memory caps unset.**
-Each subscriber's 128 MiB is safe alone.
-Hundreds of slow subscribers together are not, and without the total the first sign is the kernel killing the broker.
-With it, the first sign is a counted drop.
+Leave the broker-wide memory caps unset and each subscriber's 128 MiB is still safe alone, but hundreds of slow subscribers together are not.
+Without the total, the first sign is the kernel killing the broker; with it, the first sign is a counted drop.
 
-**Counting a cache shard once.**
-Every copy holds the whole table.
+It is also easy to count a cache shard once when every copy holds the whole table.
 A cache with four shards at replication factor 3 can need over 11 GiB across the cluster.
 
 ## Proving it
@@ -328,16 +318,15 @@ In `shards_within`, count five files a shard, as a log without Raft would hold:
         / (FDS_PER_SHARD_LOG as u64 - 1)
 ```
 
-Before you run it, predict which of the four tests notice, and why the others do not.
-Run the open-file tests again.
-One fails, `the_configured_cache_comes_off_the_shard_estimate`, with `left: 2400` and `right: 2000`: 12,000 files over five is 2,400.
-The others still pass.
-A soft limit of 1,024 holds no shards whatever the divisor, the systemd limit holds more than 50,000 either way, and the clamp does not use the divisor.
+Before you run the open-file tests again, predict which of the four will notice, and why the others won't.
+Then run them.
+One fails, `the_configured_cache_comes_off_the_shard_estimate`, with `left: 2400` and `right: 2000`, since 12,000 files over five is 2,400.
+The others still pass, because a soft limit of 1,024 holds no shards whatever the divisor, the systemd limit holds more than 50,000 either way, and the clamp does not use the divisor.
 Revert the change when you are done.
 
 **What an operator would see.**
-A broker with a limit of 13,024 and the default cache would believe it holds 2,195 shards and stay silent at start, where it has room for 1,829.
-Placement could then give it 2,100 shards, and the last 270 or so would fail to open with "the open-file limit is exhausted", while `felix_broker_shard_open_file_limit_total` climbed.
+With that change in place, a broker with a limit of 13,024 and the default cache would believe it holds 2,195 shards and stay silent at start, when it has room for only 1,829.
+Placement could then give it 2,100 shards, and you would see the last 270 or so fail to open with "the open-file limit is exhausted", while `felix_broker_shard_open_file_limit_total` climbed.
 
 ## Operating notes
 
@@ -347,7 +336,7 @@ Placement could then give it 2,100 shards, and the last 270 or so would fail to 
 
 **In production:** set the hard open-file limit, for example `LimitNOFILE=1048576` in a systemd unit, and watch `felix_broker_open_file_limit`. See [Open files](https://docs.getfelix.dev/deployment/production/#open-files).
 
-**Why:** Most Linux systems start a process with a soft limit of 1,024 and a much higher hard limit. The broker raises its soft limit to the hard one, so the hard limit is the one that decides how many shards it can open.
+**Why:** Most Linux systems start a process with a soft limit of 1,024 and a much higher hard limit. The broker raises its soft limit to the hard one, which leaves the hard limit to decide how many shards it can open.
 
 </div>
 
@@ -371,6 +360,6 @@ Placement could then give it 2,100 shards, and the last 270 or so would fail to 
 
 ## What comes next
 
-This ends Part 10, and with it the mechanisms: one record's path, the storage engine, the wire, Raft across many brokers, the projections, the clients, security, how Felix is tested, and the settings and sums that run it in production.
+This ends Part 10, and with it the mechanisms, from one record's path, the storage engine, the wire, Raft across many brokers, the projections, the clients, security and how Felix is tested, to the settings and sums that run it in production.
 The appendices come next, for looking things up.
-[The design rules](../closing/design-rules.md), the epilogue after them, closes the book by naming the few rules all of those chapters kept applying.
+After them, the epilogue, [The design rules](../closing/design-rules.md), closes the book by naming the few rules all of those chapters kept applying.

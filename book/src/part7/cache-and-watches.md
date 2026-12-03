@@ -7,15 +7,15 @@
 ## The short answer
 
 A cache key is hashed to one of the cache's shards, and that shard's leader applies every write to it.
-Any broker takes a cache request and forwards it to the leader, so a client is correct whichever broker it asks.
-The cluster client asks once which broker leads each shard, and then sends each request straight there.
+You can ask any broker, because it forwards the request to the leader.
+To save that hop, the cluster client asks once which broker leads each shard and then sends each request straight there.
 
 A read may always be sent again.
-A write whose answer was lost is never sent again by the client, because a cache write carries nothing a broker could recognise a resend by.
-The application reads the key to find out what happened.
+When the answer to a write is lost, we don't let the client resend it, because a cache write carries nothing a broker could recognise a resend by.
+Your application reads the key to find out what happened.
 
 A **watch** delivers each change to a key, or to every key under a prefix, in the order the shard applied them.
-Every change carries an offset, and the cluster client uses it to reopen a watch on another broker with no gap.
+Every change carries an offset, which lets the cluster client reopen a watch on another broker with no gap.
 
 ## How it works
 
@@ -25,17 +25,17 @@ This chapter is the same cache from the client's side.
 
 ### From a key to a broker
 
-A cache is created with a shard count, as a stream is.
-A key finds its shard by the hash from [Keys and shards](../part1/keys-and-shards.md), taken modulo the shard count.
+A cache is spread over shards, with a shard count set when it is created, as a stream's is, so every read or write has to reach the broker that leads its key's shard.
+The shard comes from the hash in [Keys and shards](../part1/keys-and-shards.md), taken modulo the shard count.
 A cache always uses the modulo mapping, whatever a stream on the same cluster uses.
 
-The broker a request arrives at makes that calculation itself.
-If another broker leads the shard, it forwards the request there, as [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) showed for a publish, so a request through any broker is correct and costs one extra hop.
+The broker your request arrives at makes that calculation itself.
+If another broker leads the shard, it forwards the request there, as [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) showed for a publish, which means a request through any broker is correct but costs one extra hop.
 
-The cluster client removes the hop.
+The cluster client removes that hop.
 The first time it meets a cache, it sends a `shard_owners` request to the broker it is using.
-The answer lists each shard's leader and its client address, in shard order.
-The length of that list is the shard count, so the client can hash a key itself and connect to the right broker.
+The answer lists each shard's leader and its client address in shard order.
+Since the length of that list is the shard count, the client now has what it needs to hash a key itself and connect to the right broker.
 
 ```mermaid
 flowchart TD
@@ -54,12 +54,11 @@ flowchart TD
 A publish learns its shard's leader from the owner hint in its acknowledgement, which [Event and ack frames](../part4/event-and-ack-frames.md) described.
 A cache answer carries no such hint, which is why the client asks.
 
-The list is kept until a request to a leader fails, or a leader cannot be connected to.
-Then the whole list for that cache is dropped, and the next request asks again.
+The client keeps the list until a request to a leader fails or a leader cannot be connected to, and then drops the whole list for that cache, so that the next request asks again.
 
 ### Reads, writes and their answers
 
-Each request has one answer:
+Each request you send gets one answer:
 
 | Request | What it does | The answer |
 | --- | --- | --- |
@@ -70,44 +69,45 @@ Each request has one answer:
 | `cache_put_if` | Stores a value if a condition holds | Applied or not, and a version |
 | `cache_delete_if` | Removes a key if it is at a version | Applied or not, and a version |
 
-"Nothing" is an answer, not an error.
-A get of a missing key and a delete of a missing key both succeed.
+"Nothing" is an answer, not an error, so a get of a missing key and a delete of a missing key both succeed.
 
 A put may name a **time to live** in milliseconds, which [Caches](../part6/caches.md#time-without-clocks) covered.
 The value expires that long after the time the leader stamped on the put's record.
 The leader also writes a delete for it, so a watcher sees the expiry as a delete.
 
 Each request is one round trip on a stream the client keeps for cache traffic.
-A cache stream carries one request at a time, so the client opens several, on a small pool of connections, and spreads its requests over them.
+A cache stream carries one request at a time, which is why the client opens several, on a small pool of connections, and spreads its requests over them.
 
 ### Versions and conditional writes
 
-A **conditional write** is applied only if the key is in the state the client expects: absent, for a put if absent, or still at a named version, for a put or delete at a version.
-The check and the write are one record in the shard's log, so two clients racing for a key cannot both pass.
+When two clients race for a key, a plain put lets the later write overwrite the earlier one.
+A **conditional write** is applied only if the key is in the state the client expects.
+That means absent for a put if absent, or still at a named version for a put or delete at a version.
+We make the check and the write one record in the shard's log, so the two racing clients cannot both pass.
 
 The answer has two fields, `applied` and `version`.
-A condition that did not hold is not an error.
-It is an answer with `applied` false, and `version` is the version the key holds now, or none if it has no value.
+A condition that did not hold comes back as an ordinary answer with `applied` false, where `version` is the version the key holds now, or none if it has no value.
 When a put applied, `version` is the version it wrote.
 
-An application builds **compare and swap** from two requests.
-It reads the value with its version, computes the new value, and writes it on the condition that the key is still at that version.
-If the write is refused, another writer got there first, and the application reads again.
-Put-if-absent takes a key exactly once, which is how a lease is taken.
-Putting again at the held version renews it, and deleting at that version releases it only if nobody took it over.
+You can build **compare and swap** from two requests.
+Read the value with its version, compute the new value, and write it on the condition that the key is still at that version.
+If the write is refused, another writer got there first, and you read again.
+A lease comes from put-if-absent, since that takes a key exactly once.
+Putting again at the held version renews the lease, while deleting at that version releases it only if nobody took it over.
 
 
 ### Counters
 
 A counter, from [Counters](../part6/counters.md), is a sum the shard keeps beside its values.
-`counter_add` sends a signed delta and answers with the new sum, and `counter_get` answers nothing for a counter never written, which is not the same as zero.
-A counter is routed exactly as a key is: same cache, same hash, same leader.
-A counter and a value may share a name and are unrelated, and a watch does not report counter changes.
+`counter_add` sends a signed delta and answers with the new sum.
+For a counter never written, `counter_get` answers nothing, which is not the same as zero.
+Routing a counter works exactly as it does for a key, with the same cache, the same hash and the same leader.
+A counter and a value may share a name and still be unrelated, and a watch does not report counter changes.
 
 ### When a write's answer is lost
 
-[Unknown outcomes and retries](unknown-outcomes.md) covered what the cluster client does with each retry class.
-Cache requests go through the same loop, with one distinction: whether the request is a read.
+A connection can break, or a request time out, after the broker has already applied a write, and sending that write again may apply it twice.
+[Unknown outcomes and retries](unknown-outcomes.md) covered what the cluster client does with each retry class, and cache requests go through the same loop, which here also has to ask whether the request is a read.
 
 | What happened | A read | A write |
 | --- | --- | --- |
@@ -116,41 +116,39 @@ Cache requests go through the same loop, with one distinction: whether the reque
 | No answer: the connection broke, or the request timed out | Sent again | Returned to the application |
 
 A read changes nothing, so asking twice is harmless.
-A write is sent again only when a broker said, with its retry class, that nothing was applied.
-[Idempotent producers](../part4/idempotent-producers.md) showed how a publish can be sent again safely: it carries a producer id and a sequence, and the leader recognises the resend.
-A cache write from a client carries neither at this release.
+A write is different, and the client sends one again only when a broker has said, with its retry class, that nothing was applied.
+A publish can be sent again safely because it carries a producer id and a sequence by which the leader recognises the resend, as [Idempotent producers](../part4/idempotent-producers.md) showed.
+At this release a cache write from a client carries neither.
 The shard's leader writes it under an id of the broker's own, so a second copy of the same request is a second write.
 
-What that means depends on the request:
+How much a second write hurts depends on the request.
+A plain put sent twice stores the same value twice, which is harmless unless another writer wrote the key in between, in which case the resend overwrites that writer's value.
+A counter add sent twice counts twice.
+With a conditional write, the second copy is refused by the version the first one wrote, so the answer would say "not applied" for a write that was.
+And a delete sent twice reports nothing removed, for a key the first one removed.
 
-- **A plain put** sent twice stores the same value twice. That is harmless, unless another writer wrote the key in between, in which case the resend overwrites it.
-- **A counter add** sent twice counts twice.
-- **A conditional write** sent twice is refused the second time, by the version the first one wrote. The answer would say "not applied" for a write that was.
-- **A delete** sent twice reports nothing removed, for a key the first one removed.
-
-So the client returns the error, and the application decides.
-For a put or a conditional write, the way to find out is to read the key with its version.
-For a counter, there is no way to tell from the sum alone, which the Operating notes return to.
+That is why the client hands you the error and leaves the decision to your application.
+After a put or a conditional write, you find out what happened by reading the key with its version.
+A counter's sum alone can't tell you, and the Operating notes return to that.
 
 ### Watches
 
 A watch is a subscription to a cache shard's changes, to one key or a prefix, and [Cache watches](../part6/cache-watches.md) followed it on the broker.
-The request goes out on the control stream, and the changes arrive on an event stream of the watch's own, opened by the broker, as a subscription's records do.
-Each change carries the key, the new value, the time it expires, and an offset.
-A delete, or an expiry, is a change with no value.
+The request goes out on the control stream, but the changes arrive as a subscription's records do, on an event stream of the watch's own that the broker opens.
+Each change carries the key, the new value, the time it expires, and an offset, and a delete or an expiry is a change with no value.
 
 The offset is the position of the change's record in the shard's log.
-On a filtered watch the offsets are sparse, because other keys' records take the offsets between, so a jump in offsets does not mean a change was missed.
+You might read a jump in offsets as a missed change, but on a filtered watch the offsets are sparse because other keys' records take the offsets between, so a jump means no such thing.
 
-A watch starts in one of three ways:
+A watch starts in one of three ways.
+One started from now delivers only changes applied after it joined.
+A retained watch first delivers the current value of every matching key and then live changes, and its confirmation says how many values are coming, so you know the moment you hold the whole state.
+The third kind starts from an offset, that of the last change the watcher handled plus one, which is the first change it has not seen.
+It joins live delivery with no gap and no repeat.
 
-- **From now.** It delivers only changes applied after it joined.
-- **Retained.** It first delivers the current value of every matching key, then live changes. The confirmation says how many values are coming, so a watcher knows the moment it holds the whole state.
-- **From an offset.** It resumes at the first change the watcher has not seen, the offset of the last change it handled plus one, and joins live delivery with no gap and no repeat.
-
-A broker keeps only recent changes to replay.
-When the offset is older than what it kept, the confirmation says `resnapshot`, and the watch begins with each matching key's current value, as a retained watch does.
-The watcher misses intermediate values, and never the final state.
+A broker keeps only recent changes to replay, so the offset you ask for may be older than what it kept.
+In that case the confirmation says `resnapshot`, and the watch begins with each matching key's current value, as a retained watch does.
+The watcher misses intermediate values, but never the final state.
 
 ```mermaid
 sequenceDiagram
@@ -175,11 +173,11 @@ sequenceDiagram
 
 ### A watch across brokers
 
-A watch is served by any broker that holds a copy of the shard and knows the shard's leader.
-A broker with no copy answers `not_leader` and names the leader.
+Not every broker can serve a given watch, although any broker that holds a copy of the shard and knows the shard's leader can.
+One with no copy answers `not_leader` and names the leader.
 The cluster client follows that answer, up to three times, and refuses to visit the same broker twice.
 
-A watch ends in one of four ways, and the cluster client handles each:
+A watch can end in one of four ways, and the cluster client handles each:
 
 | How it ends | What the cluster client does |
 | --- | --- |
@@ -188,42 +186,40 @@ A watch ends in one of four ways, and the cluster client handles each:
 | `cache_watch_lagged`: the watcher fell behind | Hands over the notice and ends the watch |
 | An error, such as a revoked credential | Ends the watch |
 
-A reopen starts from the offset after the last change the application was given.
-The shard's log is the same on every member, so the offset means the same thing on the new broker, and nothing is repeated or skipped.
+A reopen starts from the offset after the last change your application was given.
+Because the shard's log is the same on every member, that offset means the same thing on the new broker, and nothing is repeated or skipped.
 
-A retained watch that is still delivering its current values is the exception.
+The exception is a retained watch that is still delivering its current values.
 Those values arrive in key order, not log order, so no offset says how far the watch got.
-The reopen asks for the values again, and the application may see some twice before the state is complete.
+The reopen therefore asks for the values again, and you may see some twice before the state is complete.
 
-A lagged watch is not reopened by itself.
+A watcher can also fall behind.
 The broker queues 1,024 changes for each watcher, and ends a watch whose queue overflows.
-The notice names the offset to resume from, and a new watch from there is gapless.
-[Slow consumers](slow-consumers.md) covers why the client leaves that choice to the application.
+We don't have the client reopen that one by itself.
+The notice names the offset to resume from, a new watch from there is gapless, and [Slow consumers](slow-consumers.md) covers why we leave that choice to your application.
 
-A prefix on a cache with several shards needs one watch per shard, because keys with one prefix hash to different shards.
+Keys with one prefix hash to different shards, so on a cache with several shards a prefix needs one watch per shard.
 The cluster client's sharded watch opens them all and merges them.
-It promises order per key, since a key lives on one shard.
-Its resume position is one offset per shard.
+The order it promises is per key, since a key lives on one shard, and its resume position is one offset per shard.
 
 ### What a reader can rely on
 
+A get and a watch don't make the same promise, and a watch can briefly show you something older than a get just did.
 A get is answered by the shard's leader, after a round with a majority has confirmed that it still leads.
-So a get never returns a value older than a write the application was already told succeeded.
+So a get never returns a value older than a write your application was already told succeeded.
 
 A watch may be served by a follower, from what that follower has applied.
 Only committed records are applied, so a watch is never handed a change that a later leader takes back.
-But a follower can be a little behind, so a retained watch there can hand over a value older than one the application just read with a get.
+A follower can be a little behind, though, and a retained watch there can hand over a value older than one you just read with a get.
 The newer value is committed, and arrives as a change once the follower applies it.
 
-An application that reads with a get and then follows with a watch should therefore let the watch win.
-The watch's last change for a key is that key's state.
+So if you read with a get and then follow with a watch, we recommend letting the watch win: its last change for a key is that key's state.
 
 ## The code
 
 ### Routing one request
 
-This is the body of `Client::cache_attempt`, in `crates/sdk/felix-client/src/cluster/cache.rs`.
-It makes one try at a cache request:
+One try at a cache request is the body of `Client::cache_attempt`, in `crates/sdk/felix-client/src/cluster/cache.rs`:
 
 <!-- expect-end: self.through_entry(request).await -->
 <!-- expect: if let Some((shard, node_id, owner)) = self.cache_owner(cache_key, key).await { -->
@@ -235,10 +231,10 @@ Listing: One try at a cache request: at the shard's leader when it is known, els
 
 What to notice:
 
-- `cache_owner` asks for the owners when it has none. It returns nothing when the broker in use cannot name the leader or the leader is unreachable. The request then goes through the broker in use, which is always correct.
-- The owners are forgotten on any failure, before the error is examined. The next request asks again.
-- `!read && next_step(...) != Next::Reroute` is the rule for a write. Only a refusal that says nothing was applied may fall through to another broker. Anything else returns the error.
-- A read falls through on any failure. Asking twice cannot change anything.
+- `cache_owner` asks for the owners when it has none. When the broker in use cannot name the leader, or the leader is unreachable, it returns nothing and the request goes through the broker in use, which is always correct.
+- On any failure the owners are forgotten before the error is even examined, so the next request asks again.
+- `!read && next_step(...) != Next::Reroute` is the rule for a write. It may fall through to another broker only after a refusal that says nothing was applied, and anything else returns the error.
+- A read falls through on any failure, because asking twice cannot change anything.
 
 ### A refused condition is an answer
 
@@ -254,7 +250,7 @@ Listing: What a conditional write returns, applied or not.
 
 What to notice:
 
-- The type has no error case. A caller that lost a race gets `applied: false` and the winner's version, and can read again or give up without parsing an error.
+- We give the type no error case. If you lose a race you get `applied: false` and the winner's version, and you can read again or give up without parsing an error.
 
 ### Where a watch resumes
 
@@ -271,28 +267,28 @@ Listing: The resume position moves only on changes that arrive in log order.
 
 What to notice:
 
-- `resume_from` is the offset a reopened watch will ask for. It only moves forward.
-- While retained values are still coming, the position does not move at all. It jumps to `live_from` when the last one is handed out.
+- `resume_from` is the offset a reopened watch will ask for, and it only moves forward.
+- While retained values are still coming, the position does not move at all, and when the last one is handed out it jumps to `live_from`.
 - `offset >= self.live_from || self.in_log_order` is the guard for a resnapshot. Its values arrive in key order with offsets below `live_from`, so they must not move the position either.
-- A replay from an offset is in log order, so each replayed change does move it.
+- A replay from an offset is in log order, which is why each replayed change does move it.
 
 ## What goes wrong if you get this wrong
 
 **Resending a write whose answer was lost.**
-A conditional put that had applied would come back as refused, and a client taking a lease would conclude that somebody else holds it.
-The lease would then sit unowned until it expired.
+A conditional put that had applied would come back as refused, so a client taking a lease would conclude that somebody else holds it, and the lease would then sit unowned until it expired.
 
 **Treating a jump in offsets as a missed change.**
-On a filtered watch nearly every pair of changes has a jump between them, so a client that reopened the watch at each one would never stop reopening.
-Falling behind is reported with its own message instead.
+On a filtered watch nearly every pair of changes has a jump between them, and a client that reopened the watch at each one would never stop reopening.
+Falling behind has its own message.
 
 **Moving the resume position on a value that is not in log order.**
-A resnapshot delivers current values in key order, so a client that moved its position on each would resume, after a lost connection, past every key whose value sits at a lower offset and was not yet delivered.
+A resnapshot delivers current values in key order.
+So a client that moved its position on each would resume, after a lost connection, past every key whose value sits at a lower offset and was not yet delivered.
 The exercise below makes this change.
 
 **Watching one shard of a prefix.**
 A prefix watch on shard 0 of a four-shard cache sees a quarter of the keys and looks complete.
-The broker refuses a prefix watch that names no shard on such a cache, and the sharded watch fails if any shard cannot be opened.
+The broker refuses a prefix watch that names no shard on such a cache, and we make the sharded watch fail if any shard cannot be opened.
 
 ## Proving it
 
@@ -320,8 +316,8 @@ In `WatchProgress::observe_change`, make the guard always pass, so that every ch
 if offset >= self.live_from || self.in_log_order || true {
 ```
 
-Before you run it, predict which kinds of watch are still safe: one from now, a retained one, or one that was resnapshotted.
-Run the position's tests again.
+Before you run it, predict which kinds of watch are still safe, out of one from now, a retained one and one that was resnapshotted.
+Then run the position's tests again.
 Two fail.
 `a_resnapshot_only_moves_the_position_once_live` hands the watch two resnapshot values, at offsets 90 and 40, and expects the position to stay where the watch asked to resume:
 
@@ -335,7 +331,7 @@ The retained tests still pass, because the state phase returns before this line.
 A watch built this way that lost its connection during a resnapshot would resume from 91, and never deliver the keys it had not reached.
 Revert the change when you are done.
 
-**What an operator would see.** Nothing on any broker. An application holding a local copy of a prefix would be missing keys after a reconnect, with no lag notice and no error.
+**What an operator would see.** Nothing on any broker. An application holding a local copy of a prefix would be missing keys after a reconnect, and neither a lag notice nor an error would say so.
 
 ## Operating notes
 
@@ -343,9 +339,9 @@ Revert the change when you are done.
 
 <div class="in-production">
 
-**In production:** where a double count is unacceptable, keep an idempotency key of your own outside the counter. See [Counters](https://docs.getfelix.dev/features/cache/#8-counters).
+**In production:** where a double count is unacceptable, we recommend keeping an idempotency key of your own outside the counter. See [Counters](https://docs.getfelix.dev/features/cache/#8-counters).
 
-**Why:** A `counter_add` sent again after a lost acknowledgement counts twice, because a delta carries nothing to recognise it by. The sum is durable and replicated, but an add is not exactly once.
+**Why:** A delta carries nothing to recognise it by, so a `counter_add` sent again after a lost acknowledgement counts twice. The sum is durable and replicated, but an add is not exactly once.
 
 </div>
 
@@ -355,7 +351,7 @@ Revert the change when you are done.
 
 **In production:** when a conditional write fails with an unknown outcome, read the key before doing anything else. See [Conditional writes](https://docs.getfelix.dev/features/cache/#9-conditional-writes).
 
-**Why:** The client never sends a conditional write again after its answer is lost. If the first one applied, a second would be refused by the version the first wrote. Reading the key and its version says which happened.
+**Why:** We never have the client send a conditional write again after its answer is lost, because if the first one applied, a second would be refused by the version the first wrote. Reading the key and its version tells you which happened.
 
 </div>
 

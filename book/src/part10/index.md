@@ -1,14 +1,12 @@
 # Part 10: Running it
 
-The earlier parts explained mechanisms. This part is for the person who runs them.
-Each chapter takes one operator's task and ties each step to the chapter that explains why it works.
-It covers how a broker starts and stops, what it reports, how to find out what is wrong, how to upgrade, how to add and remove brokers, how to back up and restore, and how to size a cluster.
+The earlier parts explained mechanisms, but when you run a cluster you start from the other end, with a task you have to get done.
+So this part is written for operators, and each chapter takes one of their tasks and ties every step to the chapter that explains why it works.
+Between them they cover how a broker starts and stops, what it reports, how to find out what is wrong, how to upgrade, how to add and remove brokers, how to back up and restore, and how to size a cluster.
 
-Felix's [deployment docs](https://docs.getfelix.dev/deployment/production/) are the reference for commands and settings.
-These chapters say what the commands rest on.
-
-Each chapter stands on its own, so read the one for the task in hand.
-A reader who will not run a cluster can skip this part.
+For the commands and settings themselves, the reference is Felix's [deployment docs](https://docs.getfelix.dev/deployment/production/), and what you will find here is what those commands rest on.
+Each chapter stands on its own, so you can read just the one for the task in hand.
+If you won't be running a cluster, you can skip this part.
 
 | Chapter | The question it answers |
 | --- | --- |

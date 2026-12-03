@@ -56,7 +56,7 @@ file = "crates/server/felix-replication/src/raft/beats.rs"
 pattern = "(config.heartbeat / 4).max(config.beat_window)"
 
 [[pin]]
-claim = "So Felix holds a commit-only append for up to 1 ms."
+claim = "So we have Felix hold a commit-only append for up to 1 ms."
 file = "crates/server/felix-replication/src/raft/runtime.rs"
 pattern = "commit_hold: Duration::from_millis(1),"
 

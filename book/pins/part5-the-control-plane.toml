@@ -56,7 +56,7 @@ file = "services/felix-controlplane-service/src/cluster/fleet.rs"
 pattern = "if serving == 0 {"
 
 [[pin]]
-claim = "It leaves two to the operator, because each has a lasting cost"
+claim = "We leave two to the operator, because each has a lasting cost"
 file = "services/felix-controlplane-service/src/cluster/fleet.rs"
 pattern = "/// Every implemented feature but `publisher_principal`, which stays the"
 

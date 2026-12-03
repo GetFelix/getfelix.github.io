@@ -9,12 +9,12 @@ file = "crates/server/felix-replication/src/peer/config.rs"
 pattern = "pub(crate) const INTERNAL_ALPN: &[u8] = b\"felix-internal/1\";"
 
 [[pin]]
-claim = "The client listener serves `felix/1`"
+claim = "the client listener serves `felix/1`"
 file = "crates/protocol/felix-wire/src/client/frame.rs"
 pattern = "pub const CLIENT_ALPN: &[u8] = b\"felix/1\";"
 
 [[pin]]
-claim = "An internal frame starts with `FLXI`"
+claim = "an internal frame starts with `FLXI`"
 file = "crates/protocol/felix-wire/src/internal/header.rs"
 pattern = "pub const INTERNAL_MAGIC: u32 = 0x464C_5849;"
 
@@ -64,7 +64,7 @@ file = "services/felix-broker-service/src/serving/forward.rs"
 pattern = "const MAX_ATTEMPTS: u32 = 3;"
 
 [[pin]]
-claim = "A forward waits at least one second longer than the leader's own commit wait."
+claim = "A forward waits at least one second longer than the leader's own commit wait"
 file = "services/felix-broker-service/src/config.rs"
 pattern = "const FORWARD_OVER_QUORUM_MS: u64 = 1_000;"
 

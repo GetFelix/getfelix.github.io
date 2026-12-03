@@ -24,8 +24,7 @@ From the lane, it is proposed to the shard's Raft group, and that is the moment 
 
 ## How it works
 
-The path has six steps.
-Each one can refuse the publish, and each refusal happens before anything is written.
+The path has six steps, and each one can refuse the publish before anything is written.
 
 ```mermaid
 flowchart TD
@@ -51,8 +50,8 @@ flowchart TD
 A client sends its publishes on a bidirectional QUIC stream called the **control stream**.
 Every message on it is a **frame**: a 12-byte header, then a body.
 The header's 16 **flags** say how the body is laid out, so a reader that ignored one would read the body at the wrong positions.
-The read loop therefore checks the flags first, and refuses a frame with a flag it does not understand.
-A refused frame is answered on the stream, and the loop goes on to the next frame.
+So the read loop checks the flags first and refuses a frame with a flag it does not understand.
+A refused frame is answered on the stream while the loop goes on to the next one.
 [Frames and flags](../part4/frames-and-flags.md) covers the header, each flag, and why an unknown one is refused.
 
 ### 2. Decoding
@@ -61,20 +60,19 @@ A refused frame is answered on the stream, and the loop goes on to the next fram
 
 **In production:** send publishes as binary frames. A Felix client's ordinary publish calls do this by themselves, so avoid its JSON publish methods, which the Rust client marks deprecated. `felix_broker_json_publishes_total` counts the JSON publishes a broker receives, so you can see whether anything still sends them.
 
-**Why:** The binary batch is the data path. It carries many records in one compact frame, and it skips JSON decoding. For keyed 4 KiB publishes to 12 shards on one 8-vCPU Azure broker, Felix measured 895.6 and 925.8 MB/s for binary frames against 645.8 MB/s for JSON ([Measuring performance honestly](../part9/measuring-performance.md#the-numbers-this-book-has-quoted) gives the full settings). JSON publishes behave the same and are still accepted from any client; they only cost throughput.
+**Why:** The binary batch is the data path: it carries many records in one compact frame and skips JSON decoding. For keyed 4 KiB publishes to 12 shards on one 8-vCPU Azure broker, Felix measured 895.6 and 925.8 MB/s for binary frames against 645.8 MB/s for JSON ([Measuring performance honestly](../part9/measuring-performance.md#the-numbers-this-book-has-quoted) gives the full settings). JSON publishes behave the same and are still accepted from any client; they only cost throughput.
 
 </div>
 
 A frame's body is in one of two encodings, and the flags say which.
 
 A **binary batch** carries many records in a compact layout.
-It is the data path: every current Felix client sends its publishes this way.
+It is the data path, and every current Felix client sends its publishes this way.
 
 A **JSON message** is a frame with no flags set, decoded into felix-wire's `Message` enum.
 Most of the control stream's other traffic is JSON: authenticating, subscribing, and cache requests.
-The broker also accepts JSON publishes, from any client that sends them.
-The protocol is open, so a client of any age, or one written outside Felix, may choose JSON.
-Felix's own clients choose it in one case: a publish that names its shard directly, which the binary layout has no room for.
+The broker also accepts JSON publishes, from any client that sends them, because the protocol is open and a client of any age, or one written outside Felix, may choose JSON.
+Felix's own clients choose it in one case, a publish that names its shard directly, which the binary layout has no room for.
 They have no JSON fallback, because every 0.8 broker reads the binary frames.
 The Rust client also still has explicit JSON publish methods, marked deprecated.
 What JSON costs is the throughput figure in the box above, from Felix's protocol specification.
@@ -85,21 +83,18 @@ Felix's own client does not use them: it sends a publish that wants no acknowled
 
 ### 3. Authorization
 
-Each stream authenticates once, with the client's token, and holds the result.
-Every publish is then checked against it.
+Each stream authenticates once, with the client's token, and holds the result, and every publish is then checked against it.
 The tenant in the publish must be the token's tenant, and the token must allow publishing to that stream.
-A grant can name one stream or use a wildcard to cover many, so the check is made per publish.
+A grant can name one stream or cover many with a wildcard, so the check is made per publish.
 
 ### 4. Picking the shard
 
-The routing key is hashed to a shard number, as described in [Keys and shards](../part1/keys-and-shards.md).
-The shard is worked out **once**, and the same number is carried with the publish from here on.
-If the routing step and the write each computed it separately, a record could be routed for one shard and written into another.
+If the routing step and the write each computed the shard separately, a record could be routed for one shard and written into another.
+So the routing key is hashed to a shard number **once**, as described in [Keys and shards](../part1/keys-and-shards.md), and the same number is carried with the publish from here on.
 
 ### 5. Routing
 
-The broker now decides where the publish goes.
-Every publish passes through this one step, whether it came as a binary batch, as JSON or on a one-way stream.
+The broker now decides where the publish goes, and every publish passes through this one step, whether it came as a binary batch, as JSON or on a one-way stream.
 
 ```mermaid
 flowchart LR
@@ -112,10 +107,9 @@ flowchart LR
 
 <p class="figure-caption">The routing decision for a Raft shard. Only a broker that leads an opened term serves the publish itself.</p>
 
-A leader serves only once its term is opened.
-A member that has just won an election does not serve until the blank entry of its term commits.
-Only then does it know it holds every committed record.
-The term the broker routed at is carried with the publish, and the proposal later uses it.
+A member that has just won an election can't yet know it holds every committed record.
+It learns that when the blank entry of its term commits, so a leader serves only once its term is opened.
+The broker carries the term it routed at with the publish, and the proposal uses it later.
 If leadership moves in between, the proposal is refused and nothing is written.
 If the group moves on after the proposal, the batch is given up rather than committed in another term.
 
@@ -138,17 +132,15 @@ An idempotent publish, which a client may safely send again, is refused with `no
 </div>
 
 A publish served here is queued in the broker's **publish scheduler**.
-The scheduler does two jobs.
-
-It keeps order.
+The scheduler does two jobs, and the first is keeping order.
 Every shard this broker writes has its own lane, and a lane runs one publish at a time, in the order they arrived.
 That is what puts a shard's records in the log in arrival order.
 If more publishes are already queued behind the one at the front, it takes them along, up to 64 publishes or 1 MiB, and they are proposed as one batch, still in arrival order.
 Different shards' lanes run side by side, so one shard's order costs no other shard anything.
 
-It keeps tenants fair.
+The second job is keeping tenants fair.
 Lanes are fed tenant by tenant, by deficit round robin.
-Each tenant with work waiting earns a quantum of bytes per round, and spends a job's size to run it.
+Each tenant with work waiting earns a quantum of bytes per round and spends a job's size to run it.
 A tenant sending huge batches gets the same share of the broker, measured in bytes, as one sending small ones.
 
 ```mermaid
@@ -165,10 +157,10 @@ flowchart LR
 
 <p class="figure-caption">Tenants take turns into the queue, and each shard's lane runs its publishes one at a time, in order.</p>
 
-The queue is bounded, and part of it is held back.
+One flooding tenant must not be able to shut every other tenant out, so we bound the queue and hold part of it back.
 While the queue has room, every tenant can queue up to its **share** of jobs.
 Past its share a tenant may borrow idle space, but never the last share's worth of slots.
-So a tenant flooding the broker is turned away while a quiet tenant still gets in.
+A tenant flooding the broker is turned away, and a quiet tenant still gets in.
 
 What happens to a publish that finds no room depends on what it asked for:
 
@@ -179,7 +171,7 @@ What happens to a publish that finds no room depends on what it asked for:
 | An acknowledgement once committed, as every durable stream gets | It waits for room, for a bounded time, then gets `overloaded` |
 
 A publish that waits does not block the connection.
-It is parked in the scheduler, which fixes its place in line, and the read loop moves on to the next frame.
+The scheduler parks it and fixes its place in line, and the read loop moves on to the next frame.
 
 ### The moment of acceptance
 
@@ -290,8 +282,7 @@ You should see something like:
 All three records are on shard 2, whichever broker took them, in the order they were acknowledged.
 Your client never needed to know who leads: any broker takes a publish, and a broker that is not the leader forwards it.
 A client that sends straight to the leader skips that extra hop, which is why `felixctl` learns the leaders and does.
-This lab shows the forward only from the client's side.
-It cannot show the hop between brokers, or the refusal of an idempotent publish to a non-leader.
+This lab shows the forward only from the client's side, and it can't show the hop between brokers or the refusal of an idempotent publish to a non-leader.
 
 ## The code
 
@@ -307,11 +298,12 @@ From the acked binary batch handler in `services/felix-broker-service/src/servin
 
 Listing: Authorizing an acked binary batch.
 
-What to notice:
-
-- There are two separate checks. The tenant check stops a stream writing into another tenant at all. The permission check is per stream.
-- `allows_stream` asks whether the token's grants, which may use wildcards, cover publishing to this exact namespace and stream. It remembers the streams it has allowed, so a connection's later publishes to the same stream skip the matcher.
-- A refusal answers this one publish and returns `Ok(())`. The connection stays open for the next one.
+There are two separate checks.
+The tenant check stops a stream writing into another tenant at all, and the permission check is per stream.
+`allows_stream` asks whether the token's grants, which may use wildcards, cover publishing to this exact namespace and stream.
+It also remembers the streams it has allowed.
+So a connection's later publishes to the same stream skip the matcher.
+A refusal answers this one publish and returns `Ok(())`, which leaves the connection open for the next one.
 
 ### Choosing the queue policy
 
@@ -342,11 +334,9 @@ The whole fairness rule for the queue's space is one function, in `services/feli
 
 Listing: `admits`: the queue's whole fairness rule.
 
-What to notice:
-
-- `held` is how many jobs this tenant already has queued, and `share` is the room each tenant is guaranteed.
-- Under its share, a tenant gets in whenever the queue has any room.
-- Over its share, it gets in only while at least `share` slots would still be free afterwards. Those last slots are kept for a tenant that has fewer than its share.
+`held` is how many jobs this tenant already has queued, and `share` is the room each tenant is guaranteed.
+Under its share, a tenant gets in whenever the queue has any room.
+Over its share, it gets in only while at least `share` slots would still be free afterwards, because those last slots are kept for a tenant that has fewer than its share.
 
 ### Proposing from the lane
 
@@ -372,7 +362,7 @@ Its doc comment says the rest: the publish is proposed on the lane, so the group
 **A queue with no reserve.**
 If any tenant could fill the whole queue, one busy or misbehaving tenant would turn every other tenant away.
 In a shared cluster that is an outage for everyone caused by one client.
-Holding back a share of the queue costs nothing when the broker is quiet, and keeps the others serving when it is not.
+Holding back a share of the queue costs nothing when the broker is quiet and keeps the others serving when it is not.
 
 **Waiting in the read loop.**
 If the read loop waited for room, or for a commit, every later frame on the connection would wait with it.
@@ -382,7 +372,7 @@ Parking the publish, and handing the commit wait to its own task, keeps one slow
 **Computing the shard twice.**
 Suppose the routing decision and the write each hashed the key.
 Any difference between them, such as a stale shard count, would route a record for one shard and write it to another.
-Carrying one resolved shard number makes that impossible.
+That is why we carry one resolved shard number: it makes the mismatch impossible.
 
 ## Proving it
 

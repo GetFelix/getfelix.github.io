@@ -1,12 +1,9 @@
 # Part 1: The model
 
-Before the code, a way to think about Felix.
-This part says what Felix is for, and the kind of distributed system it is.
-It then shows the idea the rest of the book returns to: one kind of log, read in many ways.
-It ends with a map of the code, so that later parts can point at a crate and you know where you are.
-
-Read this part first.
-The later parts assume its vocabulary: shards, terms, majorities, leases and projections.
+Later parts talk about shards, terms, majorities, leases and projections without stopping to explain them, so this part comes first.
+It says what Felix is for and what kind of distributed system it is.
+Then it shows the idea the rest of the book returns to, one kind of log read in many ways.
+It ends with a map of the code so that later parts can point at a crate and you know where you are.
 If you already know Raft and quorum systems, skim chapter 1.2 for how Felix uses them, and read the rest.
 
 Watch for seven rules that recur from Part 2 on:

@@ -7,22 +7,22 @@
 ## The short answer
 
 A broker decides from the token alone.
-The control plane works out what a principal, one identity in a tenant, may do.
-It writes the answer into a short-lived token as a list of grants, and signs it with the tenant's key.
-A broker holds the tenant's public keys, checks the signature and the claims when a stream authenticates, and turns the grants into a matcher.
-Every request on that stream is then one question to the matcher: does any grant allow this action on this resource?
+The control plane works out what a principal, one identity in a tenant, may do, writes the answer into a short-lived token as a list of grants, and signs it with the tenant's key.
+A broker holds the tenant's public keys, so when a stream authenticates it can check the signature and the claims and turn the grants into a matcher.
+After that, every request on the stream is one question to the matcher: does any grant allow this action on this resource?
 
-The broker keeps no policy, and does not call the control plane on a request.
-So it keeps authorizing while the control plane is away, and a revocation takes effect only once it reaches every broker.
+The broker keeps no policy and does not call the control plane on a request.
+That is why it keeps authorizing while the control plane is away, and also why a revocation takes effect only once it reaches every broker.
 
 ## How it works
 
 ### Who decides, and who enforces
 
-**RBAC**, role-based access control, is the model: an administrator grants actions on resources to roles, and assigns principals to roles.
+Something has to turn an administrator's policy into a yes or a no on every request, and we don't want a broker calling the control plane to get it.
+The policy follows **RBAC**, role-based access control, in which an administrator grants actions on resources to roles and assigns principals to roles.
 A **principal**'s id is the hex SHA-256 of the identity provider's issuer and subject, joined by `|`.
 
-Felix splits the work in two.
+So we split the work in two.
 
 | | The control plane | A broker |
 | --- | --- | --- |
@@ -30,8 +30,8 @@ Felix splits the work in two.
 | Does | Evaluates policy with Casbin, a policy library, and mints a token | Verifies the token and matches its grants |
 | When | At token exchange and at refresh | When a stream authenticates, and on every request |
 
-The control plane flattens a principal's rules into plain strings, and spells out what the hierarchy implies.
-A holder of `tenant.manage` on a tenant gets `stream.publish:stream:{tenant}/*/*`, among others.
+A broker only matches strings, so the control plane flattens a principal's rules into plain strings and spells out what the hierarchy implies.
+A holder of `tenant.manage` on a tenant, for instance, gets `stream.publish:stream:{tenant}/*/*`, among others.
 
 ```mermaid
 sequenceDiagram
@@ -66,9 +66,9 @@ A Felix token is a JWT, a JSON Web Token: a header, a set of claims and a signat
 | `perms` | The grants, as `action:resource` strings |
 | `act` | Only on a delegated token: the gateway that may present it for `sub` |
 
-The signature is Ed25519, which a JWT names `EdDSA`, and nothing else is accepted.
-The client supplies the token, so a verifier that took two algorithms would be as strong as the weaker one.
-The header carries a `kid`, a key id, which says which of the tenant's keys signed it.
+The client supplies the token, so a verifier that took two algorithms would be only as strong as the weaker one.
+We accept one signature algorithm, Ed25519, which a JWT names `EdDSA`, and nothing else.
+Because a tenant can have more than one key, the header carries a `kid`, a key id, which says which of them signed the token.
 
 An access token lives 900 seconds by default.
 [Staying authenticated](../part7/staying-authenticated.md) covered how a client replaces it in time.
@@ -77,20 +77,20 @@ An access token lives 900 seconds by default.
 
 **In production:** keep `FELIX_EXCHANGE_TOKEN_TTL_SECONDS` short, and ask token exchange for only the actions and resources a client needs. See [Hardening, "Tokens"](https://docs.getfelix.dev/security/hardening/#tokens).
 
-**Why:** The lifetime bounds how long a stolen token works, and how long a revoked one survives on a broker cut off from the control plane. A narrowed token can only hold less than RBAC grants.
+**Why:** The lifetime bounds both how long a stolen token works and how long a revoked one survives on a broker cut off from the control plane. A narrowed token can only hold less than RBAC grants.
 
 </div>
 
-A broker sees every client token it is shown, and keeps it to forward requests.
-The control plane's API refuses a `felix-broker` token, so a compromised broker cannot replay an administrator's token against that API.
+A broker sees every client token it is shown, an administrator's included, and keeps it to forward requests.
+We have the control plane's API refuse a `felix-broker` token, so that a compromised broker cannot replay an administrator's token against that API.
 
 ### Getting and keeping the keys
 
+A broker has to check the signature on every client's token, so it needs each tenant's keys close at hand without ever holding the half that signs.
 Each tenant has its own signing keys, held in the control plane's store.
 Only the public halves leave it, as a **JWKS**, a JSON Web Key Set, served at `/v1/tenants/{tenant_id}/.well-known/jwks.json`.
 That request needs no credential, because public keys are not secret.
-
-A broker caches one key set per tenant, and verification reads the cache.
+A broker caches one key set per tenant, and verification reads that cache.
 
 ```mermaid
 flowchart TD
@@ -108,17 +108,26 @@ flowchart TD
 
 <p class="figure-caption">A request fetches keys only for a tenant the broker holds none for, or for a key id it has not seen.</p>
 
-The rules behind the figure:
+Cached keys go out of date, so a background task fetches each cached tenant's keys again 10 minutes after the last successful fetch.
+A failed renewal is retried after 15 seconds, doubling up to 5 minutes, and the cached keys stay in use meanwhile.
+That cannot go on forever.
+Keys with no successful fetch for 24 hours are no longer used.
+From then on the tenant's tokens are refused until the control plane answers.
 
-- **Renewal.** A background task fetches each cached tenant's keys again 10 minutes after the last successful fetch. A failed renewal is retried after 15 seconds, doubling up to 5 minutes, and the cached keys stay in use meanwhile.
-- **Maximum staleness.** Keys with no successful fetch for 24 hours are no longer used. The tenant's tokens are then refused until the control plane answers.
-- **Warm-up.** Once its first catalog sync lands, a broker fetches the keys of every tenant in its catalog, spending at most 5 seconds. A broker that has served no client of a tenant can still verify that tenant's tokens.
-- **An unknown tenant.** The tenant id in an `Auth` comes from a client that has proved nothing yet. Once the catalog is synced, a tenant the broker does not know is refused with no request made. Otherwise concurrent misses share one fetch, a failed fetch is remembered for 5 seconds, and at most 8 fetches run at once.
-- **An unknown key id.** A token whose `kid` is not in the cached set causes one fetch, at most once every 10 seconds for a tenant. Made-up key ids cannot make a broker flood the control plane.
+We also want a broker to be able to verify a tenant's tokens before it has served a single client of that tenant.
+Once its first catalog sync lands, it warms up by fetching the keys of every tenant in its catalog, spending at most 5 seconds.
+
+The tenant id in an `Auth` comes from a client that has proved nothing yet, so we limit what an unknown one can cost.
+Once the catalog is synced, a tenant the broker does not know is refused with no request made.
+Otherwise concurrent misses share one fetch, a failed fetch is remembered for 5 seconds, and at most 8 fetches run at once.
+
+Key ids can be made up too.
+A token whose `kid` is not in the cached set causes one fetch, at most once every 10 seconds for a tenant, which means made-up key ids cannot make a broker flood the control plane.
 
 ### Rotating a tenant's key
 
-The cache is why rotation takes three calls and not one.
+A broker verifies from its cache, so a key that started signing the moment it was created would put tokens in front of brokers that don't yet hold it.
+So rotation takes three calls and not one.
 
 <div class="in-production">
 
@@ -128,16 +137,18 @@ The cache is why rotation takes three calls and not one.
 
 </div>
 
-1. **Stage.** The control plane generates a key and publishes it in the JWKS. It verifies, and signs nothing.
-2. **Activate.** The key signs from now on. The key it replaced still verifies.
-3. **Retire.** Once every token the old key signed has expired, the old key leaves the JWKS. Each broker drops it at its next renewal.
+1. **Stage.** The control plane generates a key and publishes it in the JWKS, where for now it verifies and signs nothing.
+2. **Activate.** The key signs from now on, while the key it replaced still verifies.
+3. **Retire.** Once every token the old key signed has expired, the old key leaves the JWKS, and each broker drops it at its next renewal.
 
-A broker tries the key the token's `kid` names first, then every other key of the tenant, so a token signed just before an activation still verifies just after it.
+Tokens signed on either side of an activation are in use at the same time, so a broker tries the key the token's `kid` names first, then every other key of the tenant.
+That way a token signed just before an activation still verifies just after it.
 
 ### Verifying on Auth
 
+A good signature is not enough to let a stream in, because the token may be meant for someone else, out of date or revoked.
 [Negotiation, not versions](../part4/negotiation-not-versions.md) showed that `Auth` is the first message on every stream, and that the baseline is checked before the token.
-Then the broker verifies:
+After the baseline, the broker verifies:
 
 1. The signature, against the tenant's cached keys.
 2. `iss` is `felix-auth` and `aud` is `felix-broker`.
@@ -146,17 +157,19 @@ Then the broker verifies:
 5. Every string in `perms` parses, with an action the broker knows.
 6. No revocation covers the token.
 
-Step 4 is not redundant.
-The signature proves which key signed the token, and the `tid` check stops a valid token of one tenant from being presented as another's.
-Step 5 fails the whole token on one unknown action.
+Step 4 can look redundant after step 1.
+It isn't.
+The signature proves which key signed the token, and it is the `tid` check that stops a valid token of one tenant from being presented as another's.
+Step 5 is strict, and one unknown action fails the whole token.
 
-The result is kept on the stream: the tenant, the matcher, the token itself, and the moment the token ends, `exp` plus the same 60 seconds.
+The broker keeps the result on the stream: the tenant, the matcher, the token itself, and the moment the token ends, `exp` plus the same 60 seconds.
 A token is bound to a stream, not a connection, and a stream cannot authenticate twice.
 A lease token, which [Caches](../part6/caches.md) introduced, is verified against a separate key held by brokers, with 2 seconds of leeway.
 
 ### Resources, actions and wildcards
 
-A grant is `action:resource`, split at the first colon.
+A grant has to say what may be done and to what, and one careless wildcard can make it say far more than its author meant.
+Each is written `action:resource`, split at the first colon.
 
 | Resource | Names |
 | --- | --- |
@@ -167,33 +180,35 @@ A grant is `action:resource`, split at the first colon.
 | `cluster:*` | The cluster itself, outside every tenant |
 
 The actions a broker enforces are `stream.publish`, `stream.subscribe`, `stream.trim`, `cache.read`, `cache.write`, `group.consume`, `group.manage` and `node.view`.
-The rest, such as `stream.manage` and `rbac.view`, guard the control plane's API, and a broker parses them so that a token carrying them is still accepted.
+The rest, such as `stream.manage` and `rbac.view`, guard the control plane's API, but a broker still parses them so that a token carrying them is accepted.
 
-Matching has three rules.
-
-**A `*` matches any run of bytes.**
+When matching, a `*` stands for any run of bytes.
 It is not confined to one path segment, so `stream:t1/*` covers every stream of tenant `t1` in every namespace.
 Matching is by byte and is case-sensitive.
-A new name cannot contain `*`, `/` or `:`, so a stream cannot be named to look like a wildcard.
+So that nobody can name a stream to look like a wildcard, we don't allow `*`, `/` or `:` in a new name.
 
-**Any match allows.**
-There are no deny rules: a request is allowed when some grant has an action that grants the request's action and a resource pattern that matches its resource.
-
-**Three actions are granted by a broader one.**
+There are no deny rules either.
+A request is allowed when some grant has an action that grants the request's action and a resource pattern that matches its resource.
+For three actions, that granting action can be a broader one.
 `stream.subscribe` grants `group.consume`.
-`stream.manage` grants `group.manage` and `stream.trim`.
-Every other action must match exactly.
+`stream.manage` grants `group.manage` and `stream.trim`, and every other action must match exactly.
 
-Three kinds of resource are matched more strictly, because a plain wildcard would reach too far.
+A plain wildcard would reach too far on three kinds of resource, so we match those more strictly.
 
-- **Cache keys.** A key grant is split into tenant, namespace, cache and key, and compared part by part. Matched as one string, `cache:t1/*/c` would also reach the key `c` of every cache. The key part is an exact key or a literal prefix followed by one `*`.
-- **Consumer groups.** A grant on the group allows it. A grant on the stream also does, unless the token holds a group grant for that action somewhere on the same stream. A principal scoped to particular groups is not widened by the `stream.subscribe` it holds anyway.
-- **The cluster.** Only a grant spelled exactly `cluster:*` counts. `node.view:*` matches the string, and a tenant administrator could write it for themselves, so it must not reach the cluster.
+With cache keys, the trouble is that, matched as one string, `cache:t1/*/c` would also reach the key `c` of every cache.
+A key grant is therefore split into tenant, namespace, cache and key and compared part by part, and the key part is an exact key or a literal prefix followed by one `*`.
+
+For consumer groups, a principal scoped to particular groups must not be widened by the `stream.subscribe` it holds anyway.
+A grant on the group allows the request, and so does a grant on the stream, unless the token holds a group grant for that action somewhere on the same stream.
+
+The cluster is the strictest case.
+`node.view:*` matches the string `cluster:*`, and a tenant administrator could write it for themselves, so it must not reach the cluster.
+Only a grant spelled exactly `cluster:*` counts.
 
 ### Where the check sits
 
 Every handler asks the same three things, in order: is the stream authenticated, does the request name the token's tenant, and does a grant match.
-The first failure answers `unauthenticated`, the others `forbidden`.
+Failing the first answers `unauthenticated`, and failing either of the others answers `forbidden`.
 
 | Request | Action | Matched against |
 | --- | --- | --- |
@@ -210,43 +225,43 @@ The first failure answers `unauthenticated`, the others `forbidden`.
 A one-way publish stream has nowhere to send a refusal, so the broker closes it.
 The Kafka and MQTT listeners authenticate through the same call and hand the matcher to their own protocol code.
 
-Creating a stream, editing a policy and the other administrative calls go to the control plane's API, not to a broker.
+Creating a stream, editing a policy and the other administrative calls are missing from that table because they go to the control plane's API and not to a broker.
 The API takes a `felix-controlplane` token and evaluates the policy itself.
 
-Publishing is the hot path, so each authenticated stream keeps a memo of the last 4 streams its matcher allowed publishing to.
+Publishing is the hot path, so we give each authenticated stream a memo of the last 4 streams its matcher allowed publishing to.
 A later publish to one of them is answered without building a resource string.
 
 ### A forwarded request is verified again
 
-[Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) showed that a forwarded publish or cache request carries the client's own token.
-The leader runs the whole of this chapter on it: keys, signature, claims, revocations, then the grant.
-It does not trust the entry broker's answer, because it cannot tell an honest forwarder from anything else that can reach its port.
+A leader cannot tell an honest forwarder from anything else that can reach its port, so it does not trust the entry broker's answer.
+[Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) showed that a forwarded publish or cache request carries the client's own token, and the leader runs the whole of this chapter on it: keys, signature, claims, revocations, then the grant.
 A forward with no token, or with one that does not allow the request, is refused as `Unauthorized` before anything is written.
 [Trust inside the cluster](trust-inside-the-cluster.md) covers how the leader knows who is on the other end.
 
 ### Revocation
 
-A token cannot be taken back, so Felix records a **cutoff** instead: a time, for one principal of one tenant.
+A token that has been issued cannot be taken back.
+What Felix records instead is a **cutoff**, which is a time, for one principal of one tenant.
 A token of that principal issued at or before the cutoff is revoked.
 The principal `*` stands for every principal of the tenant.
 
 Brokers poll the control plane's revocation feed on the catalog sync interval, 2 seconds by default.
-The feed holds each principal once, at its latest cutoff, so a broker that starts from zero receives the whole set.
+The feed holds each principal once, at its latest cutoff, which means a broker that starts from zero receives the whole set.
 A cutoff only ever moves forward.
 
-When a cutoff moves, the broker wakes everything that waits on a token, and each waiter checks its own:
+Refusing a new `Auth` would still leave open whatever a revoked token had already opened, so when a cutoff moves, the broker wakes everything that waits on a token, and each waiter checks its own:
 
 - A new `Auth` with a revoked token is refused with `revoked`. A forwarded request that carries one is refused by the leader as `Unauthorized`.
 - An open control stream gets the error `revoked` and is closed. A one-way publish stream is closed.
 - A subscription or a cache watch gets `revoked` as its last frame.
 
-Revocation ends sessions and does not narrow them.
+We chose to have revocation end sessions and not narrow them.
 A client that still has some rights refreshes, gets a token minted under the current rules, and opens its streams again, as [Staying authenticated](../part7/staying-authenticated.md#a-broker-ends-what-a-token-opened) showed.
 
 ### While the control plane is away
 
-[The control plane](../part5/the-control-plane.md#while-the-control-plane-is-away) listed what brokers keep doing during an outage.
-For authorization:
+A control plane outage leaves a broker working from what it already has, and unable to learn anything new.
+[The control plane](../part5/the-control-plane.md#while-the-control-plane-is-away) listed what brokers keep doing during an outage, and for authorization it comes to this:
 
 | Still works | Stops |
 | --- | --- |
@@ -254,13 +269,12 @@ For authorization:
 | Matching grants, on entry brokers and on leaders | Learning of a revocation, or of a retired key |
 | Streams already open, until their token ends | Verifying for a tenant the broker never fetched |
 
-Revocation fails open.
-A broker that cannot reach the feed accepts a token revoked meanwhile, until that token's own end.
-Refusing would turn every control-plane outage into an outage of the data path, to guard against a revocation that may not have happened.
+This means revocation fails open: a broker that cannot reach the feed accepts a token revoked meanwhile, until that token's own end.
+We accept that, because refusing would turn every control-plane outage into an outage of the data path, to guard against a revocation that may not have happened.
 
 ### The broker's own token
 
-A broker is also a client of the control plane, with a token of its own: the **node token**, given in `FELIX_NODE_TOKEN` or `FELIX_NODE_TOKEN_FILE`.
+A broker is also a client of the control plane, so it needs a token of its own, the **node token**, given in `FELIX_NODE_TOKEN` or `FELIX_NODE_TOKEN_FILE`.
 Its audience is `felix-controlplane`.
 It must grant `node.view:cluster:*`, which the catalog and revocation feeds require, and `node.manage` on the broker's own `node:{node_id}`.
 With a refresh token in `FELIX_NODE_REFRESH_TOKEN_FILE`, the broker renews it two thirds of the way through its remaining life.
@@ -269,8 +283,8 @@ The token file is also read again every 30 seconds, so an outside agent can rewr
 
 ## Try it
 
-This lab uses the build, `PATH` and `felixctl` context of [Running the labs](../introduction.md#running-the-labs), plus `curl`, `openssl` and `xxd`, but starts its cluster with its own program.
-`felix-cluster up` creates one stream, and neither token in its session file may write RBAC rules.
+This lab uses the build, `PATH` and `felixctl` context of [Running the labs](../introduction.md#running-the-labs), plus `curl`, `openssl` and `xxd`.
+It starts its cluster with its own program, though, because `felix-cluster up` creates one stream, and neither token in its session file may write RBAC rules.
 
 Make a crate named `a-token-that-may-not` with these dependencies, and `src/main.rs` below:
 
@@ -354,8 +368,7 @@ You should see something like:
 
 The header names `EdDSA` and the tenant's key id.
 The claims have the audience brokers accept, a life of 900 seconds from `iat` to `exp`, and one string in `perms`.
-Nothing about the role is in there.
-The control plane has already turned it into a grant.
+You will find nothing about the role in there, because the control plane has already turned it into a grant.
 
 Publish to `orders` with this token:
 
@@ -383,8 +396,7 @@ You should see something like:
 
 The error code is `forbidden`, and `felixctl` exits with status 4.
 The words before the code are `felixctl`'s report of a failed publish to the shard's owner.
-The token authenticated, and it named the right tenant.
-No grant matched `stream:t1/ns/payments`.
+The token authenticated and named the right tenant, but no grant matched `stream:t1/ns/payments`.
 
 An action is matched as strictly as a resource.
 Try to read `orders` with the same token, then look at both streams with the lab's own token, which holds wildcards:
@@ -425,8 +437,8 @@ When you are done, stop the program, which does what Ctrl-C in the first termina
 
 What you saw is the split this chapter describes.
 The control plane evaluated the policy once and wrote the answer into the token.
-The broker held no rule about `alice`: it matched one string against each request, until a revocation told it to stop trusting the string.
-The control plane stayed up throughout, so the lab does not show a broker that cannot reach it, and keeps accepting a revoked token until it ends.
+The broker held no rule about `alice`, and matched one string against each request until a revocation told it to stop trusting the string.
+Because the control plane stayed up throughout, the lab does not show a broker that cannot reach it, and keeps accepting a revoked token until it ends.
 
 ## The code
 
@@ -481,8 +493,8 @@ What to notice:
 
 - Only `StreamPublish` is remembered. A subscribe happens once per subscription, and gains nothing from a memo.
 - Past `PUBLISH_GRANTS` entries the oldest is dropped, and a dropped stream is found again by the matcher.
-- Only an allowed publish is remembered, and `Scope` keeps its fields private, so a context cannot be given a narrower matcher and keep the wider one's answers.
-- Nothing here looks at expiry or revocation. Those end the stream, so a memo never outlives its token.
+- Only an allowed publish is remembered, and we keep the fields of `Scope` private, so a context cannot be given a narrower matcher and keep the wider one's answers.
+- Nothing here looks at expiry or revocation, because those end the stream, so a memo never outlives its token.
 
 ### Is this token revoked?
 
@@ -499,28 +511,23 @@ Listing: A token is revoked when a cutoff for its subject, its actor or its whol
 What to notice:
 
 - Three lookups: the subject, the actor of a delegated token, and `*` for the tenant.
-- The comparison is `issued_at <= cutoff`. A token minted in the same second as the revocation is revoked, so the control plane holds a mint until that second has passed.
-- The broker does not keep a list of revoked tokens. It keeps one time for each revoked principal, and any token can be judged by its `iat`.
+- The comparison is `issued_at <= cutoff`, which revokes a token minted in the same second as the revocation, so the control plane holds a mint until that second has passed.
+- We don't have the broker keep a list of revoked tokens. One time for each revoked principal is enough, because any token can be judged by its `iat`.
 
 ## What goes wrong if you get this wrong
 
-**Trusting the signature without the tenant.**
-Two tenants' tokens differ only in their claims and their key.
+Two tenants' tokens differ only in their claims and their key, which makes trusting the signature without the tenant dangerous.
 A broker that looked up keys by the token's own `tid`, and never compared it with the tenant of the request, would let any tenant's valid token act in another tenant.
 
-**Taking the algorithm from the key set.**
-A JWKS is fetched over the network and treated as untrusted input.
-If its `alg` field chose the algorithm, whoever could alter the response could choose a weaker one.
+The algorithm must not come from the key set.
+A JWKS is fetched over the network and treated as untrusted input, so if its `alg` field chose the algorithm, whoever could alter the response could choose a weaker one.
 
-**A wildcard that reaches the cluster.**
-If `node.view:*` counted as a cluster grant, a tenant administrator could grant themselves a view of every broker and shard.
+If a wildcard such as `node.view:*` counted as a cluster grant, a tenant administrator could grant themselves a view of every broker and shard.
 The exercise below makes this change.
 
-**Trusting the entry broker.**
 If a leader took a forward on the forwarder's word, anything that reached the internal port could write to any stream of any tenant.
 
-**Fetching keys on the request path.**
-A broker that asked the control plane on every `Auth` would stop accepting clients the moment the control plane was slow.
+And a broker that fetched keys on the request path, asking the control plane on every `Auth`, would stop accepting clients the moment the control plane was slow.
 
 ## Proving it
 

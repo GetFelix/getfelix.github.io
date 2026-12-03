@@ -21,7 +21,7 @@ file = "crates/sdk/felix-client/src/config/defaults.rs"
 pattern = "pub(crate) const DEFAULT_PUBLISH_INFLIGHT_BYTES: usize = 4 * 1024 * 1024;"
 
 [[pin]]
-claim = "at most `publish_queue_depth` frames, 64 by default."
+claim = "at most `publish_queue_depth` frames, 64 by default"
 file = "crates/sdk/felix-client/src/config/defaults.rs"
 pattern = "pub(crate) const DEFAULT_PUBLISH_QUEUE_DEPTH: usize = 64;"
 
@@ -41,7 +41,7 @@ file = "crates/sdk/felix-client/src/publish/send.rs"
 pattern = "t_counter!(\"felix_client_publish_cancelled_after_enqueue_total\").increment(1);"
 
 [[pin]]
-claim = "- **`HashStream`**, the default, picks the writer by hashing the stream's name."
+claim = "Our default, `HashStream`, picks the writer by hashing the stream's name"
 file = "crates/sdk/felix-client/src/publish/routing.rs"
 pattern = "/// publishes share one writer and stay in order. The default."
 
@@ -56,7 +56,7 @@ file = "crates/sdk/felix-client/src/cluster/retry.rs"
 pattern = "/// - `retry_after` (`overloaded`, `not_found`): back off, for at least as long"
 
 [[pin]]
-claim = "the binary layout has no field for a shard, so the client sends that one as JSON."
+claim = "binary layout has no field for a shard, so the client sends that one as JSON."
 file = "crates/sdk/felix-client/src/publish.rs"
 pattern = "/// Sent as JSON, since the binary frames have no room for a shard. Fails"
 

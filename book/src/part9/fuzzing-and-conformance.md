@@ -8,51 +8,47 @@
 
 Every decoder that reads bytes from outside the process has a fuzz target.
 A **fuzz target** is a function that takes arbitrary bytes, hands them to one decoder, and asserts properties of the result.
-The fuzzer, libFuzzer, mutates inputs to reach new code and records any input that makes a target panic.
+Meanwhile the fuzzer, libFuzzer, mutates inputs to reach new code and records any input that makes it panic.
 Felix has seventeen targets, over the client frame codec, the broker-to-broker frames, the Raft messages, the segment files, and the Kafka and MQTT codecs.
-Each asserts more than "no panic": what decodes must encode back to the same bytes, lengths must agree with the bytes present, and anything a decoder cannot interpret must be refused, not read as something else.
-A crash found this way becomes an ordinary `cargo test` in the decoder's crate.
+Surviving isn't enough for us, so each target asserts more than "no panic".
+What decodes must encode back to the same bytes, lengths must agree with the bytes present, and anything a decoder cannot interpret must be refused, not read as something else.
+When the fuzzer finds a crash, it becomes an ordinary `cargo test` in the decoder's crate.
 
-Conformance covers the other direction: other people's code talking to Felix.
-Golden vectors pin the bytes of a frame.
-A runner drives a real broker over QUIC with frames built by hand.
-A catalogue of scenarios pins what a client must do.
-Felix's MQTT codec is also checked against bytes written by an MQTT client Felix did not write.
+Conformance covers the other direction, other people's code talking to Felix.
+Golden vectors pin the bytes of a frame, a runner drives a real broker over QUIC with frames built by hand, and a catalogue of scenarios pins what a client must do.
+We also check Felix's MQTT codec against bytes written by an MQTT client Felix did not write.
 
 ## How it works
 
 ### Two kinds of untrusted bytes
 
-Felix reads two kinds of bytes it did not just produce in memory.
-Some are written by whoever connects: a client frame, a Kafka request, an MQTT packet, a WebSocket upgrade.
-These reach a decoder before authentication, so the question is whether anything gets past the decoder that should not.
-Others were written by Felix itself, earlier: a segment file, its sparse index, the small state files beside each shard.
-For those the question is whether recovery lies about them.
+Felix reads two kinds of bytes it did not just produce in memory, and each can go wrong in its own way.
+A client frame, a Kafka request, an MQTT packet or a WebSocket upgrade is written by whoever connects, and it reaches a decoder before authentication.
+There the worry is that something gets past the decoder that should not.
+A segment file, its sparse index and the small state files beside each shard were written by Felix itself, earlier, and with those the worry is that recovery lies about them.
 
 Between the two sit the bytes from a peer broker.
-A peer has authenticated, but that is not the same as being trusted with a length field.
-A broker running a different version, or a damaged one, can send anything.
+A peer has authenticated, but that is not the same as being trusted with a length field, because a broker running a different version, or a damaged one, can send anything.
 The Raft target's comment says it plainly: an authenticated peer "is not a peer trusted with a count".
 
 ### What a target asserts
 
-The targets share four properties.
-`crates/protocol/felix-wire/tests/wire_fuzz.rs` lists them at its top:
+A decoder can pass "no panic" for ever and still accept bytes it did not account for, simply by ignoring trailing slack.
+So we hold the targets to four shared properties, which `crates/protocol/felix-wire/tests/wire_fuzz.rs` lists at its top:
 
 1. No panic, ever. A hostile frame must produce a typed error.
-2. No unbounded allocation. A count or length field is "a number from a stranger" until it has been checked against the bytes present.
+2. No unbounded allocation, because a count or length field is "a number from a stranger" until it has been checked against the bytes present.
 3. No silent acceptance. An unknown flag bit or message kind is refused.
-4. Round-trip fidelity. What decodes re-encodes to the bytes it came from.
+4. Round-trip fidelity, meaning that what decodes re-encodes to the bytes it came from.
 
 The third property is [rule 1 of the design rules](../closing/design-rules.md#1-refuse-what-you-cannot-interpret), refuse what you cannot interpret, turned into an assertion.
-A fuzzer is good at finding inputs a developer would not think to write, such as an extended frame whose extension word sets a bit no layout defines, followed by a body that is valid without it.
-A decoder that skipped the unknown bit would read that body with confidence.
-The assertion makes that a crash, not a quiet misreading.
+Picture an extended frame whose extension word sets a bit no layout defines, followed by a body that is valid without it.
+A developer would not think to write that input, but a fuzzer is good at finding it, and a decoder that skipped the unknown bit would read the body with confidence.
+With the assertion in place you get a crash instead of a quiet misreading.
 
 The fourth property catches a subtler version of the same mistake.
 If two different byte strings decode to one message, something other than the length prefix is deciding where a message ends.
-A decoder that ignored trailing slack would pass "no panic" for ever and still accept bytes it did not account for.
-Asking the decoder's output to re-encode to its exact input turns that slack into a failure.
+We ask the decoder's output to re-encode to its exact input, which turns ignored slack into a failure.
 
 Some targets add properties of their own:
 
@@ -66,45 +62,47 @@ Some targets add properties of their own:
 | `kafka_records` | `felix-kafka` | No batch inflates past 16 MiB. |
 | `mqtt_packet` | `felix-mqtt-wire` | Waiting for more input takes nothing from the buffer; the encoding is a fixed point. |
 
-The `record_headers` property matters because the broker stores a block that passes `validate` without parsing it again.
+The `record_headers` property is there because the broker stores a block that passes `validate` without parsing it again.
 If `validate` accepted a block that `decode` refused, a subscriber would later be handed bytes it could not read.
 
 ### Reaching a decoder the crate does not export
 
-Some decoders are private.
-The Raft message layouts in `felix-replication` and the Kafka request parser in `felix-kafka` are not part of either crate's API.
+The Raft message layouts in `felix-replication` and the Kafka request parser in `felix-kafka` are not part of either crate's API, so a target outside the crate has no public way in to these private decoders.
 Three crates, `felix-replication`, `felix-kafka` and `felix-storage`, have a `fuzzing` feature for this.
-Behind it is a `fuzzing` module whose functions run the decoder and assert the properties, so the Raft and Kafka targets are each one line.
+Behind it is a `fuzzing` module whose functions run the decoder and assert the properties, which leaves the Raft and Kafka targets at one line each.
 Only the fuzz crates depend on the feature.
 
 Each fuzz crate lives in a `fuzz/` directory beside the crate it tests: `felix-wire`, `felix-mqtt-wire`, `felix-mqtt`, `felix-kafka`, `felix-replication` and `felix-storage`.
-None is in the workspace, because `cargo-fuzz` needs a nightly compiler and links libFuzzer.
-A plain `cargo build --workspace` stays on the pinned stable toolchain.
+`cargo-fuzz` needs a nightly compiler and links libFuzzer, so we keep all of them out of the workspace, and a plain `cargo build --workspace` stays on the pinned stable toolchain.
 
 ### Seeds, corpus and campaigns
 
 A fuzzer that starts from empty input spends most of its time guessing magic numbers.
-So `felix-wire`, `felix-mqtt-wire`, `felix-mqtt` and `felix-kafka` commit a `seeds/` directory per target: one well-formed input per layout.
-The frame seeds include a plain frame, a publish batch, a publish ack and an event batch with offsets.
+To spare it that, we commit a `seeds/` directory per target in `felix-wire`, `felix-mqtt-wire`, `felix-mqtt` and `felix-kafka`, with one well-formed input per layout.
+The frame seeds, for example, include a plain frame, a publish batch, a publish ack and an event batch with offsets.
 The `binary_payload` target goes further and loops over every flag combination a body decoder is reachable through, so the fuzzer does not have to find the two bytes that pick a layout.
 
-The **corpus** is libFuzzer's working set: every input it has kept because it reached new code.
+The **corpus** is libFuzzer's working set, every input it has kept because it reached new code.
 It lives in `corpus/<target>` and is git-ignored.
-A run is given the corpus directory first and the seeds second, so new inputs are written to the corpus and never into the committed seeds.
+We give a run the corpus directory first and the seeds second, so that new inputs are written to the corpus and never into the committed seeds.
 
-The targets run on two budgets:
+The targets run on two budgets.
 
-- On a pull request, CI's `fuzz` job runs `task fuzz` with `FUZZ_SECONDS=30`, so every target gets 30 seconds. This is a regression gate. It catches a decoder change that breaks something the seeds or a short mutation reach.
-- Every night, `fuzz-nightly.yml` starts at 03:17 UTC with one job per target and a default budget of 1500 seconds each. Each target's corpus is restored from the Actions cache, grown, and saved again, so every night builds on what earlier nights found. On Sundays, `cargo fuzz cmin` drops inputs that add no coverage.
+On a pull request, CI's `fuzz` job runs `task fuzz` with `FUZZ_SECONDS=30`, so every target gets 30 seconds.
+We treat this as a regression gate, there to catch a decoder change that breaks something the seeds or a short mutation reach.
+
+Every night, `fuzz-nightly.yml` starts at 03:17 UTC with one job per target and a default budget of 1500 seconds each.
+Each target's corpus is restored from the Actions cache, grown, and saved again, so every night builds on what earlier nights found.
+On Sundays, `cargo fuzz cmin` drops inputs that add no coverage.
 
 A run started by hand with `task fuzz` defaults to 60 seconds a target.
 In the nightly run, an input that takes longer than 30 seconds counts as a crash, so a hang is reported instead of eating the job's time.
 
 ### From a crash to a test
 
-A fuzz finding is only useful if it stays found.
+A fuzz finding is only useful if it stays found, and left alone it may not.
 The fuzz run is not a test anyone else runs, and the corpus that reached the bug may be gone in a week.
-So Felix's fuzzing guide asks for the crashing input to become a regression test in the decoder's own crate, on stable, under `cargo test`.
+That is why our fuzzing guide asks for the crashing input to become a regression test in the decoder's own crate, on stable, under `cargo test`.
 
 ```mermaid
 flowchart LR
@@ -119,23 +117,22 @@ flowchart LR
 The Kafka listener shows the whole path.
 Felix decodes Kafka requests and record batches with the `kafka-protocol` crate.
 The `kafka_records` target found two faults in version 0.18 of it.
-First, it reserved vector capacity from a client-supplied count before reading any element, so a tiny frame could ask for gigabytes.
-Second, a record's offset delta added to its batch's base offset could overflow `i64`, which panics in a debug build and wraps in a release build.
-Felix now builds a patched copy of `kafka-protocol` from `vendor/`, and `vendor/VENDORED.toml` records the upstream version and what the patch changes.
+The crate reserved vector capacity from a client-supplied count before reading any element, so a tiny frame could ask for gigabytes.
+And adding a record's offset delta to its batch's base offset could overflow `i64`, which panics in a debug build and wraps in a release build.
+We now build a patched copy of `kafka-protocol` from `vendor/`, and `vendor/VENDORED.toml` records the upstream version and what the patch changes.
 The inputs that found both faults are tests in `crates/server/felix-kafka/tests/decode_bounds.rs`.
 
-Felix also keeps a cheaper layer under the fuzzer.
+A regression in the common cases shouldn't have to wait for a fuzz run to show up, so we also keep a cheaper layer under the fuzzer.
 `wire_fuzz.rs` drives the same properties as the `felix-wire` targets, from a seeded xorshift generator, so the inputs are the same on every run.
 `felix-mqtt-wire` has `tests/generated.rs`, which builds random packets, encodes them, then cuts, flips and pads the bytes.
-None of these is a property-testing framework; Felix does not use one.
-Each is a plain loop over seeds, so a failure prints a seed that reproduces it.
-They run under `cargo test`, which means a regression in the common cases fails before any fuzz budget is spent.
+We don't use a property-testing framework.
+Each is a plain loop over seeds, which means a failure prints a seed that reproduces it.
+They run under `cargo test`, so those regressions fail before any fuzz budget is spent.
 
 ### Conformance: the vectors, the runner and the catalogue
 
-Fuzzing asks whether a decoder survives bytes nobody meant.
-Conformance asks whether Felix and a client agree on bytes somebody did mean.
-Three layers answer it, each pinning something different.
+A decoder that survives bytes nobody meant has told you nothing about whether Felix and a client agree on bytes somebody did mean.
+That second question belongs to conformance, which answers it in three layers, each pinning something different.
 
 ```mermaid
 flowchart TB
@@ -145,13 +142,12 @@ flowchart TB
     V --> R --> S
 ```
 
-**Golden vectors** are the contract for byte formats.
+**Golden vectors** are the contract for byte formats, and they make a format change impossible to miss.
+An encoder that moves one byte fails a test, and the author must decide whether every client in every language should move with it.
 [Event and ack frames](../part4/event-and-ack-frames.md#proving-it) introduced the files in `crates/protocol/felix-wire/tests/vectors/`.
-Each JSON file gives a message's fields and its exact bytes, and binary vectors carry the decoded values too, so a client can test its decoder as well as its encoder.
+Each JSON file gives a message's fields and its exact bytes, and binary vectors carry the decoded values too, so you can test a client's decoder as well as its encoder.
 The vector README calls them "the source of truth for cross-language encoding/decoding".
 The segment format has its own vectors, which [Segments and the byte format](../part3/segments-and-the-byte-format.md#the-bytes-exactly) showed.
-A vector makes a format change impossible to miss.
-An encoder that moves one byte fails a test, and the author must decide whether every client in every language should move with it.
 
 **The conformance runner** is `felix-conformance` run with no arguments.
 It starts a broker in the same process, serves it over real QUIC, and checks it twice.
@@ -165,18 +161,15 @@ A publish to shard 1 of a one-shard stream must be refused with `invalid_request
 
 **The scenario catalogue** and its verifier hold each client binding to the same list of behaviours.
 [One implementation, several bindings](../part7/bindings.md#the-conformance-suite) covers them, and this chapter does not repeat that.
-From the broker's side, the point is that the catalogue only describes client behaviour.
-The bytes underneath it are pinned by the vectors, and the broker's answers by the runner.
+Seen from the broker's side, the catalogue only describes client behaviour; the bytes underneath it are pinned by the vectors and the broker's answers by the runner.
 
 ### Clients Felix did not write
 
-The vectors and the catalogue check clients that read Felix's documents.
-The Kafka and MQTT listeners face clients that never heard of Felix.
+The vectors and the catalogue check clients that read Felix's documents, and the Kafka and MQTT listeners face clients that never heard of Felix.
 For MQTT, `crates/protocol/felix-mqtt-wire/tests/vectors/rumqttc.txt` holds 55 packets written by rumqttc 0.25.1, an MQTT client library for Rust.
-A small generator in `tests/vectors/rumqttc-gen` produces them.
-Each must decode, and encode back to the same bytes.
-The exception is four MQTT 5 packets where rumqttc orders properties differently; properties are a set, so those are compared as decoded packets.
-`tests/malformed.rs` holds the other side: packets the specification says to refuse, each citing the statement it comes from.
+A small generator in `tests/vectors/rumqttc-gen` produces them, and each must decode and encode back to the same bytes.
+The exception is four MQTT 5 packets where rumqttc orders properties differently; properties are a set, so we compare those as decoded packets.
+`tests/malformed.rs` holds the other side, packets the specification says to refuse, each citing the statement it comes from.
 
 Some cluster tests go one step further and drive real brokers through a failover with rumqttc, and with Kafka frames built by the `kafka-protocol` crate.
 [History checking and the cluster harness](history-checking.md) covers that harness.
@@ -197,9 +190,9 @@ Listing: The four properties the frame fuzz target asserts about any frame that 
 
 What to notice:
 
-- An input that fails to decode returns early. A refusal is a pass. Only a panic or a failed assertion is a finding.
-- Property 2 is about the next frame, not this one. A reader finds the next frame by this length, so a decode that disagreed with it would desynchronise the whole stream.
-- Property 4 is rule 1 of the design rules. `FLAG_EXTENDED` is allowed through because its extension word is checked by the body decoders, which [Frames and flags](../part4/frames-and-flags.md#the-rule-for-the-extension-bit) explains.
+- An input that fails to decode returns early, because a refusal is a pass. Only a panic or a failed assertion is a finding.
+- Property 2 protects the next frame. A reader finds the next frame by this length, so a decode that disagreed with it would desynchronise the whole stream.
+- Property 4 is rule 1 of the design rules. We let `FLAG_EXTENDED` through because its extension word is checked by the body decoders, which [Frames and flags](../part4/frames-and-flags.md#the-rule-for-the-extension-bit) explains.
 
 ### The Raft message entry point
 
@@ -216,8 +209,8 @@ Listing: The `raft_request` fuzzing entry point, which decodes a Raft message as
 What to notice:
 
 - `raft_deadline` reads the sender's deadline from bytes 2 to 6 without a full decode. The assertion holds it to the same answer as the full decode, capped at `RAFT_MAX_DEADLINE`.
-- The round trip is not byte-identical to the input. Member sets are re-encoded in their own order, so the target checks that encoding is stable instead: encode, decode, encode again, compare.
-- `wire::fit` cuts an append's entries to a size budget. The target checks the cut keeps at least one entry and never adds any.
+- You might expect the round trip to be byte-identical to the input, but member sets are re-encoded in their own order. What the target checks instead is that encoding is stable: encode, decode, encode again, compare.
+- `wire::fit` cuts an append's entries to a size budget, and the target checks that the cut keeps at least one entry and never adds any.
 
 ### A crash kept as a test
 
@@ -231,26 +224,25 @@ Listing: The regression test made from a `kafka_records` crash, kept as a fixtur
 
 What to notice:
 
-- The input is a file in `tests/fixtures/`, not bytes rebuilt by a helper. It is the fuzzer's input, so it fails the way the fuzzer found.
-- The test asks for an error, not for a particular one. Felix's requirement is a refusal; which check refuses is the decoder's business.
+- The input is a file in `tests/fixtures/`, not bytes rebuilt by a helper. Because it is the fuzzer's own input, it fails the way the fuzzer found.
+- We ask for an error without naming which one. What we require is a refusal, and which check refuses is the decoder's business.
 
 ## What goes wrong if you get this wrong
 
 A decoder that panics on a client frame lets a stranger crash the code serving that client.
-A panic in the Kafka or MQTT listener is reachable before authentication, by anyone who can open a socket.
+In the Kafka or MQTT listener, that panic is reachable before authentication, by anyone who can open a socket.
 
 A decoder that sizes a buffer from a count it has not checked is worse.
 `a_length_larger_than_the_buffer_is_refused_rather_than_allocated` in `wire_fuzz.rs` sends a header claiming four gigabytes and carrying one byte.
 One such frame per connection could push a broker out of memory.
 
-A decoder that skips what it does not know is the quietest failure.
-It never crashes, so no fuzzer finds it by panic alone.
-It reads a body with the wrong layout and hands the broker a message the client did not send.
-That is why the targets assert refusal and round trip, not only survival.
+The quietest failure is a decoder that skips what it does not know.
+It reads a body with the wrong layout and hands the broker a message the client did not send, and because it never crashes, no fuzzer finds it by panic alone.
+So we have the targets assert refusal and round trip as well as survival.
 
 Without vectors, an encoder change that moved one field would pass every Rust test, because the Rust decoder would move with it.
 The Python and TypeScript clients, built on the same core, would also agree.
-A client written from the protocol document in another language would break, and nobody in Felix's CI would see it.
+A client written from the protocol document in another language would be the one to break, and nobody in Felix's CI would see it.
 
 ## Proving it
 
@@ -318,6 +310,5 @@ Revert the change when you are done.
 
 ## What comes next
 
-Fuzzing and conformance ask whether Felix is right on inputs it did not choose.
-They say nothing about how fast it is.
-[Measuring performance honestly](measuring-performance.md) covers how Felix measures speed, and how it keeps a benchmark from flattering the code it measures.
+Fuzzing and conformance ask whether Felix is right on inputs it did not choose, but they say nothing about how fast it is.
+[Measuring performance honestly](measuring-performance.md) covers how we measure speed, and how we keep a benchmark from flattering the code it measures.

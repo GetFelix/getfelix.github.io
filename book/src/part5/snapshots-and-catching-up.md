@@ -25,8 +25,7 @@ A stream member therefore installs a snapshot only when every record it would sk
 
 ## How it works
 
-[The kind of system Felix is](../part1/distributed-systems-primer.md#raft-agreeing-on-the-order) said a Raft leader sends each new entry to its followers.
-This chapter is about a follower that was not there to receive them.
+[The kind of system Felix is](../part1/distributed-systems-primer.md#raft-agreeing-on-the-order) said a Raft leader sends each new entry to its followers, which does nothing for a follower that was not there to receive them.
 It may have been cut off for a minute, down for a day, or added to the group this morning with an empty log.
 
 ```mermaid
@@ -47,32 +46,28 @@ flowchart TD
 ### A little behind: entries
 
 A leader keeps, for each other member, the highest entry that member is known to hold: its **match**.
-Each member has a replication stream of its own on the leader.
-A follower that is behind is sent what comes after its match, and its answer moves the match forward.
+Each member has a replication stream of its own on the leader, and a follower that is behind is sent what comes after its match.
+Its answer moves the match forward.
 
-An append to a member that is far behind is bounded twice.
+An append to a member that is far behind is bounded twice, by count and by bytes.
+One append carries at most 1,024 entries.
+By bytes, one append carries at most what a 1 Gbit/s link moves in a quarter of the call's deadline, and never less than 256 KiB or more than 32 MiB.
 
-- **By count.** One append carries at most 1,024 entries.
-- **By bytes.** One append carries at most what a 1 Gbit/s link moves in a quarter of the call's deadline, and never less than 256 KiB or more than 32 MiB.
-
-The byte bound exists because of the deadline.
-An append that cannot arrive in time fails, and is cut the same way on the retry.
-A follower would then never get past it.
-So the leader sends what fits, the follower answers for what it took, and the next append carries on from there.
+We bound bytes because of the deadline: an append that cannot arrive in time fails, and the retry is cut the same way, so a follower would never get past it.
+Instead the leader sends what fits, the follower answers for what it took, and the next append carries on from there.
 An append always carries its first entry, however large, and gets a longer deadline when that entry needs one.
 
 Catching one member up does not slow the others.
-An entry is committed once a majority holds it, and a group of three has its majority in the leader and the follower that kept up.
+The reason is that an entry is committed once a majority holds it, and a group of three has its majority in the leader and the follower that kept up.
 Publishers are answered at the same speed while the third copy reads history.
 The cost to the leader is memory and disk reads: each lagging follower can hold one append's worth of entries in memory while it is sent.
 
 ### Far behind: the entries are gone
 
-A log cannot be the only way to catch up, because logs do not keep everything.
+Logs do not keep everything, so a log cannot be the only way to catch up.
 
-[Retention and trimming](../part3/retention-and-trimming.md#freeing-the-disk-is-a-purge) showed a stream shard's log losing its head.
-A trim sets a floor, and each member then purges its Raft log below it.
-A cache shard purges for a different reason: its log would otherwise grow with every put for ever.
+[Retention and trimming](../part3/retention-and-trimming.md#freeing-the-disk-is-a-purge) showed a stream shard's log losing its head: a trim sets a floor, and each member then purges its Raft log below it.
+A cache shard purges for a different reason, because its log would otherwise grow with every put for ever.
 
 A leader tries not to purge what a follower still needs.
 On a stream shard it purges no further than the lowest match among the members that answered it lately.
@@ -84,8 +79,8 @@ For both, the leader's log starts above the entry they need next.
 
 ### What a snapshot is
 
-In Raft, a snapshot is the state as of one entry.
-A member that holds it needs no entry at or below that one, and continues from the next.
+In Raft, a snapshot is the state as of one entry, and a member that holds it needs no entry at or below that one.
+It continues from the next.
 The snapshot also records the group's membership as of that entry, since the membership entries below it are gone too.
 
 What "the state" is depends on the shard.
@@ -105,12 +100,10 @@ The snapshot is that table as of one entry.
 It also carries the time of the last stamped entry, and what the shard remembers of each producer, so a restored member gives the same answers as one that applied every entry.
 Values that had already expired at that time are left out.
 
-Each member builds its own, and nothing coordinates them.
-A snapshot is a function of the applied entries alone, so two members that snapshot at the same entry hold the same bytes.
+Each member builds its own and nothing coordinates them, which works because a snapshot is a function of the applied entries alone: two members that snapshot at the same entry hold the same bytes.
 Building one writes nothing to the log, so a record's offset stays the same on every member.
 
-A build must not stop the shard from serving.
-The member freezes its maps between two entries, without copying them, and encodes the frozen maps on another thread.
+A build must not stop the shard from serving, so the member freezes its maps between two entries, without copying them, and encodes the frozen maps on another thread.
 Writes that arrive meanwhile go to an overlay, and reads look in the overlay first.
 When the build ends, the overlay is folded back a few hundred changes at a time.
 Across all the groups on a broker, at most half the cores encode or parse snapshots at once, so many groups snapshotting together do not take the threads that disk flushes need.
@@ -120,18 +113,16 @@ That is why a cache shard's state has the fixed bound [One kind of log, many sem
 
 ### A stream shard's snapshot
 
-A stream shard's records are in its log, and nothing else holds them.
-A snapshot that carried them would be a second copy of the stream, and would not fit in any size cap.
-So it carries none.
-It carries only what a member whose log starts just after the snapshot could not work out from that log:
+A stream shard's records are in its log and nothing else holds them.
+So a snapshot that carried them would be a second copy of the stream, one that would not fit in any size cap.
+It carries none.
+The snapshot holds only what a member whose log starts just after it could not work out from that log.
+The floor is the first item, with the headers of the trim that set it, and it has to travel because the trim record itself is below the snapshot.
+The consumer-group table comes next: each group's cursor and claims, folded from the group entries below the snapshot.
+Then come the cut batches and producer tombstones from [Idempotent producers](../part4/idempotent-producers.md#how-long-a-producer-is-remembered), because a member that holds no record of a producer must still refuse that producer's resend.
+The membership is last, in the snapshot's metadata.
 
-- **The floor**, with the headers of the trim that set it. The trim record itself is below the snapshot, so the floor has to travel.
-- **The consumer-group table**: each group's cursor and claims, folded from the group entries below the snapshot.
-- **The cut batches and producer tombstones** from [Idempotent producers](../part4/idempotent-producers.md#how-long-a-producer-is-remembered). A member that holds no record of a producer must still refuse that producer's resend.
-- **The membership**, in the snapshot's metadata.
-
-A stream member never builds a snapshot on a schedule.
-Its records leave by retention, and a snapshot taken for its own sake must never cause a purge.
+A stream member never builds a snapshot on a schedule, because its records leave by retention and a snapshot taken for its own sake must never cause a purge.
 It builds one only as the first step of a purge, at a point strictly below its floor, and then drops the log up to that point.
 The order matters: the log never starts above the snapshot.
 
@@ -182,16 +173,16 @@ A snapshot the leader cannot send is counted in `felix_broker_raft_snapshot_unse
 At the last piece the member reads the whole snapshot before it installs anything.
 A cache member that cannot read it, for example one sent a newer build's format, refuses it and stays behind but running.
 
-**A cache member** replaces its table with the snapshot's, and drops its log below it.
+A cache member replaces its table with the snapshot's, and drops its log below it.
 A watch served by that member cannot be told what changed in the gap, so the member ends it as lagged.
 A watch that resumes from before the snapshot is answered with each key's current value, which [Caches and watches from a client](../part7/cache-and-watches.md#watches) calls a resnapshot.
 
-**A stream member** first checks that it may install the snapshot at all, by this rule:
+A stream member first checks that it may install the snapshot at all.
+Installing drops the member's log up to the snapshot, and if the snapshot ended at or above the floor, the member would drop records that readers are still served, and that it was never sent.
+So it applies this rule:
 
 > A stream member installs a snapshot only if every entry the snapshot skips is below the floor the snapshot itself carries.
 
-Installing drops the member's log up to the snapshot.
-If the snapshot ended at or above the floor, the member would drop records that readers are still served, and that it was never sent.
 A snapshot that no purge wrote carries no floor, and is refused, except in the re-formed group's case below.
 The member's own floor does not count: only the sender's says what the sender still serves.
 A member that refuses is sent entries when the leader still has them.
@@ -236,7 +227,7 @@ Freeing a stream shard's disk this way waits for the fleet feature `raft_stream_
 
 Catching up from entries costs a read of the leader's disk, a trip over the network and a write on the follower, for every byte missed.
 A member a few seconds behind is level within a few appends.
-A new copy of a large stream shard reads the whole retained log, and takes as long as copying that much data between two brokers.
+A new copy of a large stream shard reads the whole retained log and takes as long as copying that much data between two brokers.
 The shard serves on its other copies throughout, with one fewer broker it can lose.
 
 A cache member's catch-up has a known size: at most 1 GiB of snapshot, then at most about 17,000 entries.
@@ -317,25 +308,23 @@ What to notice:
 
 ## What goes wrong if you get this wrong
 
-**Installing a stream snapshot above the floor.**
-The member drops its log up to the snapshot, records included.
+If a member installs a stream snapshot above the floor, it drops its log up to the snapshot, records included.
 If it later leads, readers resuming in that range find nothing, although the records were acknowledged and are inside retention.
 Felix's TLA+ model has a configuration that makes this change, and the model checker finds the lost record.
 
-**A snapshot on a schedule for a stream shard.**
-openraft's default keeps only the newest 1,000 entries under a snapshot and purges the rest.
-On a stream shard those entries are the records.
+Giving a stream shard a snapshot schedule would be worse.
+openraft's default keeps only the newest 1,000 entries under a snapshot and purges the rest, and on a stream shard those entries are the records.
 So a stream shard has no snapshot policy, and keeps every entry under a snapshot until a purge below the floor removes it.
 
-**Storing a snapshot ahead of the log's fsync.**
+Storing a snapshot ahead of the log's fsync is the same kind of mistake.
 A power cut would leave a snapshot that says "state as of entry 500" beside a log that ends at 480.
 After a purge there would be no log below it at all, and the copy would vouch for entries it never had on disk.
 
-**Waiting for a dead member before purging.**
+Waiting for a dead member before purging fails slowly instead.
 One broker that never comes back would pin the head of every log it had a copy of, on every other broker, until the disks filled.
 The leader waits only for members that answered lately, and the snapshot is what makes that safe.
 
-**Keeping the floor you were sent.**
+The last mistake is keeping the floor you were sent.
 A member with a higher floor that stored a snapshot carrying a lower one would hand that lower floor to the next member it sent it to.
 Offsets a client was told are gone would be readable again on one broker.
 

@@ -14,9 +14,8 @@
 
 ## The short answer
 
-A consumer group counts how many times it has handed each record out.
-When a record that is owed again has reached the attempt bound, the group stops handing it out.
-It writes the record's offset to the shard's log as a **dead letter**, and then moves its cursor past it.
+A record that fails every time would hold a consumer group up for ever, so the group counts how many times it has handed each record out.
+When a record that is owed again has reached the attempt bound, the group stops handing it out, writes its offset to the shard's log as a **dead letter**, and moves its cursor past it.
 
 Nothing is copied and nothing is deleted.
 The record stays in the stream's log at its offset, and the group's table holds one more number.
@@ -26,24 +25,25 @@ Both are entries in the same log, so every copy of the shard agrees on which rec
 ## How it works
 
 [Queues: claims and the cursor](queues.md) showed that a group's cursor moves only over a run of finished records.
-This chapter is about the record that never finishes, and the other things an operator can do to a group's position.
-[Working a queue](../part7/working-a-queue.md), in Part 7, shows the worker's side: poll, acknowledge, hand back, give up.
+This chapter is about the record that never finishes, and about the other things an operator can do to a group's position.
+If you want the worker's side (poll, acknowledge, hand back, give up), [Working a queue](../part7/working-a-queue.md) in Part 7 shows it.
 
 ### One record that always fails
 
 A record that makes its handler fail every time is called a **poison record**.
 Each failure hands it back, or lets its claim lapse, and the group hands it out again.
 
-The cursor cannot pass it.
-The cursor rule is what makes a queue at least once: nothing below the cursor is unfinished.
-So one poison record would hold the group's cursor at its offset for ever, and every record after it would be acknowledged above a cursor that cannot move.
+The cursor cannot pass it, because the rule that makes a queue at least once is that nothing below the cursor is unfinished.
+So one poison record would hold the group's cursor at its offset for ever.
+You could acknowledge every record after it without moving the cursor at all, since all of those acknowledgements sit above it.
 
-A group needs a third way for a record to be finished, besides being acknowledged: being given up on.
+That is why a group needs a third way to finish a record, besides acknowledging it: giving up on it.
 
 ### Counting attempts
 
+To give up on a record at a bound, a group has to know how often it has already tried it.
 The leader's **tracker** for a group, from [Queues: claims and the cursor](queues.md), counts how many times each unsettled record has been handed out.
-The count goes with every delivery, so a worker sees `attempts: 1` on a first delivery and a higher number on a retry.
+The count goes with every delivery, so your worker sees `attempts: 1` on a first delivery and a higher number on a retry.
 
 Each of these is one more attempt, because each ends with the record handed out again:
 
@@ -52,20 +52,21 @@ Each of these is one more attempt, because each ends with the record handed out 
 - the record goes to another worker after either.
 
 One thing is not an attempt.
-A named worker that restarts and takes back the records it still holds gets the same delivery again, with the same count.
-A worker that crashes and restarts quickly therefore does not push its work toward the dead letters.
+When a named worker restarts and takes back the records it still holds, it gets the same delivery again, with the same count.
+So a worker that crashes and restarts quickly does not push its work toward the dead letters.
 
-The count survives a change of leader.
-Every hand-out is written to the log as a claim entry, and the claim carries each record's attempt count.
+The count also has to survive a change of leader.
+It does because every hand-out is written to the log as a claim entry that carries each record's attempt count.
 A new leader builds its tracker from the group table, claims included, so it starts each record at the count the old leader reached.
 
 The bound is `FELIX_GROUP_MAX_ATTEMPTS`, 5 by default, and never less than 1.
-It is a broker setting, the same for every group that broker leads.
+It is a broker setting, so every group a broker leads gets the same one.
 
 ### Giving up
 
-The bound is checked at one moment: when a record that is owed again is about to be handed out.
-A record that has already been handed out as many times as the bound allows is set aside, and the poll goes on to the next record.
+A record that has used up its attempts has to stop being handed out without stalling the poll that finds it.
+The bound is checked at one moment only, when a record that is owed again is about to be handed out.
+If it has already been handed out as many times as the bound allows, it is set aside, and the poll goes on to the next record.
 
 ```mermaid
 stateDiagram-v2
@@ -84,43 +85,43 @@ stateDiagram-v2
 
 <p class="figure-caption">The life of a record in a group, with the two ways it becomes a dead letter and the two ways it stops being one.</p>
 
-So a record with a bound of 5 is delivered five times.
+So with a bound of 5, a record is delivered five times.
 It becomes a dead letter at the poll that would have delivered it a sixth time, not at the moment its fifth claim ended.
 
-A worker can also give up on a record it holds, without waiting for the bound.
-It names the record in a `group_dead_letter` request, for example when it can see the payload will never parse.
-The result is the same as running out of attempts.
+You don't have to wait for the bound.
+A worker can give up on a record it holds, for example when it can see the payload will never parse.
+It names the record in a `group_dead_letter` request, and the result is the same as running out of attempts.
 
-Either way the leader writes two things, in a fixed order:
+Either way the leader has two things to write, and it could stop between them.
+It writes them in a fixed order:
 
 1. A **dead letter entry**, naming the group and the offset.
 2. Whatever settling the record closed: usually an advance of the cursor over it.
 
 Both are group entries in the stream shard's own Raft log, and the leader answers only once they have applied.
-The order matters.
-If the advance were written first and the leader stopped before the dead letter, the next leader would find a cursor past a record that nothing says was ever tried.
-That is a silent skip.
-Written the other way round, the worst a crash can leave is a dead letter the cursor has not passed yet, and the next leader finishes the job.
+We put the dead letter first because of what a crash would leave behind.
+If the advance came first and the leader stopped before the dead letter, the next leader would find a cursor past a record that nothing says was ever tried, which is a silent skip.
+In our order, the worst a crash can leave is a dead letter the cursor has not passed yet, and the next leader finishes the job.
 
 ### What a dead letter is
 
 A dead letter is an offset in a set.
 
-The group table, which every member of the shard's Raft group folds from the log, holds a set of dead offsets for each group.
-That set is the whole record of a dead letter.
-It does not hold the payload, a reason, the attempt count or a time.
-The payload is where it always was: in the stream's log, at that offset, readable by an ordinary subscription or range read.
+The group table, which every member of the shard's Raft group folds from the log, holds a set of dead offsets for each group, and that set is the whole record of a dead letter.
+You won't find the payload in it, or a reason, the attempt count or a time.
+The payload is where it always was, in the stream's log at that offset, where an ordinary subscription or range read can get it.
 
-Being in the set counts as finished for the cursor rule.
-"Everything below this is settled, dead, or redriven", the table's comment on its cursor, is the rule the table keeps, so the cursor may pass a dead letter as it passes an acknowledged record.
+The cursor still has to get past the record, so being in the set counts as finished for the cursor rule.
+The table's comment on its cursor states the rule it keeps, "Everything below this is settled, dead, or redriven", which lets the cursor pass a dead letter as it passes an acknowledged record.
 
-A record can be given up on while an earlier record is still out with a worker.
+You can give up on a record while an earlier one is still out with a worker.
 The dead letter is then above the cursor.
 It is in the set at once, and the cursor reaches it when the run below it closes.
-A leader elected in between does not hand it out again, because the table already says it is dead.
+If a new leader is elected in between, it does not hand the record out again, because the table already says it is dead.
 
 ### Finding them
 
+Before you can act on a dead letter you need its offset.
 `group_dead_letters` lists a group's dead offsets on one shard, lowest first.
 The leader answers it after a read index, so the list includes every dead letter written before the request.
 From the command line:
@@ -130,92 +131,85 @@ felixctl group dead-letters ls orders billing
 felixctl group describe orders billing
 ```
 
-The first prints a row for each dead letter: its shard, its offset, and its claim as `SHARD:OFFSET`, the form the other commands take.
+The first prints a row for each dead letter, with its shard, its offset, and its claim as `SHARD:OFFSET`, which is the form the other commands take.
 The second shows, for each shard, the cursor, the lag, and how many dead letters the group holds.
 
 Listing needs the same permission as polling.
 Redriving, discarding, seeking and deleting change what every worker of the group sees, so they need `group.manage`.
 
-To see why a record failed, read it.
-The offset is all the group kept, so the reason has to come from the worker's own logs or from the payload.
+The offset is all the group kept, so it can't tell you why a record failed.
+For that, read the record: the reason has to come from the payload or from the worker's own logs.
 
 ### Redrive
 
-A redrive puts one dead letter back in the queue.
+A redrive puts one dead letter back in the queue, and it has to do that without delivering again everything the group has finished since.
 
 ```sh
 felixctl group dead-letters redrive orders billing 0:15
 ```
 
 The leader checks that the offset is in the dead set, and writes a **redrive entry**.
-Applying it moves the offset from the dead set to a second set, **redriven**: dead letters put back and not yet finished.
+Applying it moves the offset from the dead set to a second set, **redriven**, which holds dead letters that were put back and have not finished yet.
 In the tracker the record is owed again, with its attempt count reset to zero.
 
 The cursor does not move back.
 It has already passed that offset, and moving it back would deliver every record the group has finished since.
-The record is owed out of order, which a queue never promised to avoid.
+So the record is owed out of order, and a queue never promised to avoid that.
 
-The redriven set is what makes a redrive survive a leader change.
-A new leader finds the offset there and owes it again.
-Without that set, a redrive would live only in the old leader's memory, and the record would be below the cursor, in no set, and never delivered.
+A redrive also has to survive a leader change.
+If it lived only in the old leader's memory, the record would be below the cursor, in no set, and never delivered.
+With the offset in the redriven set, a new leader finds it there and owes it again.
 
-Two things can happen to a redriven record.
-A worker acknowledges it, and the leader writes a **finish entry** that takes it out of the redriven set.
-Or it fails its attempts again, and a new dead letter entry moves it back to the dead set.
+From there, a worker may acknowledge the record, and the leader writes a **finish entry** that takes it out of the redriven set.
+Or the record fails its attempts again, and a new dead letter entry moves it back to the dead set.
 
-A redrive of an offset that is not a dead letter answers "not taken" and writes nothing.
-That includes a record that is still in play, where resetting the count would let it escape the bound for ever.
+If you redrive an offset that is not a dead letter, the answer is "not taken" and nothing is written.
+That covers a record that is still in play, where resetting the count would let it escape the bound for ever.
 
 ### Discard
 
-A discard drops one offset from the dead set.
+The table sets no limit on how many dead letters a group holds.
+Each is one more offset in memory on every member, and the whole table travels in each stream snapshot, so a group that dead-letters steadily and is never tended grows that list without bound.
+A discard, which drops one offset from the dead set, is how you keep it down.
 
 ```sh
 felixctl group dead-letters discard orders billing 0:15 --yes
 ```
 
 The record stays in the log.
-What goes is the group's note that it failed, so the list stops showing it and it can no longer be redriven.
+What goes is the group's note that it failed, so the list stops showing it and you can no longer redrive it.
 `felixctl` asks for confirmation, because nothing else records that the record was skipped.
-
-The table sets no limit on how many dead letters a group holds.
-Each is one more offset in memory on every member, and the whole table travels in each stream snapshot.
-A group that dead-letters steadily and is never tended grows that list without bound, which is the reason to discard.
 
 ### When retention removes the record
 
-A dead letter points at a record, and retention may trim that record later.
-Nothing takes the offset off the list when that happens.
-
-A poll that reaches a record retention has removed settles it without delivering anything, since nobody can.
-So a redrive of a trimmed dead letter costs one poll and delivers nothing.
-A group's dead letters are worth looking at before the stream's retention passes them.
+A dead letter only points at a record, and retention may trim that record later while the offset stays on the list.
+Redrive it then and you spend one poll and get nothing, because nobody can deliver a record retention has removed, so a poll that reaches it settles it without delivering anything.
+So look at a group's dead letters before the stream's retention passes them.
 
 ### Seek and delete
 
 Two more operator actions change a group's position, and both void what workers hold.
 
-**A seek** sets the cursor to a new position, backwards to replay or forwards to skip.
+A seek sets the cursor to a new position, backwards to replay or forwards to skip.
 Applying it does four things to the group:
 
 - The cursor becomes the new position.
-- Dead letters at or above the new position are dropped from the set. Those records are about to be delivered again as ordinary records. Dead letters below it are kept.
+- Dead letters at or above the new position are dropped from the set, since those records are about to be delivered again as ordinary records. Dead letters below it are kept.
 - Every claim, and every acknowledgement above the old cursor, is cleared.
 - The group gets a new **creation token**: the term and index of the seek's own entry.
 
-The token is how late writes are stopped.
-Every write a tracker decides carries the token of the group it was decided for.
+The token is there to stop late writes.
 A worker that polled before the seek may acknowledge after it, and the leader that took that acknowledgement may already have proposed an advance.
-When such an entry applies, its token is not the group's, and the fold drops it.
-The new cursor is never moved by a decision made about the old one.
+Every write a tracker decides carries the token of the group it was decided for, so when that late advance applies, its token is not the group's and the fold drops it.
+A decision made about the old cursor never moves the new one.
 
 To the worker, an acknowledgement for a record at or above the new position is refused as `stale_claim`, and the record is delivered again.
 One below the new position is a harmless duplicate.
 
-**A delete** removes the group from the shard: its cursor, its dead letters, its redriven set and its claims.
-The table keeps one number behind, the index of the shard's latest delete of any group.
+A delete removes the group from the shard: its cursor, its dead letters, its redriven set and its claims.
+A late advance must not then create the group again at a position nobody chose.
+To prevent that, the table keeps one number behind, the index of the shard's latest delete of any group.
 A late write for a group that no longer exists is dropped when its token is older than that index.
-Without it, a late advance would create the group again at a position nobody chose.
 
 ```mermaid
 sequenceDiagram
@@ -327,8 +321,7 @@ You should see something like:
 {{#include ../../labs/6.5-dead-letter-and-redrive/sample/lapse.txt}}
 ```
 
-This is attempt 2, the last the bound allows.
-Yet `DEAD_LETTERS` is still 0 and `OWED` is 1.
+This is attempt 2, the last the bound allows, yet `DEAD_LETTERS` is still 0 and `OWED` is 1.
 As [Giving up](#giving-up) says, the bound is not checked when a claim ends.
 
 Poll once more, holding the claim for a minute, then list the dead letters:
@@ -344,8 +337,7 @@ You should see something like:
 ```
 
 The poll found `poison` owed at the bound, set it aside, and went on to `job-2`.
-The list holds one offset and nothing else about it.
-`COMMITTED`, the cursor, has moved past `poison` to `job-2`.
+The list holds one offset and nothing else about it, and `COMMITTED`, the cursor, has moved past `poison` to `job-2`.
 
 Now play a worker that sees `job-2` can never work, and give up on it while you hold it:
 
@@ -359,8 +351,7 @@ You should see something like:
 {{#include ../../labs/6.5-dead-letter-and-redrive/sample/give-up.txt}}
 ```
 
-That was its first attempt.
-An explicit give-up does not wait for the bound.
+That was only its first attempt: an explicit give-up does not wait for the bound.
 
 Try to redrive `poison` as the worker:
 
@@ -374,7 +365,7 @@ You should see something like:
 {{#include ../../labs/6.5-dead-letter-and-redrive/sample/refused.txt}}
 ```
 
-The client token may poll, settle and list, but a redrive needs `group.manage`.
+Your client token may poll, settle and list, but a redrive needs `group.manage`.
 The message says "dead letter refused" for a redrive too.
 
 Redrive it with the operator's token:
@@ -390,7 +381,7 @@ You should see something like:
 ```
 
 `poison` has left the list and `OWED` is 1.
-`COMMITTED` equals `TAIL` and stays there: the cursor did not move back.
+`COMMITTED` equals `TAIL` and stays there, because the cursor did not move back.
 `DEAD_LETTERS` is 1, and the list holds `job-2`.
 
 Poll as the worker, and this time succeed:
@@ -419,8 +410,7 @@ You should see something like:
 {{#include ../../labs/6.5-dead-letter-and-redrive/sample/discard.txt}}
 ```
 
-The list is empty, shown by its header alone.
-The log still holds both records at their offsets.
+The list is empty, shown by its header alone, but the log still holds both records at their offsets.
 
 Nothing was copied to another queue.
 A dead letter was an offset in the group table that let the cursor pass, a redrive made that offset owed again from below the cursor, and a discard dropped only the group's note.
@@ -432,8 +422,7 @@ When you are done, press Ctrl-C in the first terminal, then run `felixctl contex
 
 ### The bound, at the moment a record is owed again
 
-This is the middle of `GroupTracker::claim_as`, in `crates/server/felix-broker/src/queue/tracker.rs`.
-It hands out records that are owed again before it takes new ones from the log:
+This is the middle of `GroupTracker::claim_as`, in `crates/server/felix-broker/src/queue/tracker.rs`, where records that are owed again are handed out before any new ones are taken from the log:
 
 <!-- expect-end: } -->
 <!-- expect: while claim.offsets.len() < max -->
@@ -445,14 +434,13 @@ Listing: A record owed again at the attempt bound is reported as dead, not hande
 
 What to notice:
 
-- `redeliver` holds the offsets owed again. A record on its first delivery never passes through this loop, so it is never given up on untried.
-- The test is `attempts >= self.max_attempts`. The count was raised when the record was last handed out, so the bound is the number of deliveries.
-- The tracker only reports the record. It leaves it unsettled, and the comment says why: the caller settles it once the dead letter is durable.
+- `redeliver` holds the offsets owed again, so a record on its first delivery never passes through this loop and is never given up on untried.
+- The test is `attempts >= self.max_attempts`. Because the count was raised when the record was last handed out, the bound is the number of deliveries.
+- The tracker only reports the record and leaves it unsettled. As the comment explains, the caller settles it once the dead letter is durable.
 
 ### Dead letter first, then the advance
 
-This is `RaftGroups::dead_letter_settled`, in `crates/server/felix-broker/src/queue/raft.rs`.
-A poll calls it for each record the tracker reported, and so does a worker's `group_dead_letter`:
+This is `RaftGroups::dead_letter_settled`, in `crates/server/felix-broker/src/queue/raft.rs`, which a poll calls for each record the tracker reported, and so does a worker's `group_dead_letter`:
 
 <!-- expect-end: } -->
 <!-- expect: async fn dead_letter_settled( -->
@@ -464,14 +452,13 @@ Listing: The dead letter entry is written and applied before the record is settl
 
 What to notice:
 
-- `cre` is the group's creation token. The entry carries it, so a seek or delete that lands first makes the fold drop this write.
-- `write_held` returns once the entry has applied. Only then does `settle` run, and `settle` is what proposes the advance.
-- `take_redriven` covers a record that was redriven and failed again. The new dead letter replaces the redrive, so no finish entry is owed for it.
+- The entry carries `cre`, the group's creation token, so if a seek or delete lands first, the fold drops this write.
+- `settle` is what proposes the advance, and it runs only after `write_held` has returned, which happens once the entry has applied.
+- `take_redriven` covers a record that was redriven and failed again. The new dead letter replaces the redrive, which means no finish entry is owed for it.
 
 ### What every member does with a redrive
 
-These are three arms of `GroupTable::apply`, in `crates/server/felix-broker/src/queue/table.rs`.
-Every member of the shard's group runs them, in log order:
+Every member of the shard's group runs these three arms of `GroupTable::apply`, in `crates/server/felix-broker/src/queue/table.rs`, in log order:
 
 <!-- expect-end: } -->
 <!-- expect: GroupOp::Redrive { offset, .. } => { -->
@@ -483,30 +470,27 @@ Listing: Redrive, finish and discard, as the group table folds them.
 
 What to notice:
 
-- A redrive moves the offset from `dead` to `redriven` in one step. There is no moment where the record is in neither set.
-- `state.dead.remove(&offset)` is also the check. A redrive of something that is not dead changes nothing.
-- A discard only removes. It does not touch `redriven`, so a record already put back is still owed.
+- A redrive moves the offset from `dead` to `redriven` in one step, so there is no moment where the record is in neither set.
+- `state.dead.remove(&offset)` doubles as the check, so a redrive of something that is not dead changes nothing.
+- A discard only removes from `dead`. It does not touch `redriven`, so a record already put back is still owed.
 - None of the three creates a group. An entry for a group that does not exist is a no-op.
 
 ## What goes wrong if you get this wrong
 
-**No bound.**
-One record that always fails is delivered for ever, and the cursor never passes it.
-The group's lag grows by every record published after it, and its workers spend their time on one record.
+Without a bound, one record that always fails is delivered for ever and the cursor never passes it.
+The group's lag grows by every record published after it, while its workers spend their time on that one record.
 
-**Advancing before recording the dead letter.**
-A leader that stops between the two leaves a cursor past a record that is in no set.
-The record was never finished and is never listed.
+If the advance is written before the dead letter, a leader that stops between the two leaves a cursor past a record that is in no set.
+The record was never finished, and you will never see it listed.
 Felix's TLA+ model has a configuration for this mistake, `FelixRaftGroupsDeadAfterAdvance.cfg`, and the checker finds the skipped record.
 
-**A redrive kept only in memory.**
-The dead letter is removed, the record is owed in the leader's tracker, and the leader changes.
+Suppose a redrive is kept only in memory: the dead letter is removed, the record is owed in the leader's tracker, and then the leader changes.
 The new leader's table shows a cursor past the record and nothing owed.
 The exercise below makes this change.
 
-**A late write applied to a group that was moved.**
-A worker acknowledges record 7, an operator seeks the group back to 3, and the advance to 8 applies afterwards.
-The cursor jumps from 3 to 8, and the replay the operator asked for never happens.
+A late write applied to a group that has since been moved undoes the move.
+Say a worker acknowledges record 7, an operator seeks the group back to 3, and the advance to 8 applies afterwards.
+The cursor would jump from 3 to 8, and the replay the operator asked for would never happen.
 The creation token is what makes the fold drop that advance.
 
 ## Proving it
@@ -524,8 +508,8 @@ cargo test -p felix-broker --lib queue::raft::
 `a_dead_letter_above_the_cursor_is_not_redelivered` gives up on a record above the cursor, changes the leader, and checks that the new one does not hand it out.
 `creation_check_a_late_advance_does_not_undo_a_seek` and `delete_watermark_a_late_write_does_not_revive_a_deleted_group` check the token and the delete index.
 
-The fold's rules are also modelled, in `docs/formal/FelixRaftGroups.tla`.
-The model leaves out discard and claims, and [TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
+The fold's rules are also modelled, in `docs/formal/FelixRaftGroups.tla`, though the model leaves out discard and claims.
+[TLA+ models](../part9/tla-models.md), in Part 9, explains what such a model checks.
 
 **Try breaking it.**
 In `GroupTable::apply`, make a redrive delete the dead letter and record nothing else:
@@ -563,9 +547,9 @@ Revert the change when you are done.
 
 <div class="in-production">
 
-**In production:** grant `group.manage` to few principals, and on one group where you can (`group:{tenant}/{namespace}/{stream}/{group}`). Give workers `group.consume`. See [Retries and giving up](https://docs.getfelix.dev/features/queues/#retries-and-giving-up).
+**In production:** we recommend granting `group.manage` to few principals, and on one group where you can (`group:{tenant}/{namespace}/{stream}/{group}`), while workers get `group.consume`. See [Retries and giving up](https://docs.getfelix.dev/features/queues/#retries-and-giving-up).
 
-**Why:** Redrive, discard, seek and delete change what every worker of the group sees. Polling, acknowledging, handing back and listing dead letters do not, and `group.consume` covers them.
+**Why:** Redrive, discard, seek and delete change what every worker of the group sees, whereas polling, acknowledging, handing back and listing dead letters do not, and `group.consume` covers those.
 
 </div>
 
@@ -578,5 +562,5 @@ Revert the change when you are done.
 
 ## What comes next
 
-A dead letter and the advance over it are two entries, and the design depends on their order.
+A dead letter and the advance over it are two entries, and our design depends on their order.
 [Atomic commits and keyed state](atomic-commits-and-keyed-state.md) covers the case where two writes must not be two entries at all: an event and the state it changes, written as one record.

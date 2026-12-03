@@ -21,12 +21,12 @@ A rebuilt index follows exactly the rule an appended one does, so the two are by
 
 **In production:** leave `FELIX_DURABLE_MAX_OPEN_SEALED_SEGMENTS` at its default of 1,024, and raise it when many catch-up readers walk different shards. Count it in the hard open-file limit. See [Open files](https://docs.getfelix.dev/deployment/production/#open-files).
 
-**Why:** A read that misses the cache pays an open and an index load. A slot costs one descriptor and up to about 1 MiB of index memory at the default segment size. The cache is shared by every log on the broker.
+**Why:** A read that misses the cache pays an open and an index load, and each slot costs one descriptor and up to about 1 MiB of index memory at the default segment size. The cache is shared by every log on the broker.
 
 </div>
 
-A read names a start offset and a byte budget.
-It takes three steps.
+Without an index, a read would have to decode records from the first byte of a segment until it reached the start offset.
+So a read names a start offset and a byte budget, and the index narrows the work to three steps.
 
 ```mermaid
 flowchart LR
@@ -39,68 +39,58 @@ flowchart LR
 
 <p class="figure-caption">A read. The index narrows the scan to one interval, and the scan over real records gives the answer.</p>
 
-**The segment.**
-The log holds a small descriptor for each segment: its id, its base offset and its last offset.
-A binary search over those descriptors skips every segment wholly below the start.
+First the segment.
+The log keeps a small descriptor for each segment, with its id, its base offset and its last offset, and a binary search over those descriptors skips every segment wholly below the start.
 A read can then run on into the following segments, newest last.
 
-**The index.**
-[Segments and the byte format](segments-and-the-byte-format.md#the-index) showed the index: an entry for the first record, then one every 4 KiB of segment data.
-The search finds the greatest indexed offset at or below the start, and its byte position.
-That costs a binary search over the entries, plus at most one index interval of reading.
+Then the index.
+[Segments and the byte format](segments-and-the-byte-format.md#the-index) showed that it holds an entry for the first record, then one every 4 KiB of segment data.
+The search finds the greatest indexed offset at or below the start, and its byte position, at the cost of a binary search over the entries plus at most one index interval of reading.
 
-**The scan.**
-From that position, the reader decodes record headers one by one.
-Records below the start are skipped by arithmetic alone: the header gives the length, and the payload is never read.
-From the start on, each record is decoded in full, and its header and body checksums are both checked before it is returned.
+Last comes the scan.
+From that position the reader decodes record headers one by one.
+Records below the start are skipped by arithmetic alone, since the header gives the length and the payload is never read.
+From the start on, each record is decoded in full, and both its header and body checksums are checked before it is returned.
 
 The budget is one allowance for the whole read, across every segment it touches.
 A read always returns at least one record when the range has one, so a record bigger than the budget is still readable.
 
 ### The sealed-segment cache
 
-The active segment is always open.
-A sealed one is opened by the first read that reaches it, and its index is loaded then.
-Both are kept in a cache that every log on the broker shares, and the least recently used are closed once it is full.
-
-The cache is what keeps a broker with years of retained data from holding a file and an index for every segment.
+A broker with years of retained data can't afford to hold a file and an index open for every segment.
 An index is about 1/256 of its segment, so across years of segments the memory adds up.
-With the cache, a broker's memory and descriptors follow what is being read, not what is kept.
+The active segment is always open, but a sealed one is opened by the first read that reaches it, and its index is loaded then.
+Both go into a cache that every log on the broker shares, and the least recently used are closed once it is full.
+That way a broker's memory and descriptors follow what is being read, not what is kept.
 
 ### What an index is trusted for
 
-An index entry pairs an offset with a byte position.
-The two halves are trusted differently.
+An index entry pairs an offset with a byte position, and we trust the two halves differently.
 
-**The position is checked on every read.**
-The reader decodes the record header at that position, and checks the header's checksum before using any field.
-A position that lands inside a record decodes garbage, which fails the checksum, and the read fails loudly.
-It never decodes a record from the wrong bytes.
+The position is checked on every read.
+The reader decodes the record header at that position and checks the header's checksum before using any field.
+A position that lands inside a record decodes garbage, which fails the checksum, so the read fails loudly and never decodes a record from the wrong bytes.
 
-**The offset is checked when the index is loaded, and partly at startup.**
+The offset is checked when the index is loaded, and partly at startup.
 On load, an index whose header names another base offset is thrown away and rebuilt.
 Every entry must also rise in both offset and position, and one that does not is dropped.
-At startup, the last entry of each sealed segment's index is checked against the record it names, as recovery scans the records after it.
-An index that fails is rebuilt from its segment.
+At startup, the last entry of each sealed segment's index is checked against the record it names, as recovery scans the records after it, and an index that fails is rebuilt from its segment.
 
-That leaves one case the read does not catch.
-An entry in the middle of an index can still rise in both halves.
-It can also name a lower offset than the record at its position holds.
-A read that seeks to that entry then starts at a later record than it asked for, and skips the ones between.
+One case slips through.
+An entry in the middle of an index can still rise in both halves and yet name a lower offset than the record at its position holds.
+A read that seeks to that entry starts at a later record than it asked for, and skips the ones between.
 Every record it returns is checked, but one it should have returned is missing, with no error.
 <!-- Revisit when Felix checks an index entry's offset on read. -->
 At the release this edition describes, only `FELIX_DURABLE_VERIFY_ALL_ON_OPEN` guards against it, by rebuilding every sealed index at startup.
 
 ### Rebuilding gives the same index
 
-When an index has to be rebuilt, recovery's scan emits entries on exactly the rule the writer uses while appending.
-That rule is an entry for the first record, then one whenever 4 KiB of records have passed since the last.
-So a rebuilt index is byte for byte the index the writer would have written.
+A rebuild is only worth having if it gives back the index the writer would have written, because inspection and the rebuild tests both compare the two.
+So recovery's scan emits entries on exactly the rule the writer uses while appending, an entry for the first record, then one whenever 4 KiB of records have passed since the last.
+A rebuilt index is then byte for byte the index the writer would have written.
 
-Inspection depends on this.
 `felixctl data inspect segments` compares each index file with one rebuilt from its segment, and reports `matches`, `behind`, `missing` or `stale`, or `unknown` when the segment cannot be read far enough to rebuild one.
-That comparison only means something if a healthy index and a rebuilt one are identical.
-The same holds for the tests that check a rebuild.
+That comparison only means something if a healthy index and a rebuilt one are identical, and the same holds for the tests that check a rebuild.
 
 The `.gen` file beside a sealed version 9 segment works the same way.
 It names where the segment's first and last known generations sit, so opening the segment does not need to read every record.
@@ -120,10 +110,9 @@ This is `SparseIndex::seek_position`, in `crates/server/felix-storage/src/segmen
 
 Listing: The index's only job: a byte position to start scanning from.
 
-What to notice:
-
-- An exact match returns its own position. Otherwise `Err(idx)` is where the offset would be inserted, so the entry before it is the floor.
-- With no entry early enough, the scan starts at the first record, just after the segment header. A missing index makes a read slower, never wrong.
+An exact match returns its own position.
+Otherwise `Err(idx)` is where the offset would be inserted, so the entry before it is the floor.
+With no entry early enough, the scan starts at the first record, just after the segment header, which is why a missing index makes a read slower and never wrong.
 
 ### Skipping, then checking
 
@@ -138,11 +127,9 @@ By this point the record's header has been decoded, and its header checksum chec
 
 Listing: Records below the start are stepped over by length, and the rest are decoded and checked in full.
 
-What to notice:
-
-- `position += total_len` is the whole cost of skipping a record. The length is trusted only because its header checksum held.
-- The budget check comes before the payload is read, so a read stops without decoding a record it will not return.
-- `decode_record_after` checks the body checksum. A failure is a `Corruption` error naming the shard, the segment and the byte, never a skipped record.
+`position += total_len` is the whole cost of skipping a record, and the length can be trusted only because its header checksum held.
+The budget check comes before the payload is read, so a read stops without decoding a record it will not return.
+`decode_record_after` checks the body checksum, and a failure is a `Corruption` error naming the shard, the segment and the byte, never a skipped record.
 
 ### One rule, written twice
 
@@ -166,23 +153,22 @@ The writer emits them in `IndexWriter::observe_record`, in `crates/server/felix-
 
 Listing: The append path's rule, which the rebuild must match.
 
-What to notice:
-
-- Both emit an entry for the first record, and then once `bytes_since_entry` reaches the spacing. Both count a record's whole length after deciding.
-- The doc comment on `observe` states the promise. Nothing in the type system enforces it, so tests do.
+Both emit an entry for the first record, and then once `bytes_since_entry` reaches the spacing, and both count a record's whole length after deciding.
+The doc comment on `observe` states the promise, but nothing in the type system enforces it, so tests do.
 
 ## What goes wrong if you get this wrong
 
-**Trusting an index as the truth.**
+Trusting an index as the truth is the first way to get it wrong.
 A reader that returned whatever record sat at an entry's position, without checking it, would serve corrupt bytes whenever the index rotted.
 Felix's reader checks every record it returns, so a bad position fails loudly.
 A bad offset in the middle of an index is the case it does not yet catch, as [What an index is trusted for](#what-an-index-is-trusted-for) shows.
 
-**A rebuild that differs from the original.**
+A rebuild that differs from the original is the second.
 If recovery emitted entries on a different rule, a healthy index and a rebuilt one would differ.
-`felixctl data inspect` would then call every healthy index stale, and a test that compares the two could not tell a bug from a rebuild.
+`felixctl data inspect` would call every healthy index stale.
+And a test that compares the two could not tell a bug from a rebuild.
 
-**Holding every sealed segment open.**
+The third is holding every sealed segment open.
 Without the cache's bound, a broker's descriptors and index memory would grow with retained data, not with reads.
 A broker keeping a year of data would run out of open files long before it ran out of disk.
 
@@ -235,5 +221,5 @@ Revert the change when you are done.
 
 ## What comes next
 
-Reads have a floor: records below it are gone.
+Reads have a floor, and records below it are gone.
 [Retention and trimming](retention-and-trimming.md), the next chapter, shows how old records go away without breaking a reader in the middle of them.

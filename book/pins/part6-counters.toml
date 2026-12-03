@@ -6,7 +6,7 @@ file = "crates/server/felix-replication/src/raft/cache/record.rs"
 pattern = "buf.put_i64_le(*delta);"
 
 [[pin]]
-claim = "- **A sum saturates.**"
+claim = "A sum saturates: an add that would pass the largest or smallest 64-bit value stops there"
 file = "crates/server/felix-replication/src/raft/cache/state.rs"
 pattern = "*sum = sum.saturating_add(*delta);"
 

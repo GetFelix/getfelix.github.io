@@ -14,32 +14,37 @@
 
 ## The short answer
 
-Felix's simulator, `felix-sim`, runs every member of a Raft group in one test process, on one thread.
+A race that shows up once in a thousand real runs is hard to fix, because you can't make it happen again.
+So Felix's simulator, `felix-sim`, runs every member of a Raft group in one test process, on one thread.
 The clock, the links between members, the disks and every random choice belong to the simulator.
 All of them come from one number, the **simulation seed**.
 A run injects faults for a minute of simulated time, heals them, and then checks what clients saw against what the members' logs hold.
-Nothing in the run depends on the machine or the moment, so a seed that fails once fails the same way when it is run again.
-A race that shows up once in a thousand real runs becomes a bug you can replay and fix.
+Nothing in the run depends on the machine or the moment.
+So a seed that fails once fails the same way when you run it again.
+The race becomes a bug you can replay and fix.
 
 ## How it works
 
 ### Why ordinary tests miss these bugs
 
-The bugs that hurt a replicated log need things to happen in a bad order: a leader cut off between its append and its followers' answers, a power cut in the middle of a write, an answer lost after its request took effect.
+The bugs that hurt a replicated log need things to happen in a bad order.
+Examples are a leader cut off between its append and its followers' answers, a power cut in the middle of a write, and an answer lost after its request took effect.
 
 A unit test arranges one such order, if its author thought of it.
 A real cluster stumbles into one rarely, and then the order is gone.
-Simulation runs thousands of orders cheaply and makes each one repeatable.
+With simulation we can run thousands of orders cheaply, and each one can be repeated.
 
 ### One seed, one thread
 
-A run lives on a tokio runtime with one thread and a paused clock.
-On a paused runtime, tokio moves the clock forward whenever every task is waiting on a timer, so waiting costs no real time.
+A failing run is useful only if it fails again, and threads and real clocks both get in the way of that.
+So we put each run on a tokio runtime with one thread and a paused clock.
+On a paused runtime, tokio moves the clock forward whenever every task is waiting on a timer, which means waiting costs no real time.
 
 Every choice the run makes comes from one generator, `Rng`, seeded with the seed.
-It is SplitMix64, written out in `felix-cluster` so a seed means the same schedule on every machine and toolchain.
-The run **forks** it: each writer, reader, link and fault schedule gets a generator of its own, drawn from the parent.
-So adding draws to one stream changes nothing another stream draws.
+We wrote it out in `felix-cluster` as SplitMix64, so that a seed means the same schedule on every machine and toolchain.
+Suppose every part of the run drew from one shared stream.
+Adding a draw in one place could then change what other parts drew.
+So the run **forks** the generator: each writer, reader, link and fault schedule gets one of its own, drawn from the parent.
 
 The seed decides:
 
@@ -49,8 +54,8 @@ The seed decides:
 - which member each client talks to, and when;
 - in the skewed-clock mode, how fast each member's timers run, 0.8x to 1.2x.
 
-Other code draws at random too, and the run seeds it: openraft's election timeouts through `felix_replication::raft::seed_timers`, and the engine's hash map order through `felix_common::jitter::sim::seed`.
-Tokio's `select!` picks among ready branches at random, and tokio seeds that only in a build with `--cfg tokio_unstable`.
+Other code draws at random too, and the run has to seed it as well: openraft's election timeouts through `felix_replication::raft::seed_timers`, and the engine's hash map order through `felix_common::jitter::sim::seed`.
+Tokio's `select!` also picks among ready branches at random, but tokio seeds that only in a build with `--cfg tokio_unstable`.
 
 ### What is real, and what is replaced
 
@@ -64,19 +69,18 @@ All of that is the code a broker runs.
 | Data directories | files on disk | felix-storage's `sim` feature: an in-memory tree with a power-loss model |
 | Blocking storage work | tokio's blocking threads | tasks on the run's own thread, through `felix_common::blocking::spawn` |
 
-The Raft engine reaches peers only through the `RaftTransport` trait, and the simulator gives each member a `Wire` that implements it ([Listing 9.1.2](#listing-9-1-2)).
+The Raft engine reaches peers only through the `RaftTransport` trait, so for the links we give each member a `Wire` that implements it ([Listing 9.1.2](#listing-9-1-2)).
 
-The disk is felix-storage's `sim` feature.
+[Recovery](../part3/recovery.md) has to repair torn tails, and a run needs a way to produce them on demand.
+The disk that does it is felix-storage's `sim` feature.
 All of storage's file and directory calls go through one module, `crates/server/felix-storage/src/fs.rs`, which is plain `std::fs` without the feature.
-With it, a path under a root the simulator claimed with `sim_fs::claim_root` goes to an in-memory tree.
-Each file keeps what the program wrote and what the last flush made durable.
+With it, a path under a root the simulator claimed with `sim_fs::claim_root` goes to an in-memory tree, where each file keeps both what the program wrote and what the last flush made durable.
 A power cut keeps the durable bytes plus a seeded choice for each unflushed 4 KiB page: whole, torn on a 512 B sector, or lost.
-That is how a run produces the torn tails that [Recovery](../part3/recovery.md) has to repair, on demand.
 
-Blocking work matters because tokio's blocking threads are real threads, which finish in real time.
-Where their results landed among the simulated tasks would depend on how busy the machine was, so under the simulator that work runs on the run's own thread.
+Blocking storage work is a problem of its own, because tokio's blocking threads are real threads, which finish in real time.
+Where their results landed among the simulated tasks would depend on how busy the machine was, and that is why under the simulator that work runs on the run's own thread.
 
-The broker service around the core, with its QUIC listener and routing, does not run, and there is no control plane outside the disk modes.
+You won't find the broker service around the core in a run, with its QUIC listener and routing, and outside the disk modes there is no control plane either.
 Clients are tasks that publish through the engine and read a member's log up to its read bound.
 
 ### A run, from start to verdict
@@ -103,15 +107,18 @@ sequenceDiagram
 By default a run has two shards and injects faults for 60 seconds of simulated time.
 Each shard has two writers and a reader, and every member has a live subscriber on every shard.
 A writer sends to the member that claims leadership at the highest term, but 15% of the time to any member, which must refuse unless it leads.
-Each write carries a value no other write has.
+Every write carries a value no other write has.
 
-The **nemesis**, the part of the run that injects faults, by default first isolates one shard's leader for 8 seconds, so every seed moves leadership at least once.
+A run whose leadership never moves leaves much untested.
+So the **nemesis**, the part of the run that injects faults, by default first isolates one shard's leader for 8 seconds.
+That way every seed moves leadership at least once.
 Then it loops: a pause of 1 to 4 seconds, one fault, 2 to 10 seconds of that fault, a heal.
-In the default mode a fault is one of: a member isolated, a minority split off, one direction of one link cut, or the leader of a shard isolated.
+In the default mode that fault is a member isolated, a minority split off, one direction of one link cut, or the leader of a shard isolated.
 
 ### Modes
 
-A mode, turned on by an environment variable, adds faults to the default ones:
+The default faults only touch links.
+To go further you turn on a mode with an environment variable, and it adds faults to the default ones:
 
 | Mode | Variable | What it adds |
 | --- | --- | --- |
@@ -128,17 +135,18 @@ A power cut waits up to 2 seconds for an append to land in, and the member start
 
 ### What a run checks
 
+A client can be told a write succeeded and then not find it in the log, or read records that the final log doesn't hold.
 The first part of the verdict is the history checker in `felix-cluster`, the subject of [History checking and the cluster harness](history-checking.md).
-It fails a run when an acknowledged write is missing from the final log, or a read saw records the final log does not hold.
+It fails a run on either one: an acknowledged write missing from the final log, or a read that saw records the final log does not hold.
 
-The second part is the group checks, which the simulator runs itself.
-A watch task samples every member once a second:
+The simulator runs the second part, the group checks, itself.
+Some of them need watching while the run goes, so a watch task samples every member once a second:
 
 - at most one member leads a term;
 - a member's read bound never goes back, and never passes what a majority of members hold on disk;
 - at most one member passes the leader lease check for a shard at one instant.
 
-Others run when a write is acknowledged, or at the end:
+The rest run when a write is acknowledged, or at the end:
 
 - the member that acknowledged a write holds it at that offset, below its read bound, and a majority holds the same record flushed;
 - every record handed to a live subscriber came in offset order and is in the final log at its offset;
@@ -146,34 +154,38 @@ Others run when a write is acknowledged, or at the end:
 - every member's log agrees on the term of every entry below its read bound;
 - a member opens a shard for writes only in a term Raft elected it in.
 
-A seed also fails when it **checked too little**: fewer than 1000 acknowledged writes, 500 live deliveries, 200 reads or 4 faults, or leadership that never moved.
+A run in which leadership never moved, or no fault landed, would pass every check without testing anything.
+A seed therefore also fails when it **checked too little**: fewer than 1000 acknowledged writes, 500 live deliveries, 200 reads or 4 faults, or leadership that never moved.
 A run still going after 360 seconds of simulated time ends with a `stalled` finding.
 
 ### Catching a Part 2 bug
 
-[Claiming a place in line](../part2/claiming-a-place-in-line.md) set a rule: a subscriber gets a batch only once Raft has committed it.
-The commit hold enforces it.
-Suppose a change let the leader's broker release a batch to subscribers as soon as it was appended.
+[Claiming a place in line](../part2/claiming-a-place-in-line.md) set a rule that a subscriber gets a batch only once Raft has committed it, and the commit hold enforces it.
+Suppose a change broke that, and let the leader's broker release a batch to subscribers as soon as it was appended.
 
-A test in which every append commits would not notice: its subscriber gets the same records, a little early.
-A simulator run notices, because of what the nemesis does in its first seconds.
-It isolates the leader of a shard.
-Until the others elect a new leader, the writers still send to that member, because it still claims leadership at the highest term.
+A test in which every append commits would not notice, since its subscriber gets the same records, only a little early.
+A simulator run does notice, because of what the nemesis does in its first seconds.
+It isolates the leader of a shard, and until the others elect a new leader, the writers still send to that member because it still claims leadership at the highest term.
 It appends their values at offsets 40, 41 and 42, cannot reach a majority, and with the broken hold, hands them to its subscriber.
-The other members elect a new leader in a higher term, which writes a blank entry and then other writers' values at those offsets.
+Meanwhile the other members elect a new leader in a higher term, which writes a blank entry and then other writers' values at those offsets.
 At the heal, the old leader learns of the new term and its uncommitted tail is replaced.
 
 At the end, `deliveries::judge` ([Listing 9.1.3](#listing-9-1-3)) reports that the old leader delivered a value at offset 40 where the log holds another value or a blank entry.
 If the new leader's subscriber was handed offset 40 too, the same check reports that offset 40 was delivered as two different values.
 The subscriber's own check, that each delivery is below the member's read bound, fails too.
-Running the failing seed again repeats the same isolation at the same simulated millisecond, and the same wrong delivery.
+When you run the failing seed again, you get the same isolation at the same simulated millisecond, and the same wrong delivery.
 
 ### What simulation cannot see
 
-- **No broker service.** There is no QUIC, routing or real client, so a subscriber following a shard across leaders, consumer groups and reads after a restart are not covered. [History checking and the cluster harness](history-checking.md) runs real brokers for those.
-- **Sampled checks.** One leader per term and the read bound are sampled once a second, so a leader that comes and goes between samples is not seen.
-- **A model of a disk.** Only files, directories and flushes are modelled, and a flush is instant and exact.
-- **Random, not exhaustive.** A bug that needs a fault the nemesis never draws stays hidden however many seeds run. [TLA+ models](tla-models.md) take the other approach.
+Because no broker service runs, there is no QUIC, routing or real client, and a subscriber following a shard across leaders, consumer groups and reads after a restart are not covered.
+We run real brokers for those, in [History checking and the cluster harness](history-checking.md).
+
+One leader per term and the read bound are only sampled, once a second, so you won't see a leader that comes and goes between samples.
+The disk is a model too: only files, directories and flushes are in it, and a flush is instant and exact.
+
+The search is also random, not exhaustive.
+A bug that needs a fault the nemesis never draws stays hidden however many seeds run.
+[TLA+ models](tla-models.md) take the other approach.
 
 ## The code
 
@@ -191,9 +203,9 @@ Listing: One thread, a paused clock, and the seed fixed in every place that woul
 
 What to notice:
 
-- `new_current_thread` with `start_paused(true)` is the whole of "one thread on a simulated clock". Every member, client and checker is a task on this runtime.
-- Without `rng_seed`, a plain build, the run still makes the same faults at the same times, but tasks that wake together may run in a different order.
-- `on_thread_start` counts threads. On a current-thread runtime only the blocking pool starts any, so a count above zero becomes a finding: the run would not replay.
+- `new_current_thread` with `start_paused(true)` is the whole of "one thread on a simulated clock", and every member, client and checker is a task on this runtime.
+- A plain build goes without `rng_seed`. The run still makes the same faults at the same times there, but tasks that wake together may run in a different order.
+- `on_thread_start` counts threads. On a current-thread runtime only the blocking pool starts any, and a run that used it would not replay, so we make a count above zero a finding.
 
 ### A simulated link
 
@@ -209,8 +221,8 @@ Listing: A request crosses, is handled by the real runtime, and its answer cross
 
 What to notice:
 
-- The cut is checked twice, once each way. A cut from the target back to the caller loses only the answer, after the target has already acted on the request. Without that, no run would show a write that took effect while its writer saw a timeout.
-- `handle_unchecked` is the target member's own runtime handling the request. No mock decides the answer.
+- Without a second check on the way back, no run would show a write that took effect while its writer saw a timeout. So the cut is checked twice, once each way: a cut from the target back to the caller loses only the answer, after the target has already acted on the request.
+- `handle_unchecked` is the target member's own runtime handling the request, so no mock decides the answer.
 
 ### Judging deliveries
 
@@ -226,21 +238,22 @@ Listing: Every delivery must match the final log at its offset, and no offset ma
 
 What to notice:
 
-- The first check needs no final log. Two subscribers handed different values at one offset is wrong whatever the log says.
-- Offsets past the final read are skipped. A write whose publisher gave up can still commit, and be delivered, after the read was taken.
-- `held` is `None` when the log has no record at that offset, such as a blank entry from a new leader. `None` never equals `Some(value)`, so a delivery there is a finding.
+- The first check needs no final log, because two subscribers handed different values at one offset is wrong whatever the log says.
+- Offsets past the final read are skipped, since a write whose publisher gave up can still commit, and be delivered, after the read was taken.
+- `held` is `None` when the log has no record at that offset, such as a blank entry from a new leader. Since `None` never equals `Some(value)`, a delivery there is a finding.
 
 ## What goes wrong if you get this wrong
 
 **A run that does not replay.**
-A failing seed is useful only if it fails again.
-Storage work on real threads finishes in real time, so where it lands among the simulated tasks depends on how fast the machine is that day.
-That is why a run keeps that work on its own thread and treats a started thread as a finding.
-Without a seeded `select!`, two runs of one seed can differ, which is why the replay checks need `--cfg tokio_unstable`.
+A failing seed that passes the next time leaves you with nothing to debug.
+Storage work on real threads could do that, since where it lands among the simulated tasks depends on how fast the machine is that day.
+So a run keeps that work on its own thread.
+It treats a started thread as a finding.
+An unseeded `select!` can also make two runs of one seed differ, which is why the replay checks need `--cfg tokio_unstable`.
 
 **A checker that passes too easily.**
-A run in which leadership never moved, or no fault landed, would pass every check without testing anything, which is why "checked too little" is a failure.
-And `ignored_flushes_are_caught_by_power_loss` runs the power-loss mode on logs that ignore their flushes, and requires each of seeds 1, 2 and 3 to fail.
+A quiet run can pass without having tested anything, which is what "checked too little" guards against.
+The checks themselves also need to be shown to fail, so `ignored_flushes_are_caught_by_power_loss` runs the power-loss mode on logs that ignore their flushes, and requires each of seeds 1, 2 and 3 to fail.
 It tests the checker, not Felix.
 
 ## Proving it
@@ -277,8 +290,8 @@ FELIX_SIM_SEED=7 RUST_LOG=info task sim:raft-replay
 ```
 
 The task builds in release with `--cfg tokio_unstable`.
-Put a mode's variable in front, such as `FELIX_SIM_POWER_LOSS=1`, to replay a seed from that mode.
-A batch of seeds is the ignored `raft_seeds` test, with `FELIX_SIM_SEED_START` and `FELIX_SIM_SEEDS` (default 4):
+To replay a seed from a mode, put that mode's variable in front, such as `FELIX_SIM_POWER_LOSS=1`.
+For a batch of seeds, run the ignored `raft_seeds` test, with `FELIX_SIM_SEED_START` and `FELIX_SIM_SEEDS` (default 4):
 
 ```sh
 RUSTFLAGS="--cfg tokio_unstable" FELIX_SIM_SEED_START=1 FELIX_SIM_SEEDS=20 \
@@ -292,7 +305,7 @@ Change the judge so that a delivery is wrong only when the log holds a different
 if held.is_some_and(|held| held != delivery.value) {
 ```
 
-It reads as harmless: if the log has nothing at that offset, there is nothing to compare.
+It reads as harmless, because if the log has nothing at that offset, there seems to be nothing to compare.
 Before you run it, predict which kind of bad delivery the judge now lets through, and which of the six tests notices.
 
 ```sh
@@ -301,7 +314,7 @@ cargo test -p felix-sim --features raft --lib raft::deliveries::
 
 One test fails: `a_delivery_at_a_blank_entrys_offset_is_a_finding`.
 It delivers value 99 at offset 2, where the log holds a blank entry, and expects one finding.
-It gets none, so its `assert_eq!` reports `left: 0` against `right: 1`.
+It gets none, and its `assert_eq!` reports `left: 0` against `right: 1`.
 The other five pass, including the one where the log holds a different value.
 A subscriber handed a record at the offset a new leader's blank entry took would now go unreported, and that is one of the two outcomes the broken commit hold above produces.
 Revert the change when you are done.
@@ -313,10 +326,10 @@ Revert the change when you are done.
 `.github/workflows/dst-nightly.yml` runs the simulator every night at 01:13 Pacific.
 It builds the `raft_seeds` test once, as `task sim:raft-replay` does, and splits the seeds across jobs that run them through `scripts/sim-sweep.sh`.
 The `raft` mode runs seeds 1 to 2000 every night.
-Each other mode runs a window of 250 seeds, and the window moves each night, so eight nights cover seeds 1 to 2000 in every mode.
-A seed runs the same way every night, so a red night replays as it is.
+Each other mode runs a window of 250 seeds, and the window moves each night, so that eight nights cover seeds 1 to 2000 in every mode.
+Because a seed runs the same way every night, you can replay a red night as it is.
 
-A history violation, a group finding or a crash is a real bug: it fails the job, and a scheduled run opens an issue labelled `dst-nightly`.
+We treat a history violation, a group finding or a crash as a real bug: it fails the job, and a scheduled run opens an issue labelled `dst-nightly`.
 A seed whose only finding is `stalled` is listed apart and fails nothing.
 The summary gives the command that replays each failing seed.
 

@@ -6,12 +6,12 @@ file = "crates/protocol/felix-wire/src/client/frame.rs"
 pattern = "/// The fixed 12-byte header in front of every frame, in network byte order."
 
 [[pin]]
-claim = "- **Magic** is the bytes `FLX1`."
+claim = "The magic is the bytes `FLX1`."
 file = "crates/protocol/felix-wire/src/client/frame.rs"
 pattern = "pub const MAGIC: u32 = 0x464C5831;"
 
 [[pin]]
-claim = "- **Version** is the frame format's version, 1."
+claim = "the version, which is the frame format's version, 1"
 file = "crates/protocol/felix-wire/src/client/frame.rs"
 pattern = "pub const VERSION: u16 = 1;"
 

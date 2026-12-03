@@ -11,7 +11,7 @@ file = "services/felix-broker-service/src/config/tls.rs"
 pattern = "(`FELIX_TLS_REQUIRE_ALPN`). Off by default, because clients built"
 
 [[pin]]
-claim = "the **idle timeout**, 6 seconds by default, is closed."
+claim = "the **idle timeout**, 6 seconds by default, is closed"
 file = "crates/protocol/felix-transport/src/config.rs"
 pattern = "const DEFAULT_MAX_IDLE_TIMEOUT: Duration = Duration::from_secs(6);"
 

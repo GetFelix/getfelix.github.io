@@ -10,8 +10,7 @@ A record's routing key is hashed, and the hash picks one of the stream's shards.
 The hash is defined once, in the wire protocol crate, so every broker and client agrees on it.
 A stream's shard count is fixed at this release, and so is its mapping, the rule that turns the hash into a shard.
 The mapping is recorded when the stream is created and can never change, because changing it would move keys.
-Taking the hash modulo the shard count would move almost every key if the count ever grew.
-So new streams use jump consistent hashing, which would move only the keys a new shard takes.
+Taking the hash modulo the shard count would move almost every key if the count ever grew, so we give new streams jump consistent hashing, which would move only the keys a new shard takes.
 
 ## How it works
 
@@ -23,9 +22,9 @@ Felix hashes the key's bytes with FNV-1a, then mixes the result with a finalizer
 The stream's mapping then turns that hash into a shard number.
 
 Two rules make this safe to rely on.
-
-- **The same key always lands on the same shard.** The hash is written out by hand, so a new Rust toolchain cannot change it. A client that routes its own publishes reaches the same answer as the broker.
-- **No key means shard 0.** With nothing to hash there is nothing to spread. A stream published to without keys runs on one shard.
+The same key always lands on the same shard.
+The hash is written out by hand, so a new Rust toolchain cannot change it, and a client that routes its own publishes reaches the same answer as the broker.
+No key means shard 0, because with nothing to hash there is nothing to spread, and a stream published to without keys runs on one shard.
 
 The **mapping** is the rule that turns the hash into a shard number.
 Felix has two: **modulo** and **jump hashing**.
@@ -46,18 +45,16 @@ A cache's keys always use modulo.
 </div>
 
 Taking the hash modulo the shard count works until the shard count changes.
-A key with hash `h` lives on shard `h mod n`.
-With one more shard it lives on `h mod (n + 1)`, and for most keys that is a different number.
+A key with hash `h` lives on shard `h mod n`, and with one more shard it lives on `h mod (n + 1)`, which for most keys is a different number.
 Going from 8 shards to 9 moves about eight keys in nine, and nearly all of them move between shards that already existed.
 
 A key that moves splits its history.
 Its old records are in one log with one leader, and its new records are in another.
-Every moved key is a key whose order and data would have to be carried across the change.
-So a good mapping moves as few keys as possible when the count changes.
+Its order and data would have to be carried across the change.
+So we want a mapping that moves as few keys as possible when the count changes.
 
 **Jump consistent hashing**, from Lamping and Veach, or jump hashing for short, moves the fewest a balanced mapping can.
-When the shard count grows from `n` to `n + 1`, about one key in `n + 1` moves.
-Every key that moves goes to the new shard, and no key moves between old shards.
+When the shard count grows from `n` to `n + 1`, about one key in `n + 1` moves, every key that moves goes to the new shard, and no key moves between old shards.
 The new shard takes its fair share, and nothing else changes.
 
 ```mermaid
@@ -84,25 +81,23 @@ flowchart LR
 
 The idea is easiest to see one step at a time.
 Imagine the shard count growing from 1, one shard at a time.
-Each time it grows to `b + 1`, each key either stays put or jumps to the new shard.
-It jumps with probability `1 / (b + 1)`.
+Each time it grows to `b + 1`, each key either stays put or jumps to the new shard, and it jumps with probability `1 / (b + 1)`.
 A random number generator seeded with the key's hash makes that choice, so it is the same choice on every machine.
 At every size the shards stay even, and the only keys that ever move are the ones the newest shard takes.
 
-Walking every step would take `n` iterations.
-The algorithm instead computes, from the random sequence, the next shard count at which the key would jump, and skips straight there.
+Walking every step would take `n` iterations, so the algorithm instead computes, from the random sequence, the next shard count at which the key would jump, and skips straight there.
 That takes about `ln n` iterations, a handful of multiplications, with no table and no memory.
-The one constraint is that shards are numbered from 0, and can only be added or removed at the end.
-Felix numbers shards that way anyway.
+The one constraint is that shards are numbered from 0, and can only be added or removed at the end, which is how Felix numbers them anyway.
 
 In Felix, the mapping is part of a stream and is recorded when the stream is created.
 It never changes afterwards, because changing it would move keys just as resizing does.
 A new stream gets jump hashing once the `jump_hash_routing` fleet feature is finalized, which says that every broker in the cluster can compute it.
-Every 0.8 cluster finalizes it by itself; only if the control plane logged that it gave up do new streams use modulo, refusing a create request that asks for jump hashing, until an operator finalizes it ([Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself)).
+Every 0.8 cluster finalizes it by itself.
+Only if the control plane logged that it gave up do new streams use modulo, refusing a create request that asks for jump hashing, until an operator finalizes it ([Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself)).
 Afterwards a create request can still ask for modulo explicitly.
 
 At this release Felix cannot change a stream's shard count after creation, so no stream moves keys yet.
-The mapping is still the one choice that cannot wait: a stream created on modulo stays on modulo, whatever Felix later allows.
+Even so, the mapping is the one choice that cannot wait: a stream created on modulo stays on modulo, whatever Felix later allows.
 
 ## Try it
 
@@ -191,9 +186,9 @@ Both records of a device id are on the same shard, and the six ids spread across
 Your ids land on the same shards as in the sample, because the hash is fixed.
 The two records with no key are on shard 0, and so is `harness-probe`, the record `felix-cluster` wrote while it started.
 
-This is the rule from the chapter at work.
 The broker hashed each key and the stream's mapping turned the hash into a shard, so a key always reached the same log.
-With no key there was nothing to hash, so the record went to shard 0.
+With no key there was nothing to hash.
+So the record went to shard 0.
 
 ## The code
 
@@ -209,11 +204,9 @@ This is the modulo mapping, from `crates/protocol/felix-wire/src/routing.rs`:
 
 Listing: `shard_for`: a routing key hashed to a shard.
 
-What to notice:
-
-- It lives in `felix-wire`, the protocol crate, not in the broker. A client that routes its own publishes must reach the same answer as the broker, and one shared definition cannot drift.
-- The hash is FNV-1a, written out by hand. A hasher from the standard library could change between Rust versions, and every key would move to a different shard.
-- A key-less publish returns `0`, the rule described in [How it works](#how-it-works).
+A client that routes its own publishes must reach the same answer as the broker, so `shard_for` lives in `felix-wire`, the protocol crate, and not in the broker, and one shared definition cannot drift.
+The hash, FNV-1a, is written out by hand because a hasher from the standard library could change between Rust versions, and every key would move to a different shard.
+A key-less publish returns `0`, the rule described in [How it works](#how-it-works).
 
 A stream on jump hashing hashes the key the same way.
 It then hands the hash to this function, instead of taking it modulo the shard count:
@@ -226,26 +219,23 @@ It then hands the hash to this function, instead of taking it modulo the shard c
 
 Listing: Jump hashing: the hash to a shard, without the modulo.
 
-What to notice:
-
-- `key` is reused as the state of a linear congruential generator. Each multiply-and-add draws the next pseudo-random number in the key's own sequence.
-- `bucket` is where the key lives so far, and `next` is the next shard count at which it would jump. The expression for `next` is the skip described in [How it works](#how-it-works).
-- The loop ends once the next jump would land beyond `buckets`, so `bucket` is the key's shard for the real shard count.
-- The constants and the floating-point arithmetic are the paper's exactly, as the function's doc comment says. Any correct implementation, in any language, gives the same shard for the same key.
+`key` is reused as the state of a linear congruential generator, so each multiply-and-add draws the next pseudo-random number in the key's own sequence.
+`bucket` is where the key lives so far, and `next` is the next shard count at which it would jump; the expression for `next` is the skip described in [How it works](#how-it-works).
+The loop ends once the next jump would land beyond `buckets`, which leaves `bucket` as the key's shard for the real shard count.
+The constants and the floating-point arithmetic are the paper's exactly, as the function's doc comment says.
+Any correct implementation, in any language, gives the same shard for the same key.
 
 ## What goes wrong if you get this wrong
 
-**A hash that changes between builds.**
-If the hash came from a library that changed with the toolchain, every key would move at an upgrade.
-Records with one key would sit in two shards, with no order between them.
+Suppose the hash came from a library that changed with the toolchain.
+Every key would move at an upgrade, and records with one key would sit in two shards, with no order between them.
 That is why the hash is written out by hand, and why tests check it against fixed expected values.
 
-**Modulo on a stream whose count might change.**
-Going from 8 shards to 9 under modulo moves about eight keys in nine.
-Each moved key splits its history between two logs, with two leaders and no order between them.
-A mapping is fixed for the life of a stream, so this cannot be repaired later: the choice is made at creation.
+Modulo on a stream whose count might change fails the same way.
+Going from 8 shards to 9 under modulo moves about eight keys in nine, and each moved key splits its history between two logs, with two leaders and no order between them.
+A mapping is fixed for the life of a stream, so you cannot repair this later: the choice is made at creation.
 
-**A key that does not spread.**
+A key can also fail to spread.
 The hash spreads keys evenly, but not load.
 As [the operating note in chapter 1.2](distributed-systems-primer.md#choosing-a-routing-key-and-a-shard-count) says, a key spreads load only as well as its busiest value.
 

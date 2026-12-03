@@ -8,10 +8,9 @@
 
 When a broker opens a shard, it scans the newest segment record by record.
 If the scan stops at damage, recovery asks one question: could this record have been acknowledged?
-A record cut short by the end of the file, with a header that verifies, was never finished.
-Nothing can have acknowledged it, so recovery cuts it off and the shard opens.
+A record cut short by the end of the file, with a header that verifies, was never finished, so nothing can have acknowledged it and recovery cuts it off and the shard opens.
 Damage anywhere else may be a record a client was told is stored.
-Recovery will not guess, so the shard refuses to open and the error names the segment and the byte.
+Recovery won't guess about those: the shard refuses to open, and the error names the segment and the byte.
 
 ## How it works
 
@@ -25,22 +24,18 @@ Recovery will not guess, so the shard refuses to open and the error names the se
 
 ### What a crash leaves behind
 
-A broker appends to the end of its newest segment, and nowhere else.
-So a crash can leave an unfinished record in only one place: the end of that segment.
-
-What the end looks like depends on what failed.
-
-- **The broker process died** in the middle of an append. The file ends part way through a record. Its header may be complete, or cut short too.
-- **The machine lost power.** Unsynced pages are gone. The file's size can also reach the device while its data blocks do not, and those blocks read back as zeros.
+A crash can leave an unfinished record in only one place, the end of the newest segment, because a broker appends there and nowhere else.
+What that end looks like depends on what failed.
+If the broker process died in the middle of an append, the file ends part way through a record, and its header may be complete or cut short too.
+If the machine lost power, unsynced pages are gone, and the file's size can reach the device while its data blocks do not, so those blocks read back as zeros.
 
 Either way, everything before the damage is intact, and nothing after it exists.
 That is the shape recovery may repair, and it calls it a **torn tail**.
 
 ### The length decides
 
-The scan reads each record's header, checks the header's checksum, then uses its length to read the rest.
-[Segments and the byte format](segments-and-the-byte-format.md) showed why the checksum comes first.
-It is what lets recovery tell the cases apart.
+The scan reads each record's header, checks the header's checksum, and only then uses the length to read the rest.
+[Segments and the byte format](segments-and-the-byte-format.md) showed why the checksum comes first, and it is what lets recovery tell the cases apart.
 
 | What the scan finds | What it means | By default |
 | --- | --- | --- |
@@ -51,14 +46,12 @@ It is what lets recovery tell the cases apart.
 | A generation lower than the one before | A complete record that was written wrong | Refused |
 
 Only the first row proves a write was unfinished.
-A verified header gives the length the writer meant to write.
-A file that ends short of it was still being written when the broker stopped.
+A verified header gives the length the writer meant to write, and a file that ends short of it was still being written when the broker stopped.
 No append returns before its write is complete, so no publisher heard back about that record.
 
 The second row is the hard one.
-A record whose header failed its checksum may be a torn write that happens to be the right length.
-It may also be a complete record, fsynced and acknowledged, whose header rotted afterwards.
-The bytes cannot say which, so recovery refuses to choose.
+A record whose header failed its checksum may be a torn write that happens to be the right length, or a complete record, fsynced and acknowledged, whose header rotted afterwards.
+The bytes can't say which, so recovery refuses to choose.
 The two proofs in the next section can still allow a cut in the last four rows.
 
 ```mermaid
@@ -76,35 +69,29 @@ flowchart TD
 
 ### Two more proofs
 
-Two other shapes also prove that nothing was acknowledged, so they are cut by default too.
+Two other shapes also prove that nothing was acknowledged, so recovery cuts them by default too.
 
-**A zero-filled tail.**
+The first is a zero-filled tail.
 After a power cut, the file can end in blocks of zeros where records were being written.
-If every byte from the damaged record to the end of the file is zero, no later record exists.
+If every byte from the damaged record to the end of the file is zero, no later record exists, because an fsync that covered a later record would have covered these bytes too.
 The zeros may also start at a 512-byte boundary inside the damaged record.
-An fsync that covered a later record would have covered these bytes too.
 Zeros with anything after them are not this case, and stay fatal.
 
-**Bytes past the durable mark.**
+The second is damage past the durable mark.
 Each shard keeps a small file, `durable.mark`, saying how far its newest segment had been synced.
 Bytes past that point were never reported durable, so any damage there is an unfinished write.
 Before the mark, the strict rules above still apply.
 
 Recovery also repairs what an interrupted rollover leaves.
-A new segment that never got its header is removed.
-So is an empty one left between two others.
+It removes a new segment that never got its header, and an empty one left between two others.
 A retired segment whose seal a power cut interrupted can be cut back like a torn tail.
 Each of these repairs is limited by the durable mark, so none can cut below what was synced.
 
 ### Why interior damage is fatal
 
-Damage with intact records after it cannot be a crash.
-The broker only ever appends, so it finished writing every byte before those later records.
-The damage happened after that: a failing disk, a volume restored from an inconsistent snapshot, or something else writing into the directory.
-
-Cutting at the damage would drop every record after it too, and those were acknowledged.
-A broker that did that would start cleanly, with no sign that records were gone.
-Felix prefers a broker that refuses to start, with an error that says where to look:
+Cutting at damage that has intact records after it would drop every record after it too, and those were acknowledged.
+The broker would start cleanly, with no sign that records were gone.
+We chose a broker that refuses to start, with an error that says where to look:
 
 ```text
 corruption detected: record checksum mismatch (expected 0x1c2b9e04, found 0x9d0e71aa) (shard=acme/default/orders/3, segment=1, position=50331712)
@@ -113,12 +100,15 @@ corruption detected: record checksum mismatch (expected 0x1c2b9e04, found 0x9d0e
 Either the broker exits at startup, or it runs with that shard marked failed.
 On a replicated shard, the other copies still hold those records.
 
+Damage with intact records after it can't be a crash, because the broker only ever appends and so finished writing every byte before those later records.
+The damage happened after that: a failing disk, a volume restored from an inconsistent snapshot, or something else writing into the directory.
+
 ### When a shard refuses to open
 
 A refusal is where recovery stops and an operator starts.
 The first step is to find out what is damaged, without changing anything.
 
-**Inspect the directory.**
+Start by inspecting the directory.
 `felixctl data inspect segments` runs recovery's planning step, described in [Plan, then apply](#plan-then-apply), and nothing else.
 It binds no port, reads no configuration and writes nothing, so it is safe on a live volume.
 Give it the data directory:
@@ -152,12 +142,12 @@ To see the records around the damage, `felixctl data inspect records` decodes th
 felixctl data inspect records /var/lib/felix/data acme/default/orders/3 --damage --around 3
 ```
 
-**Keep the shard serving on its other copies.**
+Next, keep the shard serving on its other copies.
 A refusal on one broker is not a lost shard while a majority of the shard's copies are healthy.
 The group keeps serving on them, with one fewer broker it can lose.
 
-**Rebuild the broker's copy.**
-The damaged copy is replaced by rebuilding everything the broker holds, not the one shard.
+Then rebuild the broker's copy.
+You replace the damaged copy by rebuilding everything the broker holds, not the one shard.
 Stop the broker, replace its whole data directory with an empty one, and start it.
 Each of its shard copies comes back under a new [copy id](../appendices/glossary.md#copy-id).
 A copy with a new id has never voted, so it joins its group as a [learner](../appendices/glossary.md#learner): a member that receives records but does not vote.
@@ -166,11 +156,9 @@ This costs one full copy of every shard the broker holds, and it works only whil
 [Rebuilding one broker's copy](https://docs.getfelix.dev/deployment/backup-and-restore/#rebuilding-one-brokers-copy) has the steps.
 
 Never empty, move or restore one shard's directory on its own.
-The broker keeps its identity, and what it has promised its peers, in the data directory's root.
-A shard directory changed underneath it is not always detected.
+The broker keeps its identity, and what it has promised its peers, in the data directory's root, so a shard directory changed underneath it is not always detected.
 
-A shard with one copy has no other copy to serve from.
-Its records are only as safe as that disk.
+A shard with one copy has no other copy to serve from, and its records are only as safe as that disk.
 
 ### What startup checks
 
@@ -186,21 +174,22 @@ Checking every record of every segment would take time in proportion to the byte
 For a large shard that takes minutes, long enough to turn a rolling restart into an outage.
 So startup does less, and each part is bounded:
 
-- The **active** segment is scanned in full. It is the only one that can have a torn tail, and its size is bounded by the segment size.
-- Each **sealed** segment gets its header checked, and its records after its index's last entry. That is about one index interval, 4 KiB by default.
-- Segments must meet: each one's base offset must be the offset after the previous one's last record. A missing segment in the middle is a gap, and fatal. The one jump allowed is the one a segment's header names with `FOLLOWS_GAP`, from [Segments and the byte format](segments-and-the-byte-format.md#the-segment-header).
+The active segment is scanned in full, since it is the only one that can have a torn tail and its size is bounded by the segment size.
+A sealed segment gets its header checked, plus its records after its index's last entry.
+That is about one index interval, 4 KiB by default.
+
+Segments must also meet: each one's base offset must be the offset after the previous one's last record.
+A missing segment in the middle is a gap, and fatal.
+The one jump allowed is the one a segment's header names with `FOLLOWS_GAP`, from [Segments and the byte format](segments-and-the-byte-format.md#the-segment-header).
 
 ### Plan, then apply
 
-Recovery decides everything before it writes anything.
-It reads the directory and returns a plan.
+Recovery decides everything before it writes anything: it reads the directory and returns a plan.
 The plan lists the files to remove, the indexes to rebuild and the tail to cut, and ends with either where to resume appending or the reason to refuse.
 Only then does startup make those writes, in order.
 
-Two things follow from this.
 `felixctl data inspect segments` runs only the plan, so it reports the verdict startup would reach without changing the directory.
-Recovery is also **idempotent**: a second open of a recovered log finds nothing left to repair.
-A crash during recovery is therefore safe, because the next open plans the same repair again.
+Recovery is also **idempotent**: a second open of a recovered log finds nothing left to repair, so a crash during recovery is safe: the next open plans the same repair again.
 
 ## Try it
 
@@ -348,7 +337,8 @@ Remove the three copies:
 ```
 
 You damaged the same log twice and got two different answers.
-The 3 missing bytes left a record that was never finished, the first row of the table in [The length decides](#the-length-decides), while the changed byte left a complete record with intact records after it, which cutting would have thrown away.
+The 3 missing bytes left a record that was never finished, the first row of the table in [The length decides](#the-length-decides).
+The changed byte left a complete record with intact records after it, which cutting would have thrown away.
 `inspect` only plans.
 This lab does not start a broker on a damaged copy, so it does not show startup making the repair, and it does not show the zero-filled tail or the durable-mark cases.
 
@@ -398,18 +388,14 @@ It returns where the valid bytes end, and the caller truncates there when it reo
 
 ## What goes wrong if you get this wrong
 
-**Cutting rot as if it were a torn write.**
-A record whose body rotted after it was acknowledged would be cut, along with everything after it.
-The broker would start, and the records would be gone with only a log line to show it.
+Cut rot as if it were a torn write, and a record whose body rotted after it was acknowledged is cut, along with everything after it.
+The broker starts, and the records are gone with only a log line to show it.
 
-**Refusing every torn tail.**
-The opposite mistake is as bad in practice.
-Every crash and every power cut would need an operator before the broker could start.
-A torn tail is the ordinary result of a crash, and it is repaired with no one involved.
+Refusing every torn tail is the opposite mistake, and as bad in practice.
+Every crash and every power cut would need an operator before the broker could start, when a torn tail is the ordinary result of a crash and is repaired with no one involved.
 
-**Trusting a length that failed its checksum.**
-A rotted length could point past the end of the file and look like a torn write.
-That is the misreading the header checksum prevents, and the break-it exercise in [Segments and the byte format](segments-and-the-byte-format.md) shows it.
+Trust a length that failed its checksum, and a rotted length could point past the end of the file and look like a torn write.
+The header checksum prevents that misreading, and the break-it exercise in [Segments and the byte format](segments-and-the-byte-format.md) shows it.
 
 ## Proving it
 
@@ -450,8 +436,8 @@ Position 32 is the end of the segment header.
 The broker would have cut all four records, three of them intact, and started as if the shard were empty.
 Revert the change when you are done.
 
-**What an operator would see.** The same as for a real torn tail: a warning in the broker's log, and `felix_storage_recovery_truncated_bytes` rising. A real torn tail is part of one record.
-This cut would be most of a segment.
+An operator would see the same as for a real torn tail: a warning in the broker's log, and `felix_storage_recovery_truncated_bytes` rising.
+A real torn tail is part of one record, though, and this cut would be most of a segment.
 
 ## Further reading
 

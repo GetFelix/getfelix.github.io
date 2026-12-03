@@ -30,16 +30,15 @@ If that answer is lost, the broker that forwarded tells the client the outcome i
 A broker has two QUIC listeners.
 Clients connect to one, and other brokers to the other, the **internal listener**, on port 5001 by default.
 A broker that connects to another is its **peer**.
-Three things keep the two listeners apart, in the order a connection meets them:
-
-- **A separate port.** Startup refuses a configuration where the two listeners share one.
-- **A separate protocol name.** Both ends of a peer connection ask TLS for the protocol `felix-internal/1`. The client listener serves `felix/1` and refuses a client that offers only another protocol. So a client pointed at the internal port, or a broker pointed at the client port, fails in the TLS handshake, before any frame is read.
-- **A separate magic.** An internal frame starts with `FLXI`, where a client frame starts with `FLX1`. A frame from one side fails to decode on the other.
+We keep the two listeners apart three ways, in the order a connection meets them.
+Startup refuses a configuration where the two share a port.
+Next comes the protocol name: both ends of a peer connection ask TLS for the protocol `felix-internal/1`, while the client listener serves `felix/1` and refuses a client that offers only another protocol.
+A client pointed at the internal port, or a broker pointed at the client port, therefore fails in the TLS handshake, before any frame is read.
+Last is the magic: an internal frame starts with `FLXI` where a client frame starts with `FLX1`, and a frame from one side fails to decode on the other.
 
 None of those is authentication.
 That is mutual TLS: each end presents a certificate, and each checks that the other's chains to the cluster's own certificate authority.
-A broker that dials a peer also checks the peer's certificate against the node id it meant to reach.
-So an address that now belongs to another broker fails in the handshake.
+A broker that dials a peer also checks the peer's certificate against the node id it meant to reach, so an address that now belongs to another broker fails in the handshake.
 
 ### The internal frame
 
@@ -61,11 +60,10 @@ Here every message has a layout of its own, so the header carries a **kind**: a 
 The rule from the client protocol still holds.
 A broker never interprets a kind it does not know, because the kind says how to read the body.
 
-An unknown kind does not end the connection.
-The header says how long the body is, so the reader steps over it.
-Every body starts with a **correlation id**, a number the requester chose, and every answer repeats it.
-So the reader can answer "unsupported kind" to the right request and carry on.
 A peer connection carries many requests at once, and closing it for one unknown frame would fail them all.
+So an unknown kind does not end the connection.
+The header says how long the body is, and the reader steps over it.
+Every body starts with a **correlation id**, a number the requester chose, and every answer repeats it, which lets the reader answer "unsupported kind" to the right request and carry on.
 
 Adding a message therefore means adding a kind, and an older broker refuses it by name.
 
@@ -74,9 +72,7 @@ Adding a message therefore means adding a kind, and an older broker refuses it b
 The TLS handshake proves that a peer holds a certificate from the cluster's authority.
 It does not say which broker the peer is.
 The first message on a connection, `Hello`, does: it names the caller's node id.
-
-The listener checks that name against the certificate the peer presented.
-A broker holding a valid certificate for one name cannot speak as another.
+The listener checks that name against the certificate the peer presented, so a broker holding a valid certificate for one name cannot speak as another.
 The answer, `HelloOk`, names the listener, and the caller checks it against the broker it dialled.
 
 Until a `Hello` is accepted, the listener serves nothing else:
@@ -94,52 +90,43 @@ That is what lets a Raft member refuse a message sent in another broker's name: 
 
 ### Saying what you can do
 
-Brokers in one cluster can run different builds for the length of an upgrade.
+Brokers in one cluster can run different builds for the length of an upgrade, and a newer build must not send an older one something it cannot read.
 So the `Hello` also carries a word of **capability** bits, one per thing the caller can do beyond the base protocol, and the answer carries the listener's.
 Each broker remembers what every peer said, from whichever side dialled.
 
 A message that needs a capability goes only to a peer that offered it.
 Raft messages go only to a peer that offered `RAFT`.
-A forwarded batch whose records have headers goes only to a leader that offered `RECORD_HEADERS`, and is refused to the client otherwise.
-It is never sent with the headers left off.
+A forwarded batch whose records have headers goes only to a leader that offered `RECORD_HEADERS`, and is refused to the client otherwise, never sent with the headers left off.
 
 One capability carries a value.
 A Raft message's body is laid out by Felix's replication code, field by field, and its first byte is a **layout** number.
-A listener that runs Raft groups states the range of layouts it reads.
-The sender picks the highest layout both read.
+A listener that runs Raft groups states the range of layouts it reads, and the sender picks the highest layout both read.
 If they share none, it sends no Raft message at all.
 It tells Raft the member is unreachable, with a reason that names both ranges, logs a warning about once a minute, and counts the refusal in `felix_broker_raft_peer_refusals_total{reason="layout"}`.
 
 A peer that offers `RAFT` and states no layouts is read as reading layout 6, the layout every build had when the range was added.
-That reading is frozen.
-It is never read as "the same as me".
+We keep that reading frozen, and silence is never taken to mean "the same as me".
 [Negotiation, not versions](negotiation-not-versions.md) showed the same rule in `ORIGINAL_V1_FLAGS`.
 
 ### What travels
 
 On a 0.8 broker, a peer connection carries two kinds of traffic.
-
-**Forwards.**
-A publish or a cache operation that arrived at a broker that does not lead its shard is sent to the one that does.
-
-**Raft messages.**
-Each shard's Raft group sends its appends, votes, heartbeats and snapshots between its members' brokers.
-The transport does not read them.
-It reads the correlation id and hands the rest to the group runtime.
+A publish or a cache operation that arrived at a broker that does not lead its shard is forwarded to the one that does.
+Each shard's Raft group also sends its appends, votes, heartbeats and snapshots between its members' brokers.
+The transport does not read those: it reads the correlation id and hands the rest to the group runtime.
 [Part 5](../part5/index.md) covers what they say.
 
-A connection multiplexes several QUIC streams, and each request goes on a stream of its own class:
+The traffic on this connection depends on itself.
+A forwarded publish is answered when its record commits, and a record commits when Raft appends are answered.
+If an append waited behind a forward on one ordered stream, the forward could be waiting for the append stuck behind it.
+A heartbeat stuck behind a large batch would also read as a dead leader.
+So a connection multiplexes several QUIC streams, and each request goes on a stream of its own class:
 
 | Class | Streams | Carries |
 | --- | --- | --- |
 | Control | 1 | `Hello`, and Raft messages that carry no entries, such as votes and heartbeats |
 | Forward | `FELIX_INTERNAL_STREAMS_PER_CONN`, 4 by default | Forwarded publishes and cache operations |
 | Replication | The same number again | Raft appends that carry entries |
-
-The classes exist because the traffic depends on itself.
-A forwarded publish is answered when its record commits, and a record commits when Raft appends are answered.
-If an append waited behind a forward on one ordered stream, the forward could be waiting for the append stuck behind it.
-A heartbeat stuck behind a large batch would also read as a dead leader.
 
 ### A forwarded publish
 
@@ -166,24 +153,20 @@ sequenceDiagram
 
 The leader makes three decisions, and each is its own.
 
-**Does it lead?**
-The entry broker resolved the leader from a view that may already be wrong.
-The leader checks against its own Raft member.
+First, does it lead?
+The entry broker resolved the leader from a view that may already be wrong, so the leader checks against its own Raft member.
 If another broker leads, it answers `NotLeader` and names that broker.
-It never forwards onward: a request relayed through a chain of brokers would have no bound on its latency.
+It never forwards onward, because a request relayed through a chain of brokers would have no bound on its latency.
 
-**May this client publish?**
-Leading the shard says the leader may write it.
-It says nothing about the client behind the forward.
+Second, may this client publish?
+Leading the shard says the leader may write it, and nothing about the client behind the forward.
 So the forward carries the client's own token, and the leader verifies it as it would for a direct publish.
 A forward with no token, or one the token does not allow, is refused before anything is written.
 The publisher recorded with the record is the one the leader verified.
 
-**At which term?**
-The forward names the term the entry broker saw.
-The leader does not use it.
-It proposes the batch at the term it leads now, and answers when the batch commits.
-So a forwarded publish gets the acknowledgement the stream promises, whichever broker the client reached.
+Third, at which term?
+The forward names the term the entry broker saw, and the leader does not use it.
+It proposes the batch at the term it leads now and answers when the batch commits, so a forwarded publish gets the acknowledgement the stream promises, whichever broker the client reached.
 
 The entry broker acknowledges the client from the leader's answer and from nothing else.
 It holds the shard's next forward until this one is answered, which keeps one publisher's batches in order across the hop.
@@ -204,12 +187,10 @@ The entry broker sorts every outcome by one question: could the leader already h
 It makes at most three attempts, inside a time budget shorter than the client's own wait.
 A redirect back to a broker it has already tried, at the same term, is a loop, and ends the attempts.
 
-The last two rows are never retried.
-The batch may be in the leader's log, and a second copy sent from inside the cluster would be a duplicate the client could not see.
+The last two rows are never retried, because the batch may be in the leader's log and a second copy sent from inside the cluster would be a duplicate the client could not see.
 The client holds the only means to resend safely, an idempotent producer, so the client is told and decides.
 
-A forward waits at least one second longer than the leader's own commit wait.
-So when a commit is slow, the leader's answer arrives first, and the client learns why.
+A forward waits at least one second longer than the leader's own commit wait, so when a commit is slow the leader's answer arrives first and the client learns why.
 
 ## The code
 
@@ -283,23 +264,19 @@ Every other transport error is returned before the frame left this broker.
 
 ## What goes wrong if you get this wrong
 
-**Trusting the certificate alone.**
-Every broker's certificate comes from the same authority.
-If holding one were enough, any broker could send a vote or an append in another broker's name.
+Trust the certificate alone, and every broker can pose as every other, because every certificate comes from the same authority.
+Any broker could send a vote or an append in another broker's name.
 A broker outside a shard's group could then take its leadership, and cut acknowledged entries from its log.
 
-**Trusting the entry broker.**
-If the leader wrote whatever a peer forwarded, a client's permissions would depend on the honesty of the broker it reached.
-Anything able to reach the internal port could write to any stream.
-Carrying the client's token, and checking it again, makes the leader's decision depend on the client's authority.
+Trust the entry broker, and a client's permissions depend on the honesty of the broker it reached.
+If the leader wrote whatever a peer forwarded, anything able to reach the internal port could write to any stream.
+Carrying the client's token and checking it again makes the leader's decision depend on the client's authority.
 
-**Retrying a forward whose answer was lost.**
-The first copy may have committed.
+Retry a forward whose answer was lost, and the first copy may already have committed.
 The retry commits too, and the stream now holds the batch twice, with one acknowledgement.
 No error was reported anywhere.
 
-**Reading a silent peer as a match.**
-An older peer would be sent bodies it cannot read, and would refuse each at its first byte.
+Read a silent peer as a match, and an older peer is sent bodies it cannot read and refuses each at its first byte.
 To Raft that looks like a member that is down, with nothing to say the builds disagree.
 
 ## Proving it

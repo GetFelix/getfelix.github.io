@@ -6,14 +6,12 @@
 
 *Felix: Design and Internals* explains how [Felix](https://github.com/GetFelix/felix) works and why it is built the way it is.
 It follows the broker from one record's life to a cluster of brokers, and it quotes the real code.
-It also explains the way that I think about distributed systems.
-That includes how I approach the problems, with insights into safety, reliability, and performance.
+It also explains how I think about distributed systems, and how I approach their problems of safety, reliability and performance.
 
 ## Who it is for
 
 It is written for engineers evaluating Felix, for new contributors, and for anyone who wants to read the broker's source with a guide.
-It assumes you know Rust.
-It assumes nothing about Felix, and Part 1 introduces the ideas from distributed systems that the rest of the book uses.
+It assumes you know Rust but nothing about Felix, and Part 1 introduces the ideas from distributed systems that the rest of the book uses.
 
 ## How it relates to the docs
 
@@ -31,7 +29,9 @@ If you came for one question, the table on each part's opening page says which c
 Each chapter's short answer is written so that you can stop there.
 
 Two pages have a different shape from the rest.
-The epilogue and 2.7 are summary pages: the epilogue, after the appendices, gathers the design rules the book keeps returning to, and 2.7 puts the stages of a record's path back together on one page, with the rules that keep its order.
+The epilogue and 2.7 are summary pages.
+The epilogue, after the appendices, gathers the design rules the book keeps returning to.
+And 2.7 puts the stages of a record's path back together on one page, with the rules that keep its order.
 
 ## How each chapter works
 
@@ -172,7 +172,9 @@ Where Felix has decided to change something before 0.8.0, the chapter that descr
 The appendices are for looking things up.
 [Appendix C](appendices/glossary.md), the glossary, defines every term the book uses and links each to the chapter that explains it.
 [Appendix G](appendices/files-on-disk.md) lays out the files a broker keeps on disk.
-The others are indexes built from the chapters each time the book is built: the tests the book cites, the source files it quotes, the settings, metrics, error codes and `felixctl` commands it names, the production checklist of every "In production" box, and every listing and figure.
+The others are indexes.
+They are built from the chapters each time the book is built.
+They cover the tests the book cites, the source files it quotes, the settings, metrics, error codes and `felixctl` commands it names, the production checklist of every "In production" box, and every listing and figure.
 Only the glossary and the file layout are written by hand.
 
 ## About the author

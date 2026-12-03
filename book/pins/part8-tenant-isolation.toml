@@ -16,7 +16,7 @@ file = "crates/server/felix-storage/src/disk_log/layout.rs"
 pattern = "const MAX_COMPONENT_CHARS: usize = 32;"
 
 [[pin]]
-claim = "The hash is FNV-1a, chosen because it never changes between Rust releases."
+claim = "The hash is FNV-1a, which we chose because it never changes between Rust releases."
 file = "crates/server/felix-storage/src/disk_log/layout.rs"
 pattern = "fn fnv1a(bytes: &[u8]) -> u64 {"
 

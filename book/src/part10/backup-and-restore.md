@@ -16,40 +16,39 @@
 
 A backup of a Felix cluster has three parts.
 A **backup point** is a small file that records, for every shard, one offset that its leader had acknowledged, and the term of the entry below it.
-With it go copies of each leader's shard directories, taken while the brokers run, and a snapshot of the control plane's store taken at or after the point.
+With it go copies of each leader's shard directories, which you take while the brokers run, and a snapshot of the control plane's store taken at or after the point.
 
 A restore stops every broker and puts back only the leaders' copies.
 `felix-broker restore-point` cuts each copy back to the point and gives the data directory a new storage id.
 Then `felixctl raft reform plan --restore-point` and `apply` start each shard's group again from its cut copy, in a new group epoch.
 The new epoch starts at an offset far above anything the lost cluster can have given out.
-Everything acknowledged after the point is lost, and its offsets are never given to another record.
+You lose everything acknowledged after the point, but its offsets are never given to another record.
 
 ## How it works
 
 ### What replication does not cover
 
-Each shard is a Raft group, and every acknowledged write is on a majority of its copies.
-That covers a lost broker, a lost disk, or a minority of a group lost together.
-[Re-forming a group](../part5/re-forming-a-group.md) covers a group that lost its majority but kept at least one disk.
+Raft copies a mistaken delete to every copy of a shard as faithfully as a good write, so replication alone can't save you from one.
+What it does cover is a lost broker, a lost disk, or a minority of a group lost together.
+It covers these because each shard is a Raft group and every acknowledged write is on a majority of its copies.
+If a group lost its majority but kept at least one disk, [Re-forming a group](../part5/re-forming-a-group.md) covers it.
 
-Three things are left that only a backup covers.
+That leaves three things that only a backup covers.
 
-- **Operator error.** Raft copies a mistaken delete or a bad batch of writes to every copy as faithfully as a good one.
-- **A lost majority with no surviving disk.** A re-form needs a copy to start from.
-- **A lost region.** If every broker sat in one place, nothing of the cluster is left.
+- Operator error, whether a mistaken delete or a bad batch of writes.
+- A lost majority with no surviving disk, because a re-form needs a copy to start from.
+- A lost region. If every broker sat in one place, nothing of the cluster is left.
 
-When some copies of a shard are still healthy, a backup is not the tool.
-Rebuilding one broker's copy, by wiping its whole data directory and letting each copy rejoin as a learner, is covered in [Recovery](../part3/recovery.md).
+While some copies of a shard are still healthy, don't reach for a backup.
+To rebuild one broker's copy, you wipe its whole data directory and let each copy rejoin as a learner, as [Recovery](../part3/recovery.md) describes.
 
 ### Why a volume snapshot is not a backup
 
 A tar of a running broker's volume looks like a backup, and is not one.
-Each broker's volume is taken at a different moment.
-A leader may hold entries no majority has acknowledged.
+Each broker's volume is taken at a different moment, and a leader may hold entries no majority has acknowledged.
 And nothing ties the copies to the control plane's metadata, which says which streams exist and where their shards live.
 
-The backup point is the tie.
-The copies can be taken while the brokers keep writing, because the restore cuts every copy back to the point.
+The backup point is that tie, and because the restore cuts every copy back to it, you can take the copies while the brokers keep writing.
 
 ### Taking a point
 
@@ -78,53 +77,50 @@ sequenceDiagram
 
 <p class="figure-caption">Taking a backup point. The barrier comes before every read.</p>
 
-The order is what makes the point safe.
-The barrier instant is noted first, and every offset is read after it.
-So a record acknowledged before the barrier is below the offset read for its shard.
+A point is only safe if it can't leave out a record that was already acknowledged when you asked for it, and the order of the steps is what guarantees that.
+`felixctl` notes the barrier instant first and reads every offset after it, so a record acknowledged before the barrier is below the offset read for its shard.
 
 Each broker answers `GET /backup/offsets` on its metrics listener, port 8080 unless `--metrics-port` says otherwise.
-Every broker is asked, because a Raft shard's leader is whichever member won its election, not the broker placement names.
+`felixctl` asks every broker because a Raft shard's leader is whichever member won its election, not the broker placement names.
 Each broker lists every Raft member it has open, with the member's term and the voters of its newest membership.
 A member that leads the term it serves also gives its offset: one past the furthest entry it acknowledged.
 That can be past its commit index for a moment, and the point keeps such a record, because leaving it out would lose an acknowledged write.
 
-`felixctl` takes a shard's offset from the leader at the highest term any member reported.
-It does so only when a majority of each of the shard's voter sets has answered in the same round.
-A deposed leader that has not heard yet cannot then pass for the leader, because one of the brokers that answered has seen the newer term.
+The danger in asking is a deposed leader that hasn't heard yet and still answers as leader.
+So `felixctl` takes a shard's offset from the leader at the highest term any member reported, and only when a majority of each of the shard's voter sets has answered in the same round.
+The old leader cannot then pass for the current one, because one of the brokers that answered has seen the newer term.
 
-A shard with no good answer is asked about again, in up to five rounds, with a pause of 200 ms after the first that doubles each time.
-After that the command fails and names the shard.
 A point missing a shard would restore that shard to nothing, so there is no partial point.
+`felixctl` asks again about a shard with no good answer, in up to five rounds, with a pause of 200 ms after the first that doubles each time.
+After that the command fails and names the shard.
 
 Per shard, the manifest holds the shard's name and kind (`stream` or `cache`), the leader's node id, the incarnation, `end_term`, and the offset under `logs.records`.
 For a Raft shard that offset is an entry index.
-Consumer-group state lives in its stream shard's log and counters in their cache shard's log, so the shard's one offset covers them too.
+One offset per shard is enough for consumer groups and counters too, because consumer-group state lives in its stream shard's log and counters in their cache shard's log.
 The manifest also records `taken_at_millis`, the barrier, and `metadata_version`, the control plane's assignment sequence the point was read against.
 
-The point is not one instant across shards.
-Offsets are read one leader at a time with no pause in writes.
-A record written during the collection can be in the point on one shard and not on another.
-Felix orders nothing across shards, so no guarantee is broken.
+Don't expect the point to be one instant across shards.
+`felixctl` reads offsets one leader at a time without pausing writes, so a record written during the collection can be in the point on one shard and not on another.
+That breaks no guarantee, since Felix orders nothing across shards.
 
 ### Copying the rest
 
 <div class="in-production">
 
-**In production:** right after taking the point, copy each shard's directory from the broker the manifest names as its `leader`, small files first, then `.log` segments oldest first, then `.index` files. Store the manifest with the copies, and snapshot the control plane's volumes at or after the point. See [Taking a backup](https://docs.getfelix.dev/deployment/backup-and-restore/#taking-a-backup).
+**In production:** right after you take the point, copy each shard's directory from the broker the manifest names as its `leader`, small files first, then `.log` segments oldest first, then `.index` files. Store the manifest with the copies, and snapshot the control plane's volumes at or after the point. See [Taking a backup](https://docs.getfelix.dev/deployment/backup-and-restore/#taking-a-backup).
 
 **Why:** that order keeps every file from claiming more than the segments copied after it hold. A copy without its manifest cannot be cut back to a committed point.
 
 </div>
 
-A live copy is safe because records are never rewritten in place.
-The bytes below the point are final once written, and whatever lands after them is cut on restore.
-A torn last record is repaired when the copy is opened, as [Recovery](../part3/recovery.md) describes.
+You can copy from a running broker because records are never rewritten in place: the bytes below the point are final once written, and the restore cuts whatever lands after them.
+If the copy ends in a torn record, opening it repairs that, as [Recovery](../part3/recovery.md) describes.
 
 A stream shard's directory is `<root>/<shard dir>` under `FELIX_DURABLE_STORAGE_DIR`, and a cache shard's is under `<root>/caches/`.
 
 ### Restoring a cluster
 
-A Raft shard has no running leader to copy a backup into.
+You can't restore a Raft shard by copying the backup into a running leader, because there is none.
 So a restore cuts the leader's copy at the point, wipes every other copy, and re-forms each group from the cut copy.
 
 ```mermaid
@@ -141,16 +137,16 @@ flowchart TD
 
 `felix-broker restore-point` (or `felixctl data restore-point`, which runs it) works on a stopped broker's data directory.
 With `--node`, it cuts every shard the point names that broker as leader of.
-A copy missing from the directory, whose point is past zero, is an error: starting that shard empty would drop records the point says were committed.
+If one of those copies is missing from the directory and its point is past zero, that is an error, because starting the shard empty would drop records the point says were committed.
 
-Its first act is to give the data directory a new storage id, before any cut.
-[Storage and copy identity](../part5/storage-and-copy-identity.md) explained why a copy put back from a backup must not keep its id: its copy ids have already voted, and could vote again in a term they voted in.
-`felix-broker rotate-storage-id` does only that step, and is the tool for a standalone broker or a rebuilt copy.
+A copy put back from a backup must not keep its id, because its copy ids have already voted and could vote again in a term they voted in, as [Storage and copy identity](../part5/storage-and-copy-identity.md) explained.
+So the command's first act, before any cut, is to give the data directory a new storage id.
+If you have a standalone broker or a rebuilt copy, `felix-broker rotate-storage-id` does only that step.
 When the broker next opens a shard, its copy comes back as a new member with no vote.
 The cut log is kept beside it as evidence, marked as rotated by a restore, and the re-form plan reads it there.
 
 Then it cuts each Raft copy back to the point.
-The copy's saved commit is set to the entry below the point, raised or lowered: the operator chose this state.
+It sets the copy's saved commit to the entry below the point, raising or lowering it, because the operator chose this state.
 The cut is refused, with nothing written, when the copy holds state past the point that no cut can take back:
 
 - a snapshot or a purge at or past the point, since the entries it covers may be gone;
@@ -158,30 +154,30 @@ The cut is refused, with nothing written, when the copy holds state past the poi
 - a re-form that started at or past the point, or one that did not finish;
 - an entry below the point of another term than `end_term`. The leader lost that write, and a newer leader wrote over it before the copy was taken.
 
-The answer to each is the same: take a new point and copy again.
+Whichever it is, you take a new point and copy again.
 
 ### The re-form and the offset gap
 
-Once the brokers start, their Raft shards stay "not ready": every copy has a new copy id and no vote, so no group can elect a leader.
-A restore uses the plan and apply of [Re-forming a group](../part5/re-forming-a-group.md).
+When you start the brokers, their Raft shards stay "not ready", because every copy has a new copy id and no vote and so no group can elect a leader.
+To get them out of that state, a restore uses the plan and apply of [Re-forming a group](../part5/re-forming-a-group.md).
 
 `felixctl raft reform plan --restore-point FILE` sends the control plane each shard's offset and incarnation from the point.
 A shard is `blocked` if the point does not name it, names another incarnation of it, or no restored copy ends at the point.
 The cut copy is the only voter.
 The plan is marked `MAY LOSE ACKNOWLEDGED RECORDS`, because the wiped copies' votes are unknown, so `apply` needs `--accept-loss` for each shard.
-What it loses is what was acknowledged after the point.
+What you are accepting is the loss of whatever was acknowledged after the point.
 
 The hard part is the new epoch's first offset.
 The restored files cannot say what the lost cluster acknowledged after the copy was taken, or what an earlier restore of the same backup handed out.
 
-It comes from the clock instead.
+So it comes from the clock instead.
 The new epoch starts at or above a **time line**: 2^14 offsets for every millisecond of the control plane's clock when the plan was made, plus an offset gap of 2^40 by default.
 Felix assumes a shard gives out at most 2^13 offsets per millisecond, half the line's slope.
-So the line rises faster than any epoch can use offsets, and every restored epoch starts past every offset given out before it.
+That means the line rises faster than any epoch can use offsets, and every restored epoch starts past every offset given out before it.
 The point's own `taken_at_millis` is shown in the plan, and never used for the first offset.
 
-`--offset-gap N` chooses another gap, never above 2^40, and below 2^32 only with `--accept-short-gap`.
-A plan whose line is not far enough above the shard's floor or an earlier epoch's first offset is blocked until the clock moves on.
+You can choose another gap with `--offset-gap N`, never above 2^40, and below 2^32 only with `--accept-short-gap`.
+If a plan's line is not far enough above the shard's floor or an earlier epoch's first offset, the plan is blocked until the clock moves on.
 With the default gap that is about 4.4 minutes after the last restore's plan, and longer with a smaller gap.
 Safety also needs the control plane's clocks to agree within about four minutes.
 
@@ -189,12 +185,12 @@ The offsets between the point and the first index are a [gap](../part3/segments-
 
 ### What a client sees
 
-A subscriber reading a stream from the start gets every record below the point.
-The first record published after the restore arrives at an offset at least the point plus the gap, and the subscriber sees a jump.
-A reader that kept an offset past the point can tell from it that its record is gone, and no new record will ever take that offset.
-A consumer group's state is in the same log, so it goes back to the point too: an acknowledgement written after the point is gone, and its record can be delivered again.
+A subscriber reading a stream from the start gets every record below the point and then sees a jump.
+The jump is there because the first record published after the restore arrives at an offset at least the point plus the gap.
+If your reader kept an offset past the point, it can tell from that offset that its record is gone, and no new record will ever take it.
+A consumer group's state is in the same log, so it goes back to the point too, which means an acknowledgement written after the point is gone and its record can be delivered again.
 
-Each shard serves and takes writes on its one cut copy, and shows as under-replicated, until the wiped copies catch up as learners and become voters.
+Until the wiped copies catch up as learners and become voters, each shard serves and takes writes on its one cut copy, and shows as under-replicated.
 
 ## The code
 
@@ -210,8 +206,8 @@ This is the start of `restore`, in `services/felix-broker-service/src/restore.rs
 
 Listing: The data directory gets a new storage id before any log is cut.
 
-A crash after one cut and before the rotation would leave older data under an id the other brokers know.
-In this order, a crash part way leaves a rotated directory with some copies cut, and running the command again finishes the job: the cut is a no-op once done.
+If the command cut first, a crash after one cut and before the rotation would leave older data under an id the other brokers know.
+The command rotates first, so a crash part way leaves a rotated directory with some copies cut, and you finish the job by running the command again, since the cut is a no-op once done.
 
 ### Cutting a Raft copy
 
@@ -249,21 +245,18 @@ What to notice:
 
 ## What goes wrong if you get this wrong
 
-**Restoring every broker's volume as it was.**
-The copies were taken at different moments, a leader's tail may hold entries that never committed, and the copies' ids could vote again in a term they already voted in.
+If you restore every broker's volume as it was, you get copies taken at different moments.
+You also get leader tails that may hold entries that never committed, and copy ids that could vote again in a term they already voted in.
 
-**Starting the new epoch at the point plus a gap.**
-Restore a backup, run for a day, then restore the same backup again: both epochs start at the same offset, and the second hands out offsets the first already acknowledged.
-A consumer that stored one of them would read a different record under it.
+Starting the new epoch at the point plus a gap seems enough until you restore a backup, run for a day, and restore the same backup again.
+Both epochs start at the same offset, so the second hands out offsets the first already acknowledged, and a consumer that stored one of them would read a different record under it.
 
-**Re-forming without the point.**
-A plain re-form sets the first offset from the files and the control plane's floor.
-Both come from the backup, so neither knows what was acknowledged after it.
+Re-forming without the point fails in a similar way.
+A plain re-form sets the first offset from the files and the control plane's floor, and both come from the backup, so neither knows what was acknowledged after it.
 Only the time line stands above those offsets.
 
-**Copying long after the point.**
-A copy that has since stored a snapshot past the point no longer holds the log as it stood at the point.
-The restore refuses it, and the backup is useless.
+And don't leave the copying until long after the point.
+A copy that has since stored a snapshot past the point no longer holds the log as it stood at the point, so the restore refuses it and your backup is useless.
 
 ## Proving it
 
@@ -351,7 +344,7 @@ Revert the change when you are done.
 
 **In production:** after a restore, run `felixctl raft reform plan` again: every shard should read `left_alone`. Then read a stream from `earliest` and a cache key back. See [Restoring a Raft cluster](https://docs.getfelix.dev/deployment/backup-and-restore/#restoring-a-raft-cluster).
 
-**Why:** a stream should return the records the point held, and the first record published after the restore should arrive at an offset at least the point plus the gap.
+**Why:** those reads show whether the restore did its job. A stream should return the records the point held, and the first record published after the restore should arrive at an offset at least the point plus the gap.
 
 </div>
 
@@ -363,5 +356,5 @@ Revert the change when you are done.
 
 ## What comes next
 
-A backup costs one copy of every leader's shards, and a restore one full copy per learner.
+A backup costs you one copy of every leader's shards, and a restore costs one full copy per learner.
 [Sizing and capacity](sizing.md) covers how big a cluster must be for its shards, with room for copies like these.

@@ -14,20 +14,18 @@
 
 ## The short answer
 
-A committed batch is wrapped once, in a shared **delivery envelope**.
-Every subscriber's queue gets a pointer to that envelope, not a copy of it.
+Encoding a publish once per subscriber would make every new subscriber cost more, and one slow subscriber could hold up all the others.
+So Felix wraps a committed batch once, in a shared **delivery envelope**, and every subscriber's queue gets a pointer to it, not a copy.
 The envelope encodes itself into a wire frame the first time a subscriber needs one, and keeps the frame for the rest.
-Each subscriber's queue is bounded, and by default a full queue drops the batch for that subscriber alone.
-So a slow subscriber never slows the publisher, or anyone else.
+Each queue is bounded, and by default a full queue drops the batch for that subscriber alone, so a slow subscriber never slows the publisher, or anyone else.
 
 *Following one record:* once offset 41 is committed and its turn comes, it leaves the hold on broker C. It is appended to the replay ring and placed, as one shared envelope, in each subscriber's queue.
 
 ## How it works
 
 The previous chapters left a batch with its place in line.
-When Raft commits it and its turn comes, the batch joins the stream's **commit hold**.
-A **release** takes batches from the hold in offset order.
-For each, it appends the batch to the replay ring, then fans it out.
+When Raft commits it and its turn comes, the batch joins the stream's **commit hold**, and a **release** takes batches from the hold in offset order.
+For each, the release appends the batch to the replay ring, then fans it out.
 A stream has at most one release running at a time.
 When nothing else is held, the publish that just committed runs the release itself, which saves a task wake-up.
 After a few passes, or under the `Block` policy below, it hands the release to a task of its own.
@@ -49,8 +47,7 @@ flowchart LR
 
 <p class="figure-caption">One batch's fanout. The dotted arrows are pointers to the same envelope. Each feeder asks it for a frame, and subscribers that agreed on the same frame shape get the same bytes.</p>
 
-The release is the only writer of a stream's deliveries.
-Because a stream never has two at once, batches reach every subscriber, and the ring, in offset order.
+The release is the only writer of a stream's deliveries, and a stream never has two at once. That is why batches reach every subscriber, and the ring, in offset order.
 
 ### One envelope, encoded once
 
@@ -62,13 +59,11 @@ Because a stream never has two at once, batches reach every subscriber, and the 
 
 </div>
 
-The envelope holds the batch's records as the publisher sent them.
-Nothing is copied: the record bytes are the ones the publish brought in, shared by reference.
+The envelope holds the batch's records as the publisher sent them, and nothing is copied: the record bytes are the ones the publish brought in, shared by reference.
 Alongside them it holds what every subscriber might want to know: the first offset, the publisher, the append time and any record headers.
 
-Subscribers do not all want the same frame.
-An event frame has five optional fields.
-Every 0.8 client takes the first two. When a subscriber authenticates, it says which of the other three it wants.
+Sharing one frame only works if subscribers agree on what is in it, and they don't all want the same thing.
+An event frame has five optional fields. Every 0.8 client takes the first two, and when a subscriber authenticates it says which of the other three it wants.
 The set of fields a subscriber takes is its **frame shape**:
 
 | Field | What it holds | Carried for |
@@ -81,7 +76,7 @@ The set of fields a subscriber takes is its **frame shape**:
 
 The envelope keeps one cached frame per shape that someone has asked for.
 A field the batch has nothing for is left off, so most batches collapse to only a few distinct frames.
-The first subscriber to ask for a shape pays for the encoding, and every later one gets the same bytes.
+The first subscriber to ask for a shape pays for the encoding while every later one gets the same bytes.
 The cache has room for 24 frames per batch, however many subscribers there are.
 
 Three cases do encode per subscriber:
@@ -100,8 +95,8 @@ Three cases do encode per subscriber:
 
 </div>
 
-Each subscriber has its own queue in the broker.
-It is bounded twice: by how many batches it holds, and by how many bytes of records.
+When a subscriber reads more slowly than batches arrive, its queue fills and something has to give: either that subscriber loses records, or everyone waits for it.
+Each subscriber has its own queue in the broker, bounded twice, by how many batches it holds and by how many bytes of records.
 The fanout loop goes through the subscribers in turn and tries to place the envelope in each queue without waiting.
 
 What happens at a full queue is the stream's **overflow policy**:
@@ -122,15 +117,12 @@ The drop is counted, and the batch's first offset is noted against that subscrib
 
 Under `Block`, a full queue is passed over first, so subscribers with room never wait behind it.
 Then the loop waits for room in every full queue together, with no timeout.
-That still holds the stream: the next batch is released only after this one is placed everywhere.
-So over time, every subscriber moves at the slowest one's pace, and so does the publisher.
+That still holds the stream, because the next batch is released only after this one is placed everywhere, so over time every subscriber moves at the slowest one's pace, and so does the publisher.
 
-`DropOld` is accepted, and behaves as `DropNew`: the arriving batch is the one dropped.
-A bounded channel cannot evict what it already holds.
+A bounded channel cannot evict what it already holds, so `DropOld` is accepted but behaves as `DropNew`: the arriving batch is the one dropped.
 `felix_sub_queue_drop_old_emulated_total` counts each time that happens.
 
-A subscriber may ask for a larger or smaller queue when it subscribes, up to a broker maximum.
-It cannot choose the policy.
+We let a subscriber ask for a larger or smaller queue when it subscribes, up to a broker maximum, but we don't let it choose the policy.
 If any subscriber could pick `Block`, anyone allowed to subscribe could stall every publisher on the shard by reading slowly.
 
 ### On followers too
@@ -271,7 +263,7 @@ That rule is only true while the cache works.
 
 **Letting a subscriber block the fanout.**
 If the loop awaited each queue in turn, one full queue would stop the batch from reaching everyone after it.
-That is what `Block` does on purpose, and why it is not the default.
+`Block` does exactly that on purpose, which is why we don't make it the default.
 Felix's test of the default, from [What Felix is for](../part1/what-felix-is-for.md), shows the opposite.
 A subscriber whose queue is full loses records, while the publisher and a fast subscriber carry on.
 

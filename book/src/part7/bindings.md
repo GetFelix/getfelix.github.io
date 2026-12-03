@@ -7,31 +7,27 @@
 ## The short answer
 
 They are the Rust one.
-Felix has a single client implementation, the `felix-client` crate, and every other language calls into it.
-Python and Node.js each load it as a native module.
-C gets it as a library with a header, and C# calls that library.
+We keep a single client implementation, the `felix-client` crate, and every other language calls into it.
+Python and Node.js each load it as a native module, C gets it as a library with a header, and C# calls that library.
 So routing, reconnecting, retrying and resuming are the same code in every language.
 
 What a language's client writes for itself is the edge: how a call waits, how it is cancelled, and what an error looks like.
-That edge can still differ from one language to the next.
-A catalogue of required behaviour, the **conformance suite**, checks each client against the same list.
+That edge can still differ from one language to the next, which is why a catalogue of required behaviour, the **conformance suite**, checks each client against the same list.
 
 ## How it works
 
 ### Two ways to have five clients
 
-The earlier chapters of this part described one client in detail.
-It finds the leader for every shard, follows a shard that moves, and decides which failures to retry.
-It resumes a subscription at exactly the next offset, and resends a write only where that is safe.
-
-Small mistakes in that behaviour are easy to make.
 Most systems write a client per language, each speaking the wire protocol itself, and those clients differ in small ways.
-The differences show when a broker stops at a bad moment, and one language's client loses records another would have kept.
+You see the differences when a broker stops at a bad moment, and one language's client loses records another would have kept.
 
-Felix writes the behaviour once, and gives each language a **binding**: a thin layer that exposes one language's code to another.
+Small mistakes in that behaviour are easy to make, and there is a lot of it, as the earlier chapters of this part showed in describing one client in detail.
+It finds the leader for every shard, follows a shard that moves, and decides which failures to retry.
+It also resumes a subscription at exactly the next offset, and resends a write only where that is safe.
+
+So we write that behaviour once, and give each language a **binding**: a thin layer that exposes one language's code to another.
 That has a cost.
-Building a binding needs a Rust toolchain, although installing one does not, because the packages ship compiled.
-A language that calls native code awkwardly is harder to serve.
+Building a binding needs a Rust toolchain (installing one does not, because the packages ship compiled), and a language that calls native code awkwardly is harder to serve.
 In return, a fix to reconnection reaches every language in the same release, and no language can drift.
 
 ### The layers
@@ -62,45 +58,41 @@ These are the clients that exist at this release:
 There is no Go client, and no client written from scratch in another language.
 
 Each binding is built on `Client`, the cluster client from [The cluster client](the-cluster-client.md).
-Rust alone also exports `Connection`, the single-connection building block under it.
-So in Python, Node.js, C and C#, every client is a cluster client: there is no other kind to pick by mistake.
+Rust alone also exports `Connection`, the single-connection building block under it, so in Python, Node.js, C and C# every client is a cluster client, and you have no other kind to pick by mistake.
 
 ### Crossing into C
 
 Rust and C# cannot call each other directly.
-They meet at an **ABI**, an application binary interface: an agreement about how a compiled function is called, what its arguments look like in memory, and who frees what.
-C's ABI is the one nearly every language can call, through its **FFI**, its foreign function interface.
-`felix-capi` exports the Rust client through that ABI.
+They have to meet at an **ABI**, an application binary interface, which is an agreement about how a compiled function is called, what its arguments look like in memory, and who frees what.
+C's ABI is the one nearly every language can call, through its **FFI**, its foreign function interface, so `felix-capi` exports the Rust client through that ABI.
 
-A Rust API does not survive the crossing unchanged.
-C has no `async`, no `Result` and no destructors.
-So every exported function follows four rules, stated at the top of the crate:
+A Rust API does not survive the crossing unchanged, because C has no `async`, no `Result` and no destructors.
+We therefore hold every exported function to four rules, stated at the top of the crate:
 
-- **Handles are opaque pointers.** A client, a subscription or an event is a pointer the caller cannot look inside. Each has a matching `*_free` function, and nothing else frees it.
-- **A call returns at once, and reports to a callback exactly once.** The return value says only whether the call was accepted. The result arrives later, in a function the caller passed in, on one of the client's own threads.
-- **An error is a status and a message.** The status is a 32-bit integer with named values. The message for a refused call is kept per thread, and the caller reads it with `felix_last_error_message`.
-- **No Rust panic crosses the boundary.** Unwinding from Rust into C is undefined behaviour, so a panic is caught and becomes the status `FELIX_STATUS_PANIC`.
+- Handles are opaque pointers, which means the caller cannot look inside a client, a subscription or an event. Each has a matching `*_free` function, and nothing else frees it.
+- A call returns at once, and reports to a callback exactly once. The return value says only whether the call was accepted, and the result arrives later, in a function the caller passed in, on one of the client's own threads.
+- An error is a status and a message. The status is a 32-bit integer with named values. The message for a refused call is kept per thread, and the caller reads it with `felix_last_error_message`.
+- No Rust panic crosses the boundary. Unwinding from Rust into C is undefined behaviour, so a panic is caught and becomes the status `FELIX_STATUS_PANIC`.
 
-Each client made through the C library owns its own Tokio runtime, so a C or C# program needs no async runtime of its own.
-A call is cancelled through a **cancel token**, a small handle the caller creates, passes to any number of calls, and cancels when it gives up.
+We also give each client made through the C library its own Tokio runtime, so your C or C# program needs no async runtime of its own.
+To cancel a call, you create a **cancel token**, a small handle that you pass to any number of calls and cancel when you give up.
 
-Two more rules keep the ABI stable as it grows.
+The ABI also has to stay stable as it grows, and two more rules see to that.
 An options struct starts with its own size, as the caller compiled it.
-The library reads a field only when that size covers it, so a program built against an older header keeps working after fields are added.
-And `felix.h` is generated from the Rust source and checked in.
-A test regenerates it and fails if the checked-in file differs, so a caller never compiles against a stale signature.
+The library reads a field only when that size covers it, so a program built against an older header keeps working after we add fields.
+And so that a caller never compiles against a stale signature, we generate `felix.h` from the Rust source and check it in, with a test that regenerates it and fails if the checked-in file differs.
 
 ### Python, Node.js and C#
 
-Each binding maps those calls onto how its own language waits.
+Every language has its own way of waiting for a result, and each binding has to map the client's calls onto it.
 
 **Python** has two surfaces over one client.
-The blocking surface runs a call to completion and releases the interpreter's global lock while it waits, so other Python threads keep running.
+The blocking surface runs a call to completion, and it releases the interpreter's global lock while it waits so that other Python threads keep running.
 The `asyncio` surface returns awaitables for the caller's event loop.
-Each runs its work on a Tokio runtime shared by the whole process, not one per client, and both hand back the same Python types.
+Both hand back the same Python types, and both run their work on one Tokio runtime shared by the whole process, not one per client.
 
-**Node.js** has one surface, and every call that waits on a broker returns a `Promise`.
-A library may not block Node's event loop, so there is no blocking form.
+**Node.js** has one surface, in which every call that waits on a broker returns a `Promise`.
+A library may not block Node's event loop, so we offer no blocking form.
 napi-rs runs the work on its own Tokio runtime and settles the promise from there.
 
 **C#** turns the C library's callback into a `Task`.
@@ -108,6 +100,8 @@ The object that holds the task is pinned and passed to the C call as its `user_d
 A .NET `CancellationToken` is wired to a cancel token, and a cancelled call throws `OperationCanceledException`, as .NET code expects.
 
 ### What is shared, and what is not
+
+The shared crate decides most of a client's behaviour, but errors, waiting and closing are left to each binding.
 
 | Behaviour | Where it is decided |
 | --- | --- |
@@ -120,66 +114,62 @@ A .NET `CancellationToken` is wired to a cancel token, and a cancelled call thro
 | How a call waits, and how it is cancelled | Each binding |
 | Whether closing twice is safe, and what a timeout returns | Each binding |
 
-The error type is the part most worth understanding.
-[Event and ack frames](../part4/event-and-ack-frames.md) showed that a broker's refusal carries an error code and a retry class.
-The Rust client hands a binding one error value with both inside.
-The binding has to turn that into something its language can branch on: an exception class in Python, a `FelixError` with a `kind` in Node.js, a status in C, a `FelixException` holding that status in C#.
+Of the rows left to each binding, the error type is the one you most need to understand.
+[Event and ack frames](../part4/event-and-ack-frames.md) showed that a broker's refusal carries an error code and a retry class, and the Rust client hands a binding one error value with both inside.
+The binding has to turn that into something its language can branch on.
+That is an exception class in Python, a `FelixError` with a `kind` in Node.js, a status in C, and a `FelixException` holding that status in C#.
 
-That mapping is written once per binding, so it is the one piece of client behaviour that exists more than once.
-Every copy follows the same first rule: a retry class of `outcome_unknown` decides the error's type, whatever the code says.
+Since that mapping is written once per binding, it is the one piece of client behaviour that exists more than once.
 An application that catches "the write may have landed" must get that answer in every language.
+So every copy follows the same first rule: a retry class of `outcome_unknown` decides the error's type, whatever the code says.
 
 ### Browsers
 
 A browser cannot open a QUIC connection to a broker, so none of these clients runs in one.
-Felix's answer is `felix-gateway`, a separate program in a repository of its own.
-A browser opens a WebSocket to the gateway and signs in.
-The gateway opens a Felix connection for it, with a token narrowed to one scope, and relays JSON messages both ways.
-It is built on the Rust client, so it is one more program on top of the same implementation.
+Our answer is `felix-gateway`, a separate program in a repository of its own.
+A browser opens a WebSocket to the gateway and signs in, and the gateway opens a Felix connection for it, with a token narrowed to one scope, and relays JSON messages both ways.
+Because it is built on the Rust client, it is one more program on top of the same implementation.
 
-The gateway's surface is smaller than a native client's.
-A browser can publish, subscribe from an offset, use a cache and its watches, and add to a counter.
-It has no consumer groups, no idempotent producer, no atomic commits and no choice of shard.
-The gateway also never resends a publish, so a browser app decides for itself whether a retry is safe.
+Its surface is smaller than a native client's.
+From a browser you can publish, subscribe from an offset, use a cache and its watches, and add to a counter.
+You get no consumer groups, no idempotent producer, no atomic commits and no choice of shard.
+The gateway also never resends a publish, so your browser app decides for itself whether a retry is safe.
 
 ### The conformance suite
 
-Sharing the implementation removes most differences.
-The edge remains, and so does the question of whether a binding wired a surface up correctly at all.
+Sharing the implementation removes most differences, but the edge remains, and so does the question of whether a binding wired a surface up correctly at all.
+The tests that would answer it cannot be shared, because each has to drive its own language's API.
 
-So Felix keeps a catalogue, `crates/testing/felix-conformance/scenarios.toml`.
-Each entry is a **scenario**: one behaviour a client must have, with a stable id and the reason it matters.
+What we can share is the list, so we keep a catalogue, `crates/testing/felix-conformance/scenarios.toml`.
+Each entry is a **scenario**, which is one behaviour a client must have, with a stable id and the reason it matters.
 At this release it holds 92 scenarios, 57 of them required.
-The tests cannot be shared, because each has to drive its own language's API.
-What is shared is the list.
 
-A client's own test suite tags each test with a scenario id and writes a results file.
-`felix-conformance verify` then checks the file against the catalogue:
+A client's own test suite tags each test with a scenario id and writes a results file, which `felix-conformance verify` then checks against the catalogue:
 
 - A required scenario that is missing, failed or skipped fails the client. A skip does not satisfy a requirement.
 - An optional scenario may be left unclaimed, because a binding may not wrap every surface yet. It may not fail.
-- A result that names a scenario the catalogue does not have is reported, and fails the client. A misspelled tag would otherwise look like coverage.
+- A misspelled tag would otherwise look like coverage, so a result that names a scenario the catalogue does not have is reported, and fails the client.
 
 The kit also runs a cluster for a suite to test against, and can break the client's link on purpose: dropping every packet, resetting connections, or stalling them.
 Felix's docs say CI is gated on each binding passing every required scenario.
 
 A client written from scratch in another language would be held to the same catalogue.
 It would also have the golden vectors from [Event and ack frames](../part4/event-and-ack-frames.md) to check its encoder against, byte for byte.
-The vectors pin the frames, and the catalogue pins what a client does with them.
+Both help, because the vectors pin the frames, and the catalogue pins what a client does with them.
 
 ### Licences
 
 [A map of the code](../part1/code-map.md) showed that the client is Apache-2.0 and the broker is AGPL-3.0, and that a script checks no Apache crate links an AGPL one.
-The bindings are on the client's side of that line.
+We keep the bindings on the client's side of that line.
 `felix-capi`, `felix-python` and `felix-typescript` are Apache-2.0, and that script walks all three.
 The conformance kit is AGPL-3.0, because it links a broker to run its fixture.
-That does not reach a client: the verifier reads a results file, and nothing from the kit is linked into what an application ships.
+That does not reach your application, since the verifier reads a results file and nothing from the kit is linked into what you ship.
 
 ## The code
 
 ### No panic leaves Rust
 
-Every exported function in `felix-capi` runs its body through `guard`, in `crates/sdk/felix-capi/src/boundary.rs`:
+A panic that unwound into the caller's C frames would be undefined behaviour, so every exported function in `felix-capi` runs its body through `guard`, in `crates/sdk/felix-capi/src/boundary.rs`:
 
 <!-- expect-end: } -->
 <!-- expect: pub(crate) fn guard(body: impl FnOnce() -> Result<FelixStatus, Failure>) -> FelixStatus { -->
@@ -191,13 +181,13 @@ Listing: `guard`: a result, a failure or a panic each become a status.
 
 What to notice:
 
-- `catch_unwind` is the whole reason this function exists. A panic that unwound into the caller's C frames would be undefined behaviour.
-- A failure sets the calling thread's last error, and a success clears it. A message read after a successful call is never a stale one.
-- The third arm reports a panic as a status like any other. The caller's program keeps running, and the message starts `felix panicked:`.
+- `catch_unwind` is the whole reason this function exists.
+- A failure sets the calling thread's last error and a success clears it, so a message you read after a successful call is never a stale one.
+- The third arm reports a panic as a status like any other. Your program keeps running, and the message starts `felix panicked:`.
 
 ### Exactly one callback
 
-A call that was accepted owes its caller one callback, however it ends.
+A caller whose accepted call never calls back is left waiting, so every accepted call owes one callback, however it ends.
 `Completion` holds that debt.
 This is its `Drop`, in `crates/sdk/felix-capi/src/completion.rs`:
 
@@ -211,16 +201,16 @@ Listing: A call dropped before it finished still calls back, as cancelled or as 
 
 What to notice:
 
-- `done` is set by every path that reports a result. Only a `Completion` nobody finished reaches the rest.
-- A drop during unwinding means the task panicked. Any other drop means the runtime shut down under the task, which the caller sees as cancelled.
-- Either way the callback runs. The C# binding frees its pinned task in that callback, so a call that never called back would leak it, and a `Task` nobody completes waits for ever.
+- Every path that reports a result sets `done`, so only a `Completion` nobody finished reaches the rest.
+- A drop during unwinding means the task panicked, while any other drop means the runtime shut down under the task, which the caller sees as cancelled.
+- Either way the callback runs. That matters to C#, whose binding frees its pinned task in that callback: a call that never called back would leak it, and a `Task` nobody completes waits for ever.
 
-It is the same idea as the dropped publish in [Claiming a place in line](../part2/claiming-a-place-in-line.md): what is owed is paid in `Drop`, so no way of ending can skip it.
+We use the same idea for the dropped publish in [Claiming a place in line](../part2/claiming-a-place-in-line.md): what is owed is paid in `Drop`, so no way of ending can skip it.
 
 ### From a code and a class to a status
 
-This is `status_for_code`, in `crates/sdk/felix-capi/src/status.rs`.
-It picks the status a C or C# caller sees for a broker's refusal:
+If a refusal that may have been applied reached your application as a plain failure, you could resend a write that landed.
+The status a C or C# caller sees for a broker's refusal is picked by `status_for_code`, in `crates/sdk/felix-capi/src/status.rs`:
 
 <!-- expect-end: } -->
 <!-- expect: pub(crate) fn status_for_code(code: &str, retry: RetryClass) -> FelixStatus { -->
@@ -232,13 +222,14 @@ Listing: The retry class is read before the code.
 
 What to notice:
 
-- The class is checked first. A refusal whose class is `outcome_unknown` is `FELIX_STATUS_OUTCOME_UNKNOWN` whatever its code is.
+- The class is checked first, so a refusal whose class is `outcome_unknown` is `FELIX_STATUS_OUTCOME_UNKNOWN` whatever its code is.
 - A code this build does not know falls to the general `FELIX_STATUS_ERROR`. It is not guessed into a more specific class.
 - `kind_for_code` in the Python binding and its twin in the Node.js binding have the same shape and the same first line. This is the rule written three times.
 
 ### Waiting without the lock
 
-The Python binding's blocking surface runs every call through `block_on`, in `crates/sdk/felix-python/src/runtime.rs`:
+One thread that held Python's global interpreter lock while it waited on a publish would stop every other Python thread in the process.
+So the Python binding's blocking surface runs every call through `block_on`, in `crates/sdk/felix-python/src/runtime.rs`:
 
 <!-- expect-end: } -->
 <!-- expect: pub(crate) fn block_on<F, T>(py: Python<'_>, future: F) -> PyResult<T> -->
@@ -251,28 +242,23 @@ Listing: A blocking Python call waits on the shared runtime with the interpreter
 What to notice:
 
 - `runtime()` returns the one Tokio runtime for the process, created on first use.
-- `py.detach` releases Python's global interpreter lock for as long as the closure runs. Without it, one thread waiting on a publish would stop every other Python thread in the process.
+- `py.detach` releases Python's global interpreter lock for as long as the closure runs.
 
 ## What goes wrong if you get this wrong
 
-**A second implementation.**
 A client rewritten in another language has its own reconnect loop and its own offset arithmetic.
-Off by one in one direction, a resumed subscriber silently loses a record.
-Off by one in the other, it sees a record twice.
+If that arithmetic is off by one in one direction, a resumed subscriber silently loses a record, and if it is off by one in the other, the subscriber sees a record twice.
 Neither shows until a broker fails under load.
 
-**A binding that flattens the error.**
-Suppose a binding reported every refusal as one error type with a message.
+Suppose instead that a binding reported every refusal as one error type with a message.
 Applications would match on the message's text, and break when a message is reworded.
 Worse, "may have been written" would look like "failed", and the application would resend a write that landed.
 
-**A callback that never comes.**
 A C caller that started a call and was never called back waits for ever, and leaks whatever it was holding for the callback.
-That is why the callback is owed by a type, not by each function remembering to make it.
+That is why we make a type owe the callback, so that it does not depend on each function remembering to make it.
 
-**A skipped test counted as coverage.**
-A binding that had not wired up resume could mark that test as skipped and still report a green run.
-The verifier counts a skipped required scenario as a failure for that reason.
+A binding that had not wired up resume could also mark that test as skipped and still report a green run.
+For that reason the verifier counts a skipped required scenario as a failure.
 
 ## Proving it
 
@@ -315,14 +301,13 @@ One fails, `outcome_unknown_wins_over_the_code`:
 ```
 
 22 is `FELIX_STATUS_AUTH` and 27 is `FELIX_STATUS_OUTCOME_UNKNOWN`.
-The application is told its token was refused, which reads as "nothing happened".
-The broker said the write may have been applied.
+Your application is told its token was refused, which reads as "nothing happened", when the broker said the write may have been applied.
 Every other test passes, because every other code arrives with a class that agrees with it.
 Revert the change when you are done.
 
 **What an operator would see.** Nothing on the brokers. Applications in C and C# would treat a write of unknown outcome as a plain refusal, and some would send it again outside an idempotent producer. The Python and Node.js clients would be unaffected, because each has its own copy of this function.
 
-That last point is what the conformance suite is for.
+A copy that goes wrong in one binding like this is what the conformance suite is for.
 Its scenario `error.quorum_timeout_is_outcome_unknown` checks the same rule from outside, in every language, against a real broker.
 
 ## Operating notes
@@ -331,9 +316,9 @@ Its scenario `error.quorum_timeout_is_outcome_unknown` checks the same rule from
 
 <div class="in-production">
 
-**In production:** in Rust, use `Client`, on one broker or many, and keep `Connection` for tools and special cases. In every other language there is only `Client`. See [Which client to use](https://docs.getfelix.dev/clients/overview/#which-client-to-use).
+**In production:** in Rust, we recommend `Client`, on one broker or many, with `Connection` kept for tools and special cases. In every other language there is only `Client`. See [Which client to use](https://docs.getfelix.dev/clients/overview/#which-client-to-use).
 
-**Why:** `Client` sends each record straight to the broker that leads its shard, and handles failover and reconnects. A `Connection` in a cluster has its publishes forwarded when its broker does not lead the shard. In Felix's v0.6.0 run on three brokers with three copies, that hop cut durable, quorum-acknowledged throughput 4.4 times.
+**Why:** `Client` sends each record straight to the broker that leads its shard, and handles failover and reconnects. By contrast, a `Connection` in a cluster has its publishes forwarded when its broker does not lead the shard. In Felix's v0.6.0 run on three brokers with three copies, that hop cut durable, quorum-acknowledged throughput 4.4 times.
 
 </div>
 

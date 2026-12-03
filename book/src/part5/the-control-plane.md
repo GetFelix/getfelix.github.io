@@ -57,14 +57,10 @@ The control plane's state is small, and all of it is metadata:
 | Fleet features | Which features every broker supports, and which are turned on |
 
 Two things are absent on purpose.
-
-It holds **no payload**.
-A record goes from a client to a broker and from broker to broker, and never through the control plane.
-
-It holds **no leader as a fact**.
-An assignment names a leader, and for a shard run by a Raft group that name is a preference.
-The group elects whoever it elects.
-The control plane hears about it afterwards, from the leader's own reports, and keeps that only as a hint for its next decision.
+It holds no payload: a record goes from a client to a broker and from broker to broker, and never through the control plane.
+It also holds no leader as a fact.
+An assignment names a leader, but for a shard run by a Raft group that name is only a preference, because the group elects whoever it elects.
+The control plane hears about the result afterwards, from the leader's own reports, and keeps it only as a hint for its next decision.
 
 ### A Raft group of its own
 
@@ -79,28 +75,27 @@ The control plane hears about it afterwards, from the leader's own reports, and 
 The control plane is several processes, its **members**, and they keep the metadata identical with a Raft group among themselves.
 This is not a shard's Raft group.
 It uses the same library, openraft, and the same storage engine underneath.
-Everything else about it is its own code, in `services/felix-controlplane-service/src/raft/`: there is one group for the whole cluster, its entries are changes to metadata, and its members exchange Raft messages as JSON over HTTP on a port of their own.
+Everything else about it is its own code, in `services/felix-controlplane-service/src/raft/`.
+There is one group for the whole cluster, its entries are changes to metadata, and its members exchange Raft messages as JSON over HTTP on a port of their own.
 
 Each entry in its log is one **command**, shaped like one API call: create a stream, register a node, write a shard assignment.
 Two properties of that design matter for the rest of this part.
 
-**Applying a command reads nothing but the command and the state.**
+The first is that applying a command reads nothing but the command and the state.
 It reads no clock and draws no random number.
-A timestamp is taken by the leader when it proposes the command and carried inside it.
-So three members that apply the same log hold the same metadata, exactly.
+The leader takes a timestamp when it proposes the command and carries it inside, so three members that apply the same log hold the same metadata, exactly.
 
-**A conditional write is decided as it is applied.**
-A placement write carries the version of the assignment it was planned from.
-Each member compares that version with the one it holds when the entry applies, so all of them reach the same answer, and a write planned from a stale view is refused on every member alike.
+The second is that a conditional write is decided as it is applied.
+A placement write carries the version of the assignment it was planned from, and each member compares that version with the one it holds when the entry applies.
+All of them reach the same answer, so a write planned from a stale view is refused on every member alike.
 
 Any member accepts a write and forwards it to the group's leader, which commits it on a majority.
 A group of three keeps taking writes with one member lost, and a group of five with two.
-Reads are different: every member answers them from its own applied state.
-That is what a broker's polling needs, and it keeps read load off the leader.
+Reads differ: every member answers them from its own applied state, which is what a broker's polling needs, and it keeps read load off the leader.
 
-The two jobs that make decisions run only on the leader, so there is one of each.
-One is the **expiry sweep**, which marks a broker down when it has gone silent.
-The other is **placement**.
+Two jobs make decisions, and they run only on the leader so that there is one of each.
+The expiry sweep marks a broker down when it has gone silent.
+The other is placement.
 
 ### Brokers ask, the control plane answers
 
@@ -151,11 +146,11 @@ A pass over a settled cluster writes nothing.
 For a new shard it chooses the brokers by **rendezvous hashing**.
 Every live broker gets a score from a hash of the shard's name and the broker's id, and the highest scores win.
 Removing a broker then moves only the shards that broker held.
-Three rules bend the plain scores:
-
-- **A bound on load.** A broker already holding its even share of shards is passed over. Plain scores balance only over many shards, and a cluster starts with few.
-- **Zones.** A shard's copies go to different zones where the brokers registered more than one. A broker that registered no zone counts as a zone of its own.
-- **Leaders are spread too.** A broker that already leads its share of a stream's shards, or of the cluster's, is passed over as the preferred leader.
+Three rules bend the plain scores.
+Plain scores balance only over many shards and a cluster starts with few, so a broker already holding its even share of shards is passed over.
+A shard's copies go to different zones where the brokers registered more than one.
+A broker that registered no zone counts as a zone of its own.
+Leaders are spread the same way: a broker that already leads its share of a stream's shards, or of the cluster's, is passed over as the preferred leader.
 
 The function is deterministic.
 It depends only on the metadata it was handed, and it uses no floating point, so two members planning from the same metadata plan the same placement.
@@ -172,7 +167,7 @@ Each write changes one member at most, and a pass starts at most 16 set changes 
 A membership change means copying a log to a new broker, and a leader change closes the shard for the length of an election.
 Neither should happen to thousands of shards in one pass.
 
-The 5 minutes are longer than a broker restart takes, so a rolling restart does not copy every shard once per broker.
+We chose 5 minutes because it is longer than a broker restart takes, which keeps a rolling restart from copying every shard once per broker.
 
 ### From a set to a target
 
@@ -233,21 +228,23 @@ flowchart LR
 
 <p class="figure-caption">A fleet feature's three states. Only the last arrow changes behaviour, and nothing leads back.</p>
 
-- **Reported.** A broker's registration lists every feature its build implements. A new build means a new process and a new registration, so the list is replaced each time.
-- **Supported.** The control plane intersects the lists of every broker that is live or draining. A broker that is down or has left does not count. Support changes nothing: a feature every broker supports is still off.
-- **Enabled.** The feature is **finalized**: on a new cluster by the control plane itself, and otherwise by an operator. The control plane refuses unless at least one broker is serving and every serving broker reported it, and it refuses a feature whose prerequisites are not enabled yet.
+A broker's registration lists every feature its build implements, and a new build means a new process and a new registration, so the list is replaced each time.
+The control plane intersects the lists of every broker that is live or draining, and that intersection is the supported set.
+A broker that is down or has left does not count, and support alone changes nothing: a feature every broker supports is still off.
+It turns on when it is **finalized**, on a new cluster by the control plane itself and otherwise by an operator.
+The control plane refuses unless at least one broker is serving and every serving broker reported it, and it refuses a feature whose prerequisites are not enabled yet.
 
 Brokers learn the enabled set from the answer to their registration and to every heartbeat, and act on that set alone.
 So a finalize takes effect on each broker within one heartbeat.
 
 Finalizing is one-way.
 Once a feature is enabled, a broker that registers without it is refused and exits.
-Otherwise one older broker joining late would silently take the feature away from a fleet that is already using it.
+We made it one-way because otherwise one older broker joining late would silently take the feature away from a fleet that is already using it.
 Until the finalize, old and new builds mix freely, and any broker can be rolled back.
 
 A new cluster has no older build to roll back to.
 So when its first broker registers, the control plane finalizes this release's features, by itself and through the same checks.
-It leaves two to the operator, because each has a lasting cost: recording every record's publisher, and a storage format older builds cannot read.
+We leave two to the operator, because each has a lasting cost: recording every record's publisher, and a storage format older builds cannot read.
 A cluster counts as new only if no shard was ever placed on a broker, the metadata was never restored from a backup, the control plane's group did not form over a catalog that already existed, and no broker has registered twice.
 Every 0.8 cluster starts new, so an operator finalizes by hand only when the control plane logged that it gave up, as [Upgrades and fleet features](../part10/upgrades.md#what-a-new-cluster-finalizes-by-itself) explains.
 
@@ -492,11 +489,11 @@ Suppose the control plane's record were the truth about who leads.
 A broker cut off from the control plane, and still reachable by clients, would go on leading on the strength of a record it can no longer read.
 The control plane, unable to hear it, would appoint another.
 Two brokers would accept writes for one shard.
-Felix leaves the decision to the group, where a leader needs a majority's votes, and two majorities always share a member.
+So we leave the decision to the group, where a leader needs a majority's votes, and two majorities always share a member.
 
 **A control plane that brokers wait on.**
 If a publish needed an answer from the control plane, a control-plane outage would be a cluster outage.
-Because brokers only read, and keep what they read, the control plane can be down for an upgrade or an election with no effect on traffic.
+We made brokers only read, and keep what they read, so the control plane can be down for an upgrade or an election with no effect on traffic.
 
 **A target with a member missing.**
 A target stored before every broker reported would name fewer copies than the set has.

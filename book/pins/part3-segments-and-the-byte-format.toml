@@ -11,12 +11,12 @@ file = "crates/server/felix-storage/src/segment.rs"
 pattern = "format!(\"{id:020}.log\")"
 
 [[pin]]
-claim = "**Magic** is `FLSG`, Felix Segment."
+claim = "The magic is `FLSG`, Felix Segment"
 file = "crates/server/felix-storage/src/segment/format.rs"
 pattern = "pub const SEGMENT_MAGIC: u32 = 0x464C_5347;"
 
 [[pin]]
-claim = "An index file starts with `FLSI` instead."
+claim = "an index file starts with `FLSI` instead"
 file = "crates/server/felix-storage/src/segment/format.rs"
 pattern = "pub const INDEX_MAGIC: u32 = 0x464C_5349;"
 
@@ -26,12 +26,12 @@ file = "crates/server/felix-storage/src/segment/format.rs"
 pattern = "pub const FORMAT_VERSION: u16 = 9;"
 
 [[pin]]
-claim = "**Flags** has one known bit, `FOLLOWS_GAP`"
+claim = "has one known bit, `FOLLOWS_GAP`"
 file = "crates/server/felix-storage/src/segment/format.rs"
 pattern = "if flags & !FOLLOWS_GAP != 0 {"
 
 [[pin]]
-claim = "**`header_crc`** is a CRC-32 over the 24 bytes before it."
+claim = "`header_crc` is a CRC-32 over the 24 bytes before it"
 file = "crates/server/felix-storage/src/segment/format.rs"
 pattern = "24   4  header_crc         u32  crc32 over bytes 0..24"
 

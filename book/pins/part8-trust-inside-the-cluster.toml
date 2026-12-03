@@ -6,7 +6,7 @@ file = "services/felix-controlplane-service/src/raft/peer.rs"
 pattern = "pub const MEMBER_URI_PREFIX: &str = \"felix:principal:raft-member:\";"
 
 [[pin]]
-claim = "The header `x-felix-raft-cluster-id` must name this cluster."
+claim = "The header `x-felix-raft-cluster-id` must name this cluster"
 file = "services/felix-controlplane-service/src/raft/peer.rs"
 pattern = "pub const CLUSTER_ID_HEADER: &str = \"x-felix-raft-cluster-id\";"
 
@@ -76,7 +76,7 @@ file = "services/felix-broker-service/src/shards/watch.rs"
 pattern = "pub(super) const LONG_POLL_SLACK: Duration = Duration::from_secs(10);"
 
 [[pin]]
-claim = "Members are configured with only its SHA-256 digest, in `FELIX_OPERATOR_TOKEN_SHA256`"
+claim = "We configure members with only its SHA-256 digest, in `FELIX_OPERATOR_TOKEN_SHA256`"
 file = "services/felix-controlplane-service/src/config/env.rs"
 pattern = "std::env::var(\"FELIX_OPERATOR_TOKEN_SHA256\")"
 

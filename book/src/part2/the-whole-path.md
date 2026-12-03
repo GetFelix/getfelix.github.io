@@ -6,9 +6,9 @@
 
 ## The short answer
 
-Part 2 followed one record through a broker, a stage per chapter.
-This page puts the stages back together in one picture, and lists the rules that keep every subscriber's order the log's order, each with the chapter and the test behind it.
-Break any one rule and some subscriber sees records missing, repeated or out of order.
+Break any one of the rules on this page and some subscriber sees records missing, repeated or out of order.
+Part 2 followed one record through a broker, a stage per chapter, and here we put the stages back together in one picture.
+Below it are the rules that keep every subscriber's order the log's order, each with the chapter that explains it and the test that guards it.
 
 *Following one record:* the `device-42` record went from a client to shard 2's leader, and took offset 41 in term 7.
 Two of three copies committed it, and it reached every subscriber of shard 2 in offset order.
@@ -45,8 +45,8 @@ flowchart TD
 
 ## The rules
 
-Each rule is one way the path keeps order.
-Each is stated where it is explained, and each has a test or an exercise that fails if it breaks.
+Every rule is one way the path keeps order, and each has a test or an exercise that fails if you break it.
+The chapter that explains a rule states it in full.
 
 | Rule | Where it is explained | The test that guards it |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ Three of these rules share one shape: a decision and a hand-over made in one ste
 A place in line is taken and handed over together, which is behind both rules about a place in line.
 A subscriber copies the backlog and registers together, which is behind the rule about history and live delivery.
 Each rule closes a race that Felix once had.
-[The design rules](../closing/design-rules.md) names the shape, and the other rules this book keeps meeting.
+[The design rules](../closing/design-rules.md) names the shape, along with the other rules this book keeps meeting.
 
 ## What comes next
 

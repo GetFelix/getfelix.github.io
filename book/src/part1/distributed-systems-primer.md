@@ -13,8 +13,7 @@ A write is safe once a majority of that group holds it, so a group of at least t
 ## How it works
 
 This chapter is a primer on the basics.
-It names the ideas the rest of the book uses and says what each means in Felix.
-Each section points to where the book covers it in depth.
+It names the ideas the rest of the book uses and says what each means in Felix, and each section points to where the book covers it in depth.
 If you know Raft well, skim the headings and read "The code".
 
 ### Why a log
@@ -22,9 +21,8 @@ If you know Raft well, skim the headings and read "The code".
 A log is a sequence of records that only grows at the end.
 Every record gets the next offset, and nothing is rewritten.
 
-That shape makes replication manageable.
-If two machines start empty and apply the same records in the same order, they end in the same state.
-So the problem of keeping copies identical reduces to agreeing on one thing: the order of the records.
+That shape leaves replication with one thing to agree on.
+If two machines start empty and apply the same records in the same order, they end in the same state, so keeping copies identical reduces to agreeing on the order of the records.
 This idea is called state machine replication.
 
 ```mermaid
@@ -36,25 +34,23 @@ flowchart LR
 
 <p class="figure-caption">Two copies that apply the same records in the same order end in the same state.</p>
 
-Felix stores everything this way.
+Felix stores everything this way, so streams, caches and queues all inherit whatever replication gives the log engine.
 [One kind of log, many semantics](one-log.md) shows that streams, caches and queues are all readings of logs of this kind.
-So all of them inherit whatever replication gives the log engine.
 
 ### Shards: spreading the work
 
-One log has one order, and one order needs one machine deciding it.
+A stream kept as a single log can go no faster than one machine, because one log has one order and one order needs one machine deciding it.
 That machine appends every record, writes it to disk, sends it to the other copies and delivers it to subscribers.
-A stream kept as a single log can go no faster than that one machine.
 
-Sharding removes that limit.
+We shard to remove that limit.
 A stream is created with a **shard count**, and each shard is an independent log with its own offsets.
 The shards are spread across the cluster, so each broker leads some of them and does that work only for those.
-A stream with more shards, on more brokers, spreads the load further, and no single machine has to carry the whole stream.
+A stream with more shards on more brokers spreads the load further.
+No single machine has to carry the whole stream.
 
-A record finds its shard in two steps:
-
-1. **The routing key picks the shard.** The publisher gives each record a routing key, such as a customer or device id. Felix hashes the key and maps the hash onto the stream's shard count. The result is the shard.
-2. **Placement picks the brokers.** The control plane places each shard's copies on brokers, and spreads them evenly. One copy, the shard's leader, takes the shard's writes, as the next sections explain.
+A record finds its shard in two steps.
+First the routing key picks the shard: the publisher gives each record a key, such as a customer or device id, and Felix hashes it and maps the hash onto the stream's shard count.
+Then placement picks the brokers: the control plane places each shard's copies on brokers and spreads them evenly, and one copy, the shard's leader, takes the shard's writes, as the next sections explain.
 
 ```mermaid
 flowchart LR
@@ -67,19 +63,17 @@ flowchart LR
 
 <p class="figure-caption">A stream with 4 shards. The key picks shard 2, and broker C leads it.</p>
 
-The hash is deterministic and is defined once, in the wire protocol crate.
-Every broker and every client computes the same shard for the same key, so records with one key always land in one shard.
+The hash is deterministic and is defined once, in the wire protocol crate, so every broker and every client computes the same shard for the same key.
+Records with one key always land in one shard.
 
 Sharding spreads the load only as well as the keys spread it.
-A publish with no routing key always goes to shard 0.
-A stream published to without keys runs on one shard, however many it has.
-One very busy key is the same problem on a smaller scale: all its records share one shard and one leader.
+A publish with no routing key always goes to shard 0, so a stream published to without keys runs on one shard, however many it has.
+One very busy key is the same problem on a smaller scale, because all its records share one shard and one leader.
 
-The other cost is order.
-Order exists only within a shard.
+The other cost is order, which exists only within a shard.
 Two records with the same key share a shard, so they have a definite order.
 Two records in different shards have none, because they are in different logs.
-Choosing the routing key is therefore choosing what has to stay in order.
+When you choose the routing key, you are choosing what has to stay in order.
 
 [Keys and shards](keys-and-shards.md), the next chapter, shows the hash and the two ways Felix maps it onto a shard count.
 
@@ -90,8 +84,7 @@ At any moment one of them is the **leader**.
 The leader decides the order: it appends each new record and sends it to the others, the **followers**.
 Clients write to the leader, and a broker that receives a write for a shard it does not lead forwards it.
 
-The control plane decides which brokers hold a copy of each shard, and it names one of them as the shard's preferred leader.
-It does not appoint that leader directly.
+The control plane decides which brokers hold a copy of each shard and names one of them as the shard's preferred leader, but it does not appoint that leader directly.
 The copies elect a leader among themselves, and the elected leader hands leadership to the preferred broker once that is safe.
 Elections need no control plane, so when it is down, the copies still replace a leader that fails.
 
@@ -120,8 +113,7 @@ stateDiagram-v2
 
 The leader appends an entry, Raft's word for one item in the log, and sends it to the followers.
 An entry is **committed** once a majority of the voters hold it in the leader's current term.
-A committed entry is permanent: any future leader must have it.
-A future leader needs votes from a majority, and two majorities always share a member.
+A committed entry is permanent: any future leader must have it, because a future leader needs votes from a majority, and two majorities always share a member.
 
 ```mermaid
 flowchart LR
@@ -135,7 +127,7 @@ flowchart LR
 
 Raft also lets a leader hand over on purpose, by asking a caught-up follower to start an election it will win.
 Felix uses this to move leadership to the broker placement prefers.
-It waits until the preferred member and every other voter are caught up, so a handover never leaves the group short of a majority.
+Felix waits until the preferred member and every other voter are caught up, so a handover never leaves the group short of a majority.
 [Leadership, membership and moves](../part5/leadership-membership-and-moves.md), in Part 5, covers the rules and the pacing that stop it from churning.
 
 A new leader's first act is to append a blank entry in its own term.
@@ -164,30 +156,26 @@ sequenceDiagram
 
 <div class="in-production">
 
-**In production:** use a replication factor of 3, across three zones, for data you cannot lose. Use 5 if the stream must survive two brokers down at once. See [Replication factor and zones](https://docs.getfelix.dev/deployment/production/#replication-factor-and-zones).
+**In production:** we recommend a replication factor of 3, across three zones, for data you cannot lose, and 5 if the stream must survive two brokers down at once. See [Replication factor and zones](https://docs.getfelix.dev/deployment/production/#replication-factor-and-zones).
 
 **Why:** A majority of 3 is 2, so one copy can be lost and writes go on. A replication factor of 2 buys no availability for a `Quorum` stream, because its majority is both copies. A factor of 1 is a single disk, and losing it loses the shard.
 
 </div>
 
-A majority of `n` voters is more than half of them.
-A group of three needs two, and survives one failure.
-A group of five needs three, and survives two.
+A majority of `n` voters is more than half of them, so a group of three needs two and survives one failure, and a group of five needs three and survives two.
 In general, `2f + 1` members survive `f` failures.
 
-A group of one is its own majority.
-It needs no network round, and it survives nothing.
+A group of one is its own majority, so it needs no network round, and it survives nothing.
 
 ### What an acknowledgement promises
 
-An acknowledgement is the only promise Felix makes about a write.
-What it promises depends on two separate settings.
+An acknowledgement is the only promise Felix makes about a write, and what it promises depends on two separate settings.
 
-**Consistency** says how many copies hold the record.
+The first, consistency, says how many copies hold the record.
 A `Quorum` stream is acknowledged once a majority holds it.
 A `Leader` stream is acknowledged from the leader's own log, which is faster and can lose recent records if the leader is lost.
 
-**Durability** says where the record is on each copy: in the page cache, which is the operating system's memory and is lost in a power cut, or flushed to the disk with fsync.
+The second, durability, says where the record is on each copy: in the page cache, which is the operating system's memory and is lost in a power cut, or flushed to the disk with fsync.
 [Making it durable](../part2/making-it-durable.md), in Part 2, covers fsync policies and why one flush can serve many writers.
 
 The two combine.
@@ -203,8 +191,7 @@ A `Quorum` record whose copies are not yet fsynced is lost only if a majority of
 
 </div>
 
-A leader that answers reads or acknowledges `Leader` writes on its own must be sure it is still the leader.
-Asking a majority every time would cost a network round per operation.
+A leader that answers reads or acknowledges `Leader` writes on its own must be sure it is still the leader, and asking a majority every time would cost a network round per operation.
 A **lease** avoids that.
 
 In Felix, a leader's lease is measured from the newest message a majority has answered.
@@ -220,8 +207,8 @@ The dangerous case is a leader that has been replaced and does not know it yet.
 It may have been paused, or cut off from the network, while the others elected someone new.
 
 **Fencing** makes sure its writes cannot land anyway.
-In Raft, every entry carries the term it was written in.
-A write from an old term cannot commit in a new one, and followers refuse messages from a term older than one they have seen.
+In Raft, every entry carries the term it was written in, so a write from an old term cannot commit in a new one.
+Followers also refuse messages from a term older than one they have seen.
 Felix adds its own write fence around that: a shard is closed to writes the moment its member stops leading the term it opened.
 
 ```mermaid
@@ -244,15 +231,13 @@ sequenceDiagram
 
 ### The failure model
 
-Every guarantee holds only under some assumptions.
-These are Felix's:
+Every guarantee holds only under some assumptions, and these are ours.
+A broker can die at any instruction, be killed, or be suspended and later resume.
+It can be cut off from some peers while it keeps running, and links can be one-way or slow.
+A power cut loses what was not fsynced, and can leave a torn record at the end of a file; [Recovery](../part3/recovery.md), in Part 3, covers what happens next.
+We assume nodes do not lie: Raft tolerates crashes, not a broker that sends false answers, so brokers authenticate each other with mutual TLS so that only cluster members take part.
 
-- **Processes crash, stop, and freeze.** A broker can die at any instruction, be killed, or be suspended and later resume.
-- **Networks partition.** A broker can be cut off from some peers while it keeps running, and links can be one-way or slow.
-- **Disks lose unflushed data.** A power cut loses what was not fsynced, and can leave a torn record at the end of a file. [Recovery](../part3/recovery.md), in Part 3, covers what happens next.
-- **Nodes do not lie.** Raft tolerates crashes, not a broker that sends false answers. Brokers authenticate each other with mutual TLS so that only cluster members take part.
-
-Under partition, Felix chooses safety.
+Under partition, we choose safety.
 A leader cut off from its majority cannot commit, so `Quorum` writes on that side wait and then fail.
 They are never acknowledged on the strength of a minority.
 
@@ -260,10 +245,9 @@ They are never acknowledged on the strength of a minority.
 
 A write that fails after it reached the leader has an **unknown outcome**.
 The record may already be on a majority, and may appear when the client reads.
-Only a refusal before anything was written means the record does not exist.
+Only a refusal before anything was written tells you the record does not exist.
 
-This is true of every replicated system.
-It is why Felix has [idempotent producers](../part4/idempotent-producers.md): a client can re-send a write whose answer it never got, and it lands once.
+This is true of every replicated system, and it is why Felix has [idempotent producers](../part4/idempotent-producers.md): a client can re-send a write whose answer it never got, and it lands once.
 
 ## The code
 
@@ -291,7 +275,7 @@ What to notice:
 
 ## What goes wrong if you get this wrong
 
-Counting a report from another term is the mistake that section 5.4 of the Raft paper warns against.
+Counting a report from another term is the mistake that section 5.4.2 of the Raft paper, Diego Ongaro and John Ousterhout's [In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf), warns against.
 Suppose a follower says "I have index 20" but that index came from an earlier leader in an earlier term.
 The current leader's entry at index 9 may not be in that follower's log at all.
 The earlier leader could have written something else there.
@@ -369,7 +353,7 @@ If one device writes half the records, its shard does half the work, however man
 
 - [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md): the design of Felix's Raft engine, including leases, the write fence and acknowledgement.
 - [Semantics](https://docs.getfelix.dev/architecture/semantics/): exactly what an acknowledgement promises, and where each guarantee stops.
-- [In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf): the Raft paper. Section 5.4 explains why a leader counts only entries of its own term.
+- [In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf), by Diego Ongaro and John Ousterhout (2014): the paper that defined Raft. Section 5.4 explains why a leader counts only entries of its own term.
 
 ## What comes next
 

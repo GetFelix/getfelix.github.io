@@ -1,15 +1,15 @@
 # Part 8: Security
 
-A cluster is shared: by tenants who must not see each other's data, and by brokers that must not be impersonated.
-This part covers who may do what, and how each party proves who it is.
-It starts with the token a client presents and the check a broker makes on every request.
-It then covers what keeps tenants apart, how brokers and control-plane members trust each other, and what is encrypted with which keys.
-It ends with the question underneath all of it: how you know the binary you run was built from the source you read.
+A cluster is shared by tenants who must not see each other's data, and by brokers that must not be impersonated.
+So this part is about who may do what, and how each party proves who it is.
+We start with the token a client presents and the check a broker makes on every request.
+Then we move on to what keeps tenants apart, how brokers and control-plane members trust each other, and what is encrypted with which keys.
+Underneath all of those sits one more question, which we take last: how you know the binary you run was built from the source you read.
 
-Read chapter 8.1 first, because the others build on its tokens and permissions; the rest can be read in any order.
-A reader who will neither run a shared cluster nor change Felix's security code can skip this part.
+Read chapter 8.1 first, because the others build on its tokens and permissions, and then take the rest in any order.
+If you will neither run a shared cluster nor change Felix's security code, you can skip this part.
 
-[Staying authenticated](../part7/staying-authenticated.md), in Part 7, covers the client's side of tokens.
+The client's side of tokens is back in Part 7, in [Staying authenticated](../part7/staying-authenticated.md).
 
 | Chapter | The question it answers |
 | --- | --- |

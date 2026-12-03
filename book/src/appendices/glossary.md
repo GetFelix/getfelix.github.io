@@ -1045,6 +1045,7 @@ See [Making it durable](../part2/making-it-durable.md).
 The consensus protocol the copies of a shard use to agree on the order of its log.
 The copies elect one leader per term, the leader sends each new entry to the others, and an entry is committed once a majority holds it.
 A committed entry survives any later change of leader, so a group of three keeps its acknowledged records when it loses one broker.
+Diego Ongaro and John Ousterhout defined it in [In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf) (2014).
 See [The kind of system Felix is](../part1/distributed-systems-primer.md#raft-agreeing-on-the-order).
 
 ### Raft group
@@ -1397,6 +1398,7 @@ See [Caches and watches from a client](../part7/cache-and-watches.md).
 ### TLA+ model
 
 A description of a system as a state machine, with variables, a start state and the actions that change them, written in the TLA+ language.
+TLA+ is Leslie Lamport's specification language, built on his [Temporal Logic of Actions](https://lamport.azurewebsites.net/pubs/lamport-actions.pdf).
 Felix keeps its models in `docs/formal/`.
 See [TLA+ models](../part9/tla-models.md).
 

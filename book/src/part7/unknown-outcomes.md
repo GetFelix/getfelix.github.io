@@ -6,43 +6,39 @@
 
 ## The short answer
 
-The client sorts every failed request by one question: could the broker have applied it?
-If the answer is no, the client sends it again by itself, with a backoff, until it succeeds or a budget runs out.
-If the answer is "maybe", the client does not send it again.
-It returns an error that says the outcome is unknown, and the application decides.
+When a request fails, the client asks one question: could the broker have applied it?
+If it couldn't, the client sends it again by itself, with a backoff, until it succeeds or a budget runs out.
+If the answer is "maybe", we don't let the client resend it.
+It returns an error that says the outcome is unknown, and your application decides.
 
-The application has one way to resend safely that needs no decision: an idempotent producer.
-It keeps the batch, and sends the same batch under the same sequence until a leader answers.
+Your application has one way to resend safely without having to decide anything, which is an idempotent producer.
+It keeps the batch and sends it again under the same sequence until a leader answers.
 
 ## How it works
 
-[Event and ack frames](../part4/event-and-ack-frames.md) defined the five retry classes a broker sends with an error.
-[Idempotent producers](../part4/idempotent-producers.md) showed what a shard's leader does with a batch it has seen before.
-This chapter is the Rust client between the two.
+[Event and ack frames](../part4/event-and-ack-frames.md) defined the five retry classes a broker sends with an error, and [Idempotent producers](../part4/idempotent-producers.md) showed what a shard's leader does with a batch it has seen before.
+This chapter is about the Rust client that sits between the two.
 
 ### Two kinds of failure
 
-A request can fail in two ways, and the client treats them differently.
+What the client can safely do after a failed request depends on how much it was told, and a request can fail in two ways that tell it very different amounts.
 
-**The broker answered with a refusal.**
-The answer carries an error code and a retry class.
+In the first, the broker answers with a refusal, which carries an error code and a retry class.
 The class is the broker's own statement of whether anything was applied, so the client acts on it and on nothing else.
 In Rust such an answer is a `BrokerError`.
 
-**No answer came.**
-The connection dropped, the stream was reset, or nothing arrived in time.
-The client has no statement from the broker, so it goes by what it knows about itself: was the request written to the stream or not?
-
-A request still waiting in the client's own queue when the stream broke was never sent.
-It fails with a plain error, and nothing can have been applied.
-A request that was written and not answered is different.
-The broker may have applied it a moment before the connection failed.
+In the second, no answer comes: the connection drops, the stream is reset, or nothing arrives in time.
+With no statement from the broker, the client has to go by what it knows about itself, which is whether the request was written to the stream.
+A request still waiting in the client's own queue when the stream broke was never sent, so it fails with a plain error and nothing can have been applied.
+One that was written and not answered is different, because the broker may have applied it a moment before the connection failed.
 
 ### What the client retries by itself
 
+A request that applied nothing is safe to send again, but the retrying still needs limits on how many times it tries and how long it takes.
+
 <div class="in-production">
 
-**In production:** leave the reconnect policy's deadline off to wait out a failover, or set it to cover at least one attempt plus the backoff you can afford. See [Reconnection](https://docs.getfelix.dev/clients/resilient-clients/#reconnection).
+**In production:** leave the reconnect policy's deadline off if you want to wait out a failover, or set it to cover at least one attempt plus the backoff you can afford. See [Reconnection](https://docs.getfelix.dev/clients/resilient-clients/#reconnection).
 
 **Why:** Attempts alone do not bound time, because one attempt can last as long as its own timeout. A deadline shorter than one attempt spends the whole budget on the first try, so no retry happens at all. The defaults are 5 attempts, a 200 ms backoff and a 2 second cap, with no deadline.
 
@@ -57,9 +53,9 @@ Every retrying call in the cluster client runs under the **reconnect policy** th
 | `max_backoff` | 2 s | The longest any one wait may be |
 | `deadline` | none | The whole call, across every attempt and every wait |
 
-Each wait is a random time between zero and the ceiling, so that clients do not retry in step after a failover.
+We don't want clients retrying in step after a failover, so each wait is a random time between zero and the ceiling.
 
-What the client does after a refusal follows from its class:
+After a refusal, what the client does next follows from the class:
 
 ```mermaid
 flowchart TD
@@ -79,32 +75,30 @@ flowchart TD
 
 Three details shape those branches.
 
-**A remembered leader that refuses is forgotten.**
-A `retry` or a `redirect` from the broker the client remembered as a shard's leader means its memory is stale, so it sends again at once through the entry broker.
-The same refusal from the entry broker means the cluster has not settled, so the client backs off, as [The cluster client](the-cluster-client.md#when-what-it-knows-is-wrong) described.
+The first concerns the leader the client remembers for a shard, which can go stale.
+A `retry` or a `redirect` from that broker means the client's memory is wrong, so it forgets the leader and sends again at once through the entry broker.
+The same refusal from the entry broker means the cluster has not settled, and there the client backs off, as [The cluster client](the-cluster-client.md#when-what-it-knows-is-wrong) described.
 
-**A wait the broker asks for is respected, up to a limit.**
-A `retry_after` refusal may say how long to wait, in `retry_after_ms`.
-The client waits at least that long.
-If the broker asks for more than `max_backoff`, the client returns the refusal instead of sleeping on it.
-Sleeping for less would only be refused again, and a caller should not find a call sleeping far longer than its policy says.
+The second is that a `retry_after` refusal may say how long to wait, in `retry_after_ms`, and the client waits at least that long.
+We put a limit on that.
+If the broker asks for more than `max_backoff`, the client returns the refusal instead of sleeping on it, because sleeping for less would only be refused again.
+And you should not find a call sleeping far longer than its policy says.
 
-**`not_found` is retried for a bounded time.**
+The third is `not_found`.
 A broker learns its streams from the control plane, so one that has just taken over a shard can answer `not_found` for a stream it is about to serve.
 The client retries that for 5 seconds, counted from the first such answer.
-After that the stream really is missing, and retrying on would hide a typo behind the attempt budget.
+After that the stream really is missing, and the client stops there, because retrying on would hide a typo behind the attempt budget.
 
-When the budget runs out, the caller gets the last refusal, with a note of how many attempts were made and how long they took.
+When the budget runs out, you get the last refusal, with a note of how many attempts were made and how long they took.
 
-A retried publish can land after one the application made later.
-An application that needs two publishes in order waits for the first before it sends the second.
+A retried publish can also land after one your application made later.
+If two publishes need to stay in order, wait for the first before you send the second.
 
 ### The ways a publish ends unknown
 
 As the client sees it, a publish has an unknown outcome in exactly two shapes.
 
-**A refusal with the class `outcome_unknown`.**
-The broker says so itself.
+In one, the broker says so itself, with a refusal whose class is `outcome_unknown`.
 These are the codes that usually carry that class:
 
 | Code | What happened |
@@ -116,40 +110,38 @@ These are the codes that usually carry that class:
 | `internal` | Something failed inside the broker, at a point it cannot place |
 
 [Brokers talking to brokers](../part4/brokers-talking-to-brokers.md#when-the-answer-does-not-come) showed where `unacknowledged` and `storage` come from on a forwarded publish.
-The class decides, not the code: `internal` sent with the class `retry` is retried like any other refusal before a write.
+The class decides, not the code, so `internal` sent with the class `retry` is retried like any other refusal before a write.
 
-**A publish that was written and never answered.**
-The client reports this as `AckLost`.
+In the other shape, a publish was written and never answered, and the client reports it as `AckLost`.
 It covers a connection that dropped, a stream that was reset, and an acknowledgement that did not arrive within 30 seconds.
-That timeout is set well above the broker's own, so that the broker's answer normally arrives first and says why.
-It exists for a broker that answers nothing at all.
+We set that timeout well above the broker's own, so that the broker's answer normally arrives first and says why.
+The client's timeout is there for a broker that answers nothing at all.
 
-Both shapes pass one test, `outcome_unknown(&err)`, so an application does not have to tell them apart.
+Both shapes pass one test, `outcome_unknown(&err)`, so your application does not have to tell them apart.
 
-After an uncoded failure the cluster client also replaces its connection before it returns the error.
-The application's next publish then goes to a live broker, instead of failing the same way against the dead one.
+After an uncoded failure, the broker on the other end of the connection may be dead.
+The cluster client therefore replaces its connection before it returns the error, and your next publish goes to a live broker instead of failing the same way again.
 
 ### Why a plain publish is never sent again
 
-A record that may be in the log, sent again, may be in the log twice.
-The two copies have different offsets and the same bytes.
-The broker cannot tell them apart, and neither can a reader.
-Only the application knows whether its records carry an identity that makes a duplicate harmless.
+If you send a record again when it may already be in the log, it may end up there twice.
+The two copies have different offsets and the same bytes, so neither the broker nor a reader can tell them apart.
+Only your application knows whether its records carry an identity that makes a duplicate harmless.
 
-So the client does not choose.
-`publish` returns the error, and the application picks one of three answers:
-
-- **An idempotent producer**, when a duplicate must not happen. The rest of this chapter covers it.
-- **A conditional publish**, for a single writer that must not append after it has been replaced.
-- **`publish_at_least_once`**, when consumers tolerate a duplicate. It resends an unknown outcome under the same policy, and its name says what that costs.
+That is why we don't let the client choose.
+`publish` returns the error, and you pick one of three answers.
+When a duplicate must not happen, use an idempotent producer, which the rest of this chapter covers.
+A conditional publish is for a single writer that must not append after it has been replaced.
+And if your consumers tolerate a duplicate, there is `publish_at_least_once`, which resends an unknown outcome under the same policy; its name says what that costs.
 
 ### The idempotent producer in the client
 
-An idempotent producer starts by asking a broker for a producer id, with `producer_init`.
-From then on it numbers its batches on each shard from zero, as [Idempotent producers](../part4/idempotent-producers.md) described.
+A plain publish has to stop at an unknown outcome because a second copy would be a second record.
+To get past that, an idempotent producer gives the leader a way to recognise the copy.
+It starts by asking a broker for a producer id, with `producer_init`, and from then on it numbers its batches on each shard from zero, as [Idempotent producers](../part4/idempotent-producers.md) described.
 A batch of any size takes one sequence.
 
-The producer sends from a task of its own, and a call is a request to that task.
+The producer sends from a task of its own, and each of your calls is a request to that task.
 The task owns a **cursor** for every shard the producer has written, and the cursor is in one of three states:
 
 ```mermaid
@@ -166,55 +158,52 @@ stateDiagram-v2
 
 <p class="figure-caption">A producer's cursor on one shard. The sequence moves only on an acknowledgement.</p>
 
-**`Next`** holds the sequence the next batch will take.
+In `Next`, the cursor holds the sequence the next batch will take.
 
-**`InDoubt`** holds a sequence and the batches that went out from it with no definite answer.
-The sequence has not moved, because the batch may be in the log under it.
-The next call on that shard must carry the same batch with the same routing key.
+`InDoubt` holds a sequence and the batches that went out from it with no definite answer.
+The sequence has not moved, because the batch may be in the log under it, so your next call on that shard must carry the same batch with the same routing key.
 The producer sends it under the same sequence, and the leader either writes it or answers that it already holds it.
-A different batch is refused in the client and nothing is sent.
-A leader that held the first batch would have to refuse the second as `sequence_reused`, which ends the producer.
+A different batch is refused in the client and nothing is sent, since a leader that held the first batch would have to refuse the second as `sequence_reused`, which ends the producer.
 
-**`Ended`** holds a refusal from the leader, such as `sequence_gap` or `unknown_producer`.
-Every later call on that shard fails with the same reason.
-A resend cannot mend a gap, and a producer the log has forgotten cannot learn whether its last batch landed.
-The application starts a new producer, and accepts that the batch in question may be written again.
+`Ended` holds a refusal from the leader, such as `sequence_gap` or `unknown_producer`.
+Every later call on that shard fails with the same reason, because a resend cannot mend a gap, and a producer the log has forgotten cannot learn whether its last batch landed.
+You start a new producer, and accept that the batch in question may be written again.
 
-Through a cluster client, the producer does the resending itself.
-An unknown outcome is the one case it was built for, so it retries under the reconnect policy where a plain publish would stop.
-After each backoff it reconnects, and forgets the leader it remembered, since that may be the broker that just failed.
+Through a cluster client, you don't have to do the resending, because the producer does it.
+An unknown outcome is the one case it was built for, so where a plain publish would stop, it retries under the reconnect policy.
+The broker it remembered as leader may be the one that just failed, so after each backoff it reconnects and forgets that leader.
 A `not_leader` refusal names the shard's leader and its address, and the producer connects there and sends the same batch.
 It follows one such hop per attempt: a second refusal means the answer is still moving.
-Only when the policy is spent does the call fail, with the cursor left `InDoubt`.
+The call fails only when the policy is spent, and it leaves the cursor `InDoubt`.
 
 Two more rules govern the cursor.
 
-**Dropping a call does not cancel it.**
-Once a batch has been handed to the producer's task, it is sent and answered whether or not anyone is waiting.
-If the caller stopped waiting and the batch ended in doubt, nobody is left to resend it.
-So the producer resends it itself, before the next batch on that shard.
+The first covers a caller that gives up.
+Dropping a call does not cancel it: once a batch has been handed to the producer's task, it is sent and answered whether or not anyone is waiting.
+If you stopped waiting and the batch ended in doubt, nobody is left to resend it, so the producer resends it itself, before the next batch on that shard.
 
-**At most 64 batches are in flight on a shard.**
-`publish_batches` sends several batches without waiting for each answer.
+The second limits how far ahead `publish_batches`, which sends several batches without waiting for each answer, can run.
 A leader remembers a producer's newest 64 sequences.
-A resend after a failure has to find the whole unanswered run still remembered, or it would be refused as expired, so the client never has more than 64 unanswered.
+A resend after a failure has to find the whole unanswered run still remembered, or it would be refused as expired.
+So the client never has more than that unanswered, and at most 64 batches are in flight on a shard.
 
 ### Conditional publishes, and other requests
 
-A **conditional publish**, `publish_if`, names the offset the writer expects its batch to take.
+A writer that must not append after it has been replaced needs the leader to check where its batch will land.
+A **conditional publish**, `publish_if`, does this by naming the offset the writer expects its batch to take.
 The leader writes it there or refuses it, and a refusal is an answer, not an error: it carries the shard's next offset.
 
 It cannot duplicate a record, because a second copy would find the expected offset already taken.
-That is also why it must not be resent blindly after a lost answer.
-The resend would be refused by the very write it repeats, and the writer could not tell that from another writer having taken its place.
-So the writer reads the shard from the expected offset to see what landed.
+That is also why you must not resend it blindly after a lost answer.
+The resend would be refused by the very write it repeats, and you could not tell that from another writer having taken your place.
+Read the shard from the expected offset instead, to see what landed.
 After an unknown outcome on a batch of several records, any prefix of the batch may be there.
 
-The same split applies to every other write.
+We apply the same split to every other write.
 A cache write and a consumer group call are sent again only after a coded refusal that says nothing was applied.
 An atomic commit and a conditional publish are narrower still: only `not_leader` sends them again, because the broker checks that it leads before it applies anything.
-A lost answer to any of them is returned, not resent: as an `AckLost` for a commit or a conditional publish, and as a plain error for a cache write or a group call.
-Reads are different: reading twice does no harm, so a read is retried after any error that is not final, such as a refused credential.
+A lost answer to any of them is returned, not resent, as an `AckLost` for a commit or a conditional publish and as a plain error for a cache write or a group call.
+Reading twice does no harm, though, so a read is retried after any error that is not final, such as a refused credential.
 
 One code is made final in the client whatever class it arrives with.
 `stale_claim` means a consumer group no longer knows the claim an acknowledgement named.
@@ -224,11 +213,11 @@ Sending the acknowledgement again cannot succeed, and the record will be handed 
 
 Start a one-broker cluster and point `felixctl` at it, as [Running the labs](../introduction.md#running-the-labs) shows.
 
-An idempotent producer's safety rests on one answer from the leader: a batch it already holds, sent again under the same sequence, is not written again.
+An idempotent producer's safety rests on one answer from the leader, which is that a batch it already holds, sent again under the same sequence, is not written again.
 You cannot lose an acknowledgement on demand, and `IdempotentProducer` keeps the sequence to itself, so it gives you no way to send an acknowledged batch twice.
-This short program uses the low-level send under it, `publish_idempotent_batch`, where the caller chooses the sequence.
-It asks for a producer id with `producer_init`, sends a batch of two records under sequence 0, and sends the same batch under sequence 0 again, as a resend after a lost answer would.
-Then it sends a different batch under sequence 0, and a last one under sequence 1.
+This short program therefore uses the low-level send under it, `publish_idempotent_batch`, where the caller chooses the sequence.
+It asks for a producer id with `producer_init`, sends a batch of two records under sequence 0, and then sends the same batch under sequence 0 again, as a resend after a lost answer would.
+After that it sends a different batch under sequence 0, and a last one under sequence 1.
 
 Make a crate named `idempotent-resend` with these dependencies, and `src/main.rs` below:
 
@@ -256,15 +245,13 @@ You should see something like:
 ```
 
 Your producer id and offsets will differ.
-The two sends under sequence 0 report the same first offset.
-The second send was a success, and its answer says where the batch landed the first time.
+The two sends under sequence 0 report the same first offset, because the second send was a success and its answer says where the batch landed the first time.
 
 The third line is a refusal.
 The leader holds other records under sequence 0, so this batch is not a resend, and nothing of it was written.
 `outcome_unknown` says `false`: you know what happened to this batch.
 Sequence 1 is then written as usual.
-This program carries on after the refusal only because it keeps no cursor.
-An `IdempotentProducer` refused this way would move its cursor to `Ended`.
+This program carries on after the refusal only because it keeps no cursor, whereas an `IdempotentProducer` refused this way would move its cursor to `Ended`.
 
 Now read the stream from the start of its log:
 
@@ -279,12 +266,11 @@ You should see something like:
 ```
 
 After the record `felix-cluster` published while starting, you see `order-1` to `order-4`, each once.
-Four batches were sent and two were written.
-`order-8` and `order-9` are nowhere.
+Four batches were sent and two were written, and `order-8` and `order-9` are nowhere.
 
 This is why the producer's cursor can stay `InDoubt` and send again for as long as its policy allows.
 Whether or not the first send landed, the same batch under the same sequence leaves one copy in the log.
-The program did not show the cursor itself, which only moves to `InDoubt` when a send gets no definite answer.
+What you haven't seen is the cursor itself, which only moves to `InDoubt` when a send gets no definite answer.
 The tests under [Proving it](#proving-it) drive that case against a stub broker.
 
 ## The code
@@ -303,9 +289,9 @@ Listing: A failed write may have been applied in two cases, and no others.
 
 What to notice:
 
-- `err.chain()` walks the error and everything it wraps. The client adds context to errors as they travel up, and the test still finds the cause.
+- The client adds context to errors as they travel up. `err.chain()` walks the error and everything it wraps, so the test still finds the cause.
 - `AckLost` is the client's own knowledge: the request was written and not answered.
-- The second arm reads the broker's class and ignores its code. A code this client has never seen still gives the right answer.
+- The second arm reads the broker's class and ignores its code, which means a code this client has never seen still gives the right answer.
 
 ### The decision table
 
@@ -323,8 +309,8 @@ Listing: What follows a coded refusal: fail, reroute or back off.
 What to notice:
 
 - There are two arms for `OutcomeUnknown`. The first applies only when the caller set `resend_ambiguous`, which an idempotent producer and `publish_at_least_once` do. Everyone else falls to `Next::Fail`.
-- `Reroute` needs `attempt.routed`: the refusal came from a broker the client had remembered as the leader. It waits for nothing, because the fault is the client's memory.
-- `stale_width` is excluded from the reroute. It says the stream's shard count has changed, which is about the stream, not about which broker was asked.
+- `Reroute` needs `attempt.routed`, meaning the refusal came from a broker the client had remembered as the leader. It waits for nothing, because the fault is the client's memory.
+- `stale_width` is excluded from the reroute. It says the stream's shard count has changed, and that is about the stream, whichever broker you ask.
 - `RetryAfter` passes the broker's `retry_after_ms` on as the least the next wait may be.
 
 ### The producer's cursor
@@ -341,26 +327,25 @@ Listing: Where a producer stands on one shard.
 
 What to notice:
 
-- `InDoubt` keeps the batches themselves, not only their sequence. That is how the producer can check that a resend is the same batch, and resend one whose caller went away.
-- `routing_key` is kept too. Another key on the same shard is a different record, however alike the payloads.
-- `settled` holds the batches of the failed call that were acknowledged. The same call made again sends only the rest.
+- `InDoubt` keeps the batches themselves as well as their sequence, because that is how the producer can check that a resend is the same batch, and resend one whose caller went away.
+- We keep `routing_key` too, since another key on the same shard is a different record, however alike the payloads.
+- `settled` holds the batches of the failed call that were acknowledged, so the same call made again sends only the rest.
 - `Ended` keeps the refusal, so every later call can report why.
 
 ## What goes wrong if you get this wrong
 
-**Resending an unknown outcome.**
-A client that treated `quorum_timeout` as retryable would write a second copy of every batch whose majority was slow.
-The application would see one success, and the stream would hold the record twice with no error reported anywhere.
+Suppose a client treated `quorum_timeout` as retryable.
+It would write a second copy of every batch whose majority was slow, and your application would see one success while the stream held the record twice, with no error reported anywhere.
 
-**Treating a lost answer as a failure.**
-An application that reads `AckLost` as "not written" and moves on may later meet the record in the stream.
-An application that reads it as "not written" and publishes again has made the duplicate itself.
-The error has its own type so that neither reading is the easy one.
+Treating a lost answer as a failure goes wrong too.
+If your application reads `AckLost` as "not written" and moves on, it may later meet the record in the stream.
+If it reads `AckLost` that way and publishes again, it has made the duplicate itself.
+We gave the error its own type so that neither reading is the easy one.
 
-**Moving the sequence on a failure.**
+The last mistake is moving the sequence on a failure.
 Suppose the producer gave a failed batch's sequence up and numbered the next batch one higher.
 If the failed batch never landed, the leader refuses the next one as a gap.
-If the producer reused the sequence for a different batch, a leader that held the first one would answer the second as written when it was not.
+Reusing the sequence for a different batch is no better, because a leader that held the first one would answer the second as written when it was not.
 Holding the batch and the sequence together until a leader answers is the only state that is right in both cases.
 
 ## Proving it
@@ -407,7 +392,7 @@ The assertion's message names the code, `quorum_timeout`.
 Five of the twenty codes now lead to a resend: every one whose usual class is `outcome_unknown`.
 Revert the change when you are done.
 
-**What an operator would see.** Nothing on the broker, and no errors in the application. After a slow commit or a failover, some records would be in a stream twice, at different offsets.
+**What an operator would see.** Nothing on the broker, and no errors in the application, but after a slow commit or a failover some records would be in a stream twice, at different offsets.
 
 ## Operating notes
 
@@ -417,7 +402,7 @@ Revert the change when you are done.
 
 **In production:** do not resend a conditional publish whose answer was lost. Read the shard at the expected offset to find out whether it landed. See [Conditional publish](https://docs.getfelix.dev/clients/resilient-clients/#conditional-publish).
 
-**Why:** If the first send landed, the resend is refused by it, which looks the same as another writer having taken over. Only a read tells the two apart.
+**Why:** If the first send landed, it refuses the resend, and that looks the same as another writer having taken over. Only a read tells the two apart.
 
 </div>
 
@@ -430,5 +415,5 @@ Revert the change when you are done.
 ## What comes next
 
 A write can end without the client knowing whether it landed.
-A read is different, because the log holds whatever the reader missed.
+Reads are easier on this point, because the log holds whatever the reader missed.
 [Subscribing across brokers](subscribing-across-brokers.md) covers where a subscription goes, and how it survives its shard moving or its broker failing.

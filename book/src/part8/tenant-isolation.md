@@ -7,70 +7,72 @@
 ## The short answer
 
 Every name in Felix starts with the tenant.
-A shard is known by its tenant, namespace, stream and number, and that is also the name of its directory and of its Raft group.
-So two tenants' streams called `default/orders` are two streams, which share nothing but the brokers that serve them.
+A shard is known by its tenant, namespace, stream and number, and so are its directory and its Raft group.
+Two tenants' streams called `default/orders` are therefore two streams, which share nothing but the brokers that serve them.
 
 A broker serves a request only for the tenant of the token that came with it.
-On Felix's own protocol the request names a tenant, and the broker checks it against the token.
-On Kafka and MQTT the tenant comes from the credential, so there is no tenant to spell out.
+On Felix's own protocol the request names a tenant and the broker checks it against the token, while on Kafka and MQTT the tenant comes from the credential and there is none to spell out.
 
-Load is bounded per tenant, per identity, per connection and per subscriber: a publish rate per tenant, a share of the publish queue, byte budgets for publishes in flight, and a bounded queue for each subscriber.
-What is not bounded per tenant is storage, memory and CPU.
+We bound load per tenant, per identity, per connection and per subscriber.
+The bounds are a publish rate per tenant, a share of the publish queue, byte budgets for publishes in flight and a bounded queue for each subscriber.
+Storage, memory and CPU are not bounded per tenant.
 Tenants share brokers, disks and threads, and the only way to share none of them is not to share the cluster.
 
 ## How it works
 
 ### The tenant is the top of every name
 
+Two tenants can each have a stream they call `default/orders`.
+If the namespace and stream were all that identified it, each would read the other's records, so the tenant has to be part of the name everywhere the name is used.
+
 [Segments and the byte format](../part3/segments-and-the-byte-format.md) showed a shard's directory, such as `acme_default_orders_0-0d3aed4b998d2798`.
 That name is built from the storage layer's `ShardKey`, which has four parts: `tenant`, `namespace`, `stream` and `shard`.
 The replication layer's `ShardKey` has the same four, with the tenant as `tenant_id`, and a fifth field, `kind`, that says whether the shard belongs to a stream or a cache.
 
 That key names the shard's Raft group, its placement and its routing, and both keys start with the tenant.
-There is no lookup that takes a stream name without a tenant.
-So a tenant cannot reach another tenant's stream by the name it chooses: that name is always filed under its own tenant.
+No lookup takes a stream name without a tenant, which means whatever name a tenant chooses is always filed under its own tenant and cannot reach another's stream.
 
 The directory name has two parts.
 The readable part keeps letters, digits and `-` from each name, turns everything else into `_`, and keeps at most 32 characters of each.
-That is lossy: `a/b` and `a?b` both read as `a_b`.
-So a hash of the exact names follows it, and the hash is what keeps two keys apart.
-The hash is FNV-1a, chosen because it never changes between Rust releases.
-A name that changed with the toolchain would orphan every segment on disk.
+That is lossy (`a/b` and `a?b` both read as `a_b`), so a hash of the exact names follows it, and the hash is what keeps two keys apart.
+The hash is FNV-1a, which we chose because it never changes between Rust releases.
+We could not accept a name that changed with the toolchain, since that would orphan every segment on disk.
 
-Two rules in the readable part close off paths out of the data directory.
-`/` is not kept, and neither is `.`, so a tenant named `..` cannot even be written in a directory name.
+The readable part also closes off paths out of the data directory.
+`/` is not kept, and neither is `.`, so you cannot even write a tenant named `..` into a directory name.
 
 Inside a tenant, a namespace works the same way one level down.
-Felix's security overview puts it as: `acme/production/orders` and `acme/staging/orders` share nothing but a naming convention.
+As Felix's security overview puts it, `acme/production/orders` and `acme/staging/orders` share nothing but a naming convention.
 
 ### Which tenant a request is for
 
+If a broker trusted whatever tenant a request names, any valid token would open every tenant.
 [Tokens and RBAC](tokens-and-rbac.md) showed that a token that verifies belongs to exactly one tenant, and that every handler then asks three questions.
-The second, does the request name the token's tenant, is the tenant boundary.
+The tenant boundary is the second of them, whether the request names the token's tenant.
 A request that names another tenant is refused as `forbidden`, with the detail `tenant mismatch`, before any grant is looked at.
-[A publish arrives](../part2/a-publish-arrives.md#3-authorization) showed it on the publish path, and every other request handler makes the same comparison.
+You saw this on the publish path in [A publish arrives](../part2/a-publish-arrives.md#3-authorization), and every other request handler makes the same comparison.
 
 The grant check repeats the boundary in a second form.
-A grant's resource is a string such as `stream:t1/default/orders`, and the resource a request is matched against is built from the token's tenant, not the request's.
-So even a grant that named another tenant could never match.
+A grant's resource is a string such as `stream:t1/default/orders`, and the resource it is matched against is built from the token's tenant, never the request's.
+Even a grant that named another tenant could therefore never match.
 
 A leader makes the same comparison again on a forwarded request, as [Tokens and RBAC](tokens-and-rbac.md#a-forwarded-request-is-verified-again) showed.
 
-Kafka and MQTT have no tenant in a topic.
+Kafka and MQTT have no tenant in a topic, so it has to come from somewhere else.
 A client authenticates with the tenant id as its username and a Felix token as its password, checked by the same code as a Felix client's token.
-The broker then keeps a `Principal` for the connection: the tenant and the matcher built from the token's grants.
+The broker then keeps a `Principal` for the connection, holding the tenant and the matcher built from the token's grants.
 Every topic the client names is looked up in that tenant, as [Kafka over the same log](../part6/kafka.md) and [MQTT over the same log](../part6/mqtt.md) showed.
-There is no field to put another tenant in.
+The client has no field in which to put another one.
 
 Both listeners have a development switch, `FELIX_KAFKA_ANONYMOUS_TENANT` and `FELIX_MQTT_ANONYMOUS_TENANT`.
 With it, a connection that never authenticates acts as that tenant with every right.
-It is the one way past the boundary, and those chapters say to leave it unset.
+It is the one way past the boundary, and as those chapters say, you should leave it unset.
 
 ### Bounding what one tenant takes
 
 Reading and writing are a yes or no question.
-Slowing another tenant down is not: tenants share every broker's queues, memory and network, and each shared thing needs its own bound.
-Here is a publish's path through them, on its way in:
+Slowing another tenant down is harder to rule out, because tenants share every broker's queues, memory and network, and each shared thing needs its own bound.
+A publish meets these on its way in:
 
 ```mermaid
 flowchart LR
@@ -86,7 +88,7 @@ flowchart LR
 
 <p class="figure-caption">The checks a publish passes, in order. The quota comes before any shared budget is taken, so a tenant over its quota holds none of what other tenants need.</p>
 
-The bounds, and who each one belongs to:
+These are the bounds, with who each one belongs to:
 
 | What | Bound | Kept per | Default | Where it is explained |
 | --- | --- | --- | --- | --- |
@@ -100,11 +102,14 @@ The bounds, and who each one belongs to:
 | Connections | A count | Source IP address | 512 | Below |
 
 An **identity** here is a tenant and a token subject together.
-A plain client authenticates every stream as one identity, so for it the identity's budgets are its connection's budgets.
-A gateway that acts for many users over one connection gets each budget once per user, so one user cannot use up another's.
-The connection as a whole is held to four identities' worth.
+A plain client authenticates every stream as one identity, so the identity's budgets are in effect its connection's budgets.
+A gateway is different, since it acts for many users over one connection.
+It gets each budget once per user, which stops one user from using up another's, and the connection as a whole is held to four identities' worth.
 
 ### The publish quota
+
+The queue's reserved share stops a flooding tenant from shutting the others out of the queue, but once a tenant is in, nothing about that share limits how fast it publishes.
+That is the quota's job.
 
 <div class="in-production">
 
@@ -114,27 +119,23 @@ The connection as a whole is held to four identities' worth.
 
 </div>
 
-The queue's reserved share keeps a flooding tenant from shutting the others out of the queue.
-It does not limit how fast a tenant publishes once it is in.
-The quota does.
-
 Each tenant with a quota has two **token buckets**, one for bytes and one for messages.
 A bucket fills at the tenant's rate, up to a burst of `FELIX_TENANT_PUBLISH_BURST_MS` worth of that rate, 1,000 ms by default.
 A rate of `0` means no bucket, and with no quota set anywhere, every publish is admitted without touching shared state.
 `FELIX_TENANT_PUBLISH_QUOTAS` names tenants whose rates replace the default, as `tenant:bytes_per_sec:msgs_per_sec`, separated by commas.
 
-A bucket may go into debt.
-A publish is admitted whenever its tenant is not already in debt, and its whole cost is taken.
-So a batch larger than the burst still goes through, and the tenant then waits out what it overdrew.
-Refusing it instead would make that batch impossible to publish at any rate.
+Some batches are larger than the burst, and a bucket that refused them would make them impossible to publish at any rate.
+So we let a bucket go into debt.
+A publish is admitted whenever its tenant is not already in debt, its whole cost is taken, and the tenant then waits out what it overdrew.
 The debt is capped at 5 seconds of the tenant's rate, so one huge batch locks its tenant out for at most that long.
 
-What a publish in debt gets depends on how it was sent:
+What happens to a publish in debt depends on how you sent it.
+An acknowledged Felix publish is refused as `overloaded`, with the reason `tenant_quota` and the wait in `retry_after_ms`, and because nothing is taken from the bucket, a client that retries after the wait gets in.
+A fire-and-forget publish is dropped like any other overload, unless `FELIX_PUB_INGRESS_WAIT` is on, in which case it waits for the quota and the publisher is slowed through QUIC flow control.
 
-- **An acknowledged Felix publish** is refused as `overloaded`, with the reason `tenant_quota` and the wait in `retry_after_ms`. Nothing is taken from the bucket, so a client that retries after the wait gets in.
-- **A fire-and-forget publish** is dropped, like any other overload. With `FELIX_PUB_INGRESS_WAIT` on, it waits for the quota instead, which slows the publisher through QUIC flow control.
-- **A Kafka produce** is written and charged, and answered with a `throttle_time_ms`. The connection reads nothing more until that time has passed, which is how a Kafka broker enforces its own quotas.
-- **An MQTT publish** is charged the same way, and the connection stops reading until the tenant is back under its quota.
+A Kafka produce is written and charged, and answered with a `throttle_time_ms`.
+The connection then reads nothing more until that time has passed, which is how a Kafka broker enforces its own quotas.
+An MQTT publish is charged the same way, and its connection stops reading until the tenant is back under its quota.
 
 All four paths charge one set of buckets per broker, so a tenant's Felix, Kafka and MQTT publishes count against one quota.
 
@@ -152,34 +153,37 @@ A broker counts each tenant's traffic with a `tenant` label:
 | `felix_tenant_publish_throttled_total` | Publishes held back by the quota, by `action`: `refused`, `dropped` or `delayed` |
 | `felix_tenant_publish_queue_full_total` | Publishes the queue had no room for, by `action` |
 
-Every label value is a series Prometheus keeps for good, so a label per tenant on a broker with many tenants would grow without end.
+Every label value is a series Prometheus keeps for good, so on a broker with many tenants, a label per tenant would grow without end.
+We cap it.
 The first `FELIX_TENANT_METRICS_MAX` tenants a broker sees, 100 by default, get a label of their own.
 The rest are counted together under `tenant="_overflow"`, and `felix_tenant_metrics_overflow_total` counts each time that happens.
 
-These metrics name tenants.
-The broker's metrics port is plain HTTP with no authentication, so anyone who can reach it learns every tenant's name and traffic.
-Felix's hardening checklist says it is for Prometheus and operators only.
+These metrics also name tenants, and the broker's metrics port is plain HTTP with no authentication, so anyone who can reach it learns every tenant's name and traffic.
+In Felix's hardening checklist we say that port is for Prometheus and operators only.
 
 ### What is not isolated
 
-The checks above keep tenants apart.
-Separate processes, disks and keys do not.
+The checks above keep tenants apart, but they don't give each one its own processes, disks or keys.
 
-- **Brokers, CPU and memory.** Every tenant's shards run in the same broker processes. A broker's publish workers, lanes and Raft runtime serve whichever tenant has work.
-- **Group threads.** [Thousands of groups per broker](../part5/thousands-of-groups.md) showed every Raft group on a broker running on a few shared threads, and one node ticker for all of them. A busy tenant's groups share those threads with everyone else's.
-- **Disk.** Shards have their own directories on the same volume. There is no storage quota per tenant: a tenant allowed to publish can fill a broker's disk ([#2804](https://github.com/GetFelix/felix/issues/2804)).
-- **Subscriptions and caches.** The subscription cap is per identity on a connection, not per tenant, and cache memory has no tenant bound. Felix's docs list both as not built.
-- **Stream and shard counts.** No cap bounds how many streams a tenant has, or how many shards one stream has ([#2948](https://github.com/GetFelix/felix/issues/2948)).
-- **The control plane's database.** It holds every tenant's policy and keys.
-- **Plaintext.** The broker sees every tenant's payloads, and [Encryption and keys](encryption-and-keys.md) covers what is encrypted where.
+Every tenant's shards run in the same broker processes and share their CPU and memory, and a broker's publish workers, lanes and the Raft runtime serve whichever tenant has work.
+[Thousands of groups per broker](../part5/thousands-of-groups.md) showed every Raft group on a broker running on a few shared threads, with one node ticker for all of them.
+So a busy tenant's groups share those threads with everyone else's.
 
-So the quotas protect publishing, the queues protect delivery, and the rest is the operator's capacity planning.
-Felix's multi-tenant guide says to size brokers for the worst tenant, and to cap tenants you do not trust at the edge.
+Disk is shared too.
+Shards have their own directories on the same volume, and with no storage quota per tenant, a tenant allowed to publish can fill a broker's disk ([#2804](https://github.com/GetFelix/felix/issues/2804)).
+The subscription cap is per identity on a connection, not per tenant, and cache memory has no tenant bound.
+Felix's docs list both of those tenant bounds as not built.
+No cap bounds how many streams a tenant has, or how many shards one stream has, either ([#2948](https://github.com/GetFelix/felix/issues/2948)).
 
-A tenant that needs more can get some separation from placement.
+The control plane's database holds every tenant's policy and keys.
+The broker also sees every tenant's payloads in plaintext, and [Encryption and keys](encryption-and-keys.md) covers what is encrypted where.
+
+The quotas protect publishing and the queues protect delivery.
+The rest is your capacity planning as the operator, and our advice in Felix's multi-tenant guide is to size brokers for the worst tenant and to cap tenants you do not trust at the edge.
+
+If a tenant needs more than that, placement can give it some separation.
 A stream created with a region keeps its leader and every replica on brokers that report that region, in `FELIX_REGION_ID`, or a region an operator has bridged it to.
-That keeps a tenant's data in a set of brokers.
-It does not keep other tenants out of them: streams created without a region are placed anywhere.
+That keeps the tenant's data in a set of brokers, but it does not keep other tenants out of them, because streams created without a region are placed anywhere.
 A tenant that must share no broker at all needs a cluster of its own.
 
 ## The code
@@ -198,8 +202,8 @@ Listing: The exact tenant, namespace, stream and shard number are the input to t
 
 What to notice:
 
-- Each name is preceded by its length. Without that, tenant `a` with namespace `bc` and tenant `ab` with namespace `c` would hash alike.
-- The hash is over the exact bytes, not the readable rendering. Two tenants whose names read the same in a directory listing still get different directories.
+- Each name is preceded by its length, because otherwise tenant `a` with namespace `bc` and tenant `ab` with namespace `c` would hash alike.
+- The hash is over the exact bytes, not the readable rendering, so two tenants whose names read the same in a directory listing still get different directories.
 - The function then formats the readable parts, the shard number and the hash as `tenant_namespace_stream_shard-hash`.
 
 ### On Kafka, the tenant is the principal's
@@ -216,8 +220,8 @@ Listing: A Kafka topic names a namespace and stream; the tenant is the authentic
 
 What to notice:
 
-- `parse_topic` returns a namespace and a stream. A topic has no tenant in it.
-- `allowed` is `Principal::may_read` or `may_publish`. Each builds the resource from the principal's own tenant, as a Felix publish does.
+- `parse_topic` returns only a namespace and a stream, since a topic has no tenant in it.
+- `allowed` is `Principal::may_read` or `may_publish`, and each builds the resource from the principal's own tenant, as a Felix publish does.
 - The stream is looked up with `principal.tenant_id()`. A topic that exists only in another tenant is unknown here, so a client cannot even learn that it exists.
 
 ### A bucket per tenant
@@ -234,29 +238,25 @@ Listing: A tenant's buckets are found, or made from its quota, under the tenant'
 
 What to notice:
 
-- The map is keyed by tenant. That one key is what makes a quota a tenant's and not the broker's.
+- The map is keyed by tenant, and that one key is what makes a quota a tenant's and not the broker's.
 - A tenant with no quota returns `None` before anything is stored, and callers read `None` as admitted.
-- The sweep runs only when a new tenant arrives and many are already tracked, so the common path is one map lookup.
+- The sweep runs only when a new tenant arrives and many are already tracked, which leaves the common path as one map lookup.
 - `f` is either `try_admit`, which refuses a tenant in debt, or `charge`, which the Kafka and MQTT listeners use to take the cost and learn how long to hold the connection.
 
 ## What goes wrong if you get this wrong
 
-**A name without the tenant.**
-If any lookup, directory or Raft group were keyed by namespace and stream alone, two tenants' `default/orders` would be one stream.
-Each would read the other's records and write into the other's log.
-The tenant is in every key so that no code path can forget it.
+If any lookup, directory or Raft group were keyed by namespace and stream alone, two tenants' `default/orders` would be one stream, and each would read the other's records and write into the other's log.
+We put the tenant in every key so that no code path can forget it.
 
-**A tenant taken from the request.**
-If the broker trusted the tenant a request names, any valid token would open every tenant.
-The tenant check exists so that the request's tenant and the token's are compared on every request, and the leader repeats it for a forwarded one.
+A tenant taken on trust from the request would let any valid token into every tenant.
+That is why the request's tenant and the token's are compared on every request, and why the leader repeats the comparison for a forwarded one.
 
-**One bucket for everyone.**
-A quota kept per broker and not per tenant would let one busy tenant use up the rate and refuse everyone else.
-It would be worse than no quota: a quiet tenant would be told to retry because of traffic it never sent.
+A quota kept per broker and not per tenant would let one busy tenant use up the rate and get everyone else refused.
+That is worse than no quota, because a quiet tenant would be told to retry because of traffic it never sent.
 
-**A quota after the shared budgets.**
+Order matters as well.
 If the quota were checked after the byte budgets were taken, a tenant in debt would hold broker memory while it waited.
-Checking it first means a throttled tenant holds nothing other tenants need.
+So the quota is checked first, and a throttled tenant holds nothing other tenants need.
 
 ## Proving it
 
@@ -291,8 +291,7 @@ In `TenantRates::with_buckets`, file every tenant's buckets under one key:
 ```
 
 The lookup at the top of the function still asks for the tenant by name, finds nothing, and falls through to this line, which now returns the one shared entry.
-Before you run it, predict which tests notice.
-A test with only one tenant cannot.
+Before you run it, predict which tests notice, keeping in mind that a test with only one tenant cannot.
 
 ```sh
 cargo test -p felix-broker-service --lib -- tenant_rate:: a_produce_is_charged_to_the_tenants_quota
@@ -307,7 +306,8 @@ Three fail:
 The other bucket tests use a single tenant and still pass.
 Revert the change when you are done.
 
-**What an operator would see.** `felix_tenant_publish_throttled_total` would rise for quiet tenants as soon as one busy tenant reached the shared rate, and their clients would be told to retry with a wait they had not earned.
+**What an operator would see.** You would see `felix_tenant_publish_throttled_total` rise for quiet tenants as soon as one busy tenant reached the shared rate.
+Their clients would be told to retry with a wait they had not earned.
 
 ## Operating notes
 

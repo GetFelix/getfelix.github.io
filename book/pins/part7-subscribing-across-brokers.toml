@@ -1,7 +1,7 @@
 # Facts stated in book/src/part7/subscribing-across-brokers.md, each tied to the line of felix that proves it.
 
 [[pin]]
-claim = "- **At most three redirects per attempt.**"
+claim = "we allow at most three redirects per attempt"
 file = "crates/sdk/felix-client/src/cluster.rs"
 pattern = "const MAX_REDIRECTS: usize = 3;"
 
@@ -16,7 +16,7 @@ file = "crates/sdk/felix-client/src/cluster/subscribe.rs"
 pattern = "if !visited.is_empty() && !went_back && super::route_went_stale(&error) {"
 
 [[pin]]
-claim = "The channel is bounded at 64 items per shard."
+claim = "We bound the channel at 64 items per shard."
 file = "crates/sdk/felix-client/src/cluster/sharded/subscription.rs"
 pattern = "let (tx, rx) = mpsc::channel(64 * shards as usize);"
 

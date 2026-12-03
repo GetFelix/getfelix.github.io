@@ -16,7 +16,7 @@ file = "services/felix-broker-service/src/config/durable.rs"
 pattern = "interval: interval.unwrap_or(Duration::from_millis(250)),"
 
 [[pin]]
-claim = "A shard's Raft log follows these modes only once the fleet feature `raft_written_commit` is finalized."
+claim = "A shard's Raft log follows these modes only once the fleet feature `raft_written_commit` is finalized"
 file = "crates/server/felix-common/src/fleet.rs"
 pattern = "pub const RAFT_WRITTEN_COMMIT: FleetFeature = FleetFeature::new(\"raft_written_commit\");"
 
@@ -26,7 +26,7 @@ file = "services/felix-broker-service/src/shards/raft.rs"
 pattern = "const NONE_RAFT_FLUSH: Duration = Duration::from_secs(1);"
 
 [[pin]]
-claim = "A broker with hundreds of idle shards therefore issues no fsyncs for them."
+claim = "a broker with hundreds of idle shards issues no fsyncs for them."
 file = "docs/durable-storage.md"
 pattern = "durable offset already at the tail. A broker with hundreds of idle shard logs"
 
@@ -51,12 +51,12 @@ file = "crates/server/felix-storage/src/metrics_names.rs"
 pattern = "pub const SYNC_BATCH_APPENDS: &str = \"felix_storage_sync_batch_appends\";"
 
 [[pin]]
-claim = "At one publisher, 253 durable appends a second."
+claim = "253 durable appends a second on one machine"
 file = "docs/durable-storage.md"
 pattern = "253 durable appends/second at"
 
 [[pin]]
-claim = "At 64 concurrent publishers, 14,387 a second, on the same code path."
+claim = "they measured 14,387 a second."
 file = "docs/durable-storage.md"
 pattern = "14,387 at concurrency 64, a 57× gain from the same code path."
 

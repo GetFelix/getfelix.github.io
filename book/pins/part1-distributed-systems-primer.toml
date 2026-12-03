@@ -1,12 +1,12 @@
 # Facts stated in book/src/part1/distributed-systems-primer.md, each tied to the line of felix that proves it.
 
 [[pin]]
-claim = "A publish with no routing key always goes to shard 0."
+claim = "A publish with no routing key always goes to shard 0"
 file = "crates/protocol/felix-wire/src/routing.rs"
 pattern = "/// No key means shard 0"
 
 [[pin]]
-claim = "The hash is deterministic and is defined once, in the wire protocol crate."
+claim = "The hash is deterministic and is defined once, in the wire protocol crate"
 file = "crates/protocol/felix-wire/src/routing.rs"
 pattern = "pub fn shard_for(shards: u32, routing_key: Option<&[u8]>) -> u32 {"
 
@@ -46,7 +46,7 @@ file = "crates/server/felix-replication/src/raft/engine.rs"
 pattern = "nor just woken from a suspend."
 
 [[pin]]
-claim = "Brokers authenticate each other with mutual TLS so that only cluster members take part."
+claim = "brokers authenticate each other with mutual TLS so that only cluster members take part"
 file = "crates/server/felix-replication/src/peer/server.rs"
 pattern = "That is mTLS, configured in `tls.rs`."
 

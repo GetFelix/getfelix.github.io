@@ -1,11 +1,11 @@
 # Part 4: The wire
 
-Clients and brokers talk in frames over QUIC. This part covers the frame and its flags, and the frames a broker sends back.
+A client that resends a write after a failure can't tell whether the first copy landed, and the wire has to answer that. Clients and brokers talk in frames over QUIC, so this part starts with the frame and its flags, then the frames a broker sends back.
 It then covers how a client and a broker agree on what they may send, and how brokers talk to each other.
 It ends with idempotent producers, which let a client resend a write safely.
 
-Read chapter 4.1 first, because the others build on its frame and flags; the rest can be read in any order.
-A reader who will not write a client or read bytes off the wire can skip this part, apart from 4.5, which Parts 6 and 7 rely on.
+Read chapter 4.1 first, because the others build on its frame and flags. The rest can be read in any order.
+If you will not write a client or read bytes off the wire, you can skip this part, apart from 4.5, which Parts 6 and 7 rely on.
 
 | Chapter | The question it answers |
 | --- | --- |

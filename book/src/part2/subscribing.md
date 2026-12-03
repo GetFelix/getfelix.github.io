@@ -14,11 +14,11 @@
 
 ## The short answer
 
-A subscriber that starts in the past reads from two places: the stored log for older records, and live delivery for new ones.
-Felix registers the subscriber for live delivery first, and only then reads the older records.
-Registering first closes the range left to read, so no record can land between the two.
-On a durable stream, every delivered record carries its offset, so a jump in offsets is a drop.
-The broker does not wait for the subscriber to notice: it ends the subscription at the first drop and says which offset to resume from.
+A subscriber that starts in the past has two places to read: the stored log for older records, and live delivery for new ones.
+Read the log first and register after, and any record published in between reaches neither.
+So Felix registers the subscriber for live delivery first and only then reads the older records, which closes the range left to read.
+On a durable stream every delivered record carries its offset, so a jump in offsets is a drop.
+The broker doesn't wait for the subscriber to notice: it ends the subscription at the first drop and says which offset to resume from.
 
 *Following one record:* a subscriber that last handled offset 30 resumes shard 2 at 31. Offsets 31 to 40 come from history and the ring's backlog, and offset 41 arrives live.
 
@@ -43,8 +43,7 @@ A subscribe names where to start:
 | `Offset(n)` | At offset `n`, the first record the subscriber has not seen. |
 
 A stream shard keeps its recent records in memory, in its **replay ring**: 1024 records by default, within a byte bound.
-Older records are only in the log on disk.
-So a subscriber that starts in the past may need three sources, in this order:
+Older records are only in the log on disk, so a subscriber that starts in the past may need three sources, in this order:
 
 ```mermaid
 flowchart LR
@@ -53,13 +52,13 @@ flowchart LR
 
 <p class="figure-caption">The three sources of a resumed subscription. Each one ends exactly where the next one starts.</p>
 
-An in-memory stream has no log, so it can be resumed only from what its ring still holds.
-A start older than that is refused, and the error says the oldest offset the ring has.
+An in-memory stream has no log, so it can be resumed only from what its ring still holds, and a start older than that is refused.
+The error says the oldest offset the ring has.
 
 ### Register first, then read
 
-The order of these steps is the whole design.
-Reading history first and registering after is the order that looks natural, and it loses records.
+Reading history first and registering after looks like the natural order.
+It loses records, which is why the order of these steps is the whole design.
 
 ```mermaid
 sequenceDiagram
@@ -76,24 +75,23 @@ sequenceDiagram
 
 <p class="figure-caption">The natural order, and the record it loses. Offset 7 arrived after the read and before the registration.</p>
 
-Felix does it the other way round.
-Under the ring's lock, it copies the ring's records from the start position and registers the subscriber, in one step.
-The ring append in [Fanout](fanout.md) takes the same lock, and it takes its list of subscribers while it holds it.
-So every publish lands on one side of the registration:
+We do it the other way round.
+Under the ring's lock, Felix copies the ring's records from the start position and registers the subscriber, in one step.
+The ring append in [Fanout](fanout.md) takes the same lock and reads its list of subscribers while it holds it, so every publish lands on one side of the registration:
 
 - It was appended before, so it is in the backlog the subscriber was given.
 - Or it was appended after, so the subscriber was already on the list it was fanned out to.
 
 Whatever is older than the ring is left to read from the log.
-That range ends where the backlog starts, and it is closed: it can no longer grow, because every newer record is already captured.
+That range ends where the backlog starts and can no longer grow, because every newer record is already captured.
 The subscriber's connection then pages through it from disk, at its own pace.
 
-One more rule removes duplicates.
+Registering under the lock can still produce a duplicate.
 A publish can take its offset before the ring sees it, and then arrive live below the start the subscriber asked for.
-Each subscription remembers its start and skips any live record below it, whether that is a whole batch or the front of one.
+So each subscription remembers its start and skips any live record below it, whether that is a whole batch or the front of one.
 
-On a Raft shard, a reader also never reads past what is committed.
-`Latest` means after the last committed record, not after the log's tail, because entries past the commit can still be cut by a later leader.
+Entries past the commit can still be cut by a later leader, so on a Raft shard a reader never reads past what is committed.
+`Latest` means after the last committed record, not after the log's tail.
 
 ### How a subscriber knows it missed something
 
@@ -108,24 +106,22 @@ On a Raft shard, a reader also never reads past what is committed.
 Under the default overflow policy, a subscriber's queue drops records when it is full, as [Fanout](fanout.md) showed.
 A subscriber has three ways to learn about it.
 
-**A jump in offsets.**
+The first is a jump in offsets.
 On a durable stream, each delivered batch carries the offset of its first record.
 Consecutive records have consecutive offsets, with one exception: Raft's own entries, such as a new leader's blank entry, take an offset and are never delivered.
 The batch after them says how many offsets it skipped, in `skipped_before`.
 So a jump in offsets, less the skipped count, is exactly a drop.
 
-**A lag report.**
-A jump is only visible once a later record arrives.
-A subscriber that dropped the newest records, on a stream that then goes quiet, would never see one.
-So the broker does not rely on the jump: it ends a durable-stream subscription at the first record its queue dropped.
+The second is a lag report, and it covers the case the jump can't.
+A jump is only visible once a later record arrives, so a subscriber that dropped the newest records, on a stream that then goes quiet, would never see one.
+The broker therefore doesn't rely on the jump: it ends a durable-stream subscription at the first record its queue dropped.
 It delivers everything queued before the drop, then sends `subscription_lagged` with the offset to resume from.
 It does this even if nothing more is ever published.
 Nothing at or above the drop is delivered, so the report normally arrives before any jump could be seen.
 Every 0.8 client can read the report: `FEATURE_SUBSCRIPTION_LAGGED` is one of the features a client must offer before a 0.8 broker lets it connect.
 
-**Counters only.**
-An in-memory stream has no offsets.
-A subscriber of one cannot tell it missed anything, and only the broker's `felix_sub_queue_dropped_total` shows it.
+The third is counters only.
+An in-memory stream has no offsets, so a subscriber of one cannot tell it missed anything, and only the broker's `felix_sub_queue_dropped_total` shows it.
 
 ```mermaid
 flowchart TD
@@ -178,9 +174,8 @@ Now subscribe from that offset, and ask for five records.
 {{#include ../../labs/2.5-resume-from-an-offset/steps.sh:subscribe}}
 ```
 
-The subscriber prints `r3` to `r6` at once.
-They were published before it started.
-Then it waits, because only four records are there and it asked for five.
+The subscriber prints `r3` to `r6` at once, because they were published before it started.
+Then it waits: only four records are there and it asked for five.
 In another terminal, in the same directory, publish a record:
 
 ```sh
@@ -330,18 +325,15 @@ So once the subscription ends on lag, any batch at or past the first drop closes
 
 ## What goes wrong if you get this wrong
 
-**Reading history before registering.**
-This is the order in the first diagram, and it is the one that looks right.
+Reading history before registering is the order in the first diagram, and it is the one that looks right.
 A record published between the read and the registration reaches neither.
 Felix's notes for contributors give it as an example of a past defect that came from doing things in the natural order.
 
-**Registering without the ring's lock.**
-Registering first is not enough on its own.
+Registering first is not enough without the ring's lock.
 If the backlog were copied, the lock released, and the subscriber then registered, a publish could land in the moment between.
 It would be appended after the copy, and fanned out to a list without the new subscriber.
 The exercise below opens exactly that moment.
 
-**Telling a subscriber nothing.**
 A queue that drops silently, on a stream that then goes quiet, leaves the subscriber sure it is up to date.
 That is why the lag report exists, and why it is sent even with nothing more to deliver.
 
@@ -376,7 +368,7 @@ Without the sleep, the test usually still passes.
 The window is too short for a test to hit reliably, so only the lock rules the loss out.
 Revert the change when you are done.
 
-**What an operator would see.** Nothing on the broker: no drop is counted, because no queue was full. Only a subscriber that checks its offsets for jumps would notice, which is why this rule needs a lock and not a metric.
+An operator would see nothing on the broker: no drop is counted, because no queue was full. Only a subscriber that checks its offsets for jumps would notice, which is why this rule needs a lock and not a metric.
 
 `a_subscription_ends_at_its_first_drop_and_says_where_to_resume`, in the same file, covers the lag report.
 It gives a subscriber a queue of one batch and publishes three.

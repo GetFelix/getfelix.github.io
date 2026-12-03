@@ -36,7 +36,7 @@ file = "crates/server/felix-storage/src/segment/format.rs"
 pattern = "pub const GENERATION_VERSION: u16 = 9;"
 
 [[pin]]
-claim = "The membership payload is deliberately Felix's own layout and not openraft's."
+claim = "We keep the membership payload in Felix's own layout and not openraft's"
 file = "crates/server/felix-replication/src/raft/codec.rs"
 pattern = "/// layout, so an openraft upgrade cannot change bytes already on disk."
 
@@ -46,7 +46,7 @@ file = "crates/server/felix-storage/src/disk_log.rs"
 pattern = "return Err(StorageError::BelowCommit { offset, commit });"
 
 [[pin]]
-claim = "So the vote is kept in a small file beside the segments, `ballot`,"
+claim = "So we keep the vote in a small file beside the segments, `ballot`,"
 file = "crates/server/felix-storage/src/disk_log/ballot.rs"
 pattern = "const FILE_NAME: &str = \"ballot\";"
 

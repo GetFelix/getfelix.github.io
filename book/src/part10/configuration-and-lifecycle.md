@@ -7,40 +7,43 @@
 ## The short answer
 
 A broker reads its settings from `FELIX_*` environment variables, folds an optional YAML file over them, and checks the result as a whole.
-A setting that is wrong alone, or wrong beside another, stops the start with a message that names the variable to change.
+If a setting is wrong alone, or wrong beside another, the broker doesn't start, and the message names the variable to change.
 
-Startup is a fixed order.
+Startup runs in a fixed order.
 The broker locks its data directory, asks the control plane what it last knew of this node, opens storage, starts its Raft members behind the copy root's gate, and binds its listeners.
-It accepts no client, and reports no readiness, until the control plane's catalog has been applied.
-While it waits, `/live` answers, so an orchestrator does not restart it.
+Until the control plane's catalog has been applied, it accepts no client and reports no readiness.
+`/live` answers while it waits, so an orchestrator doesn't restart it.
 
 Shutdown runs against one deadline.
-Readiness goes false, the broker hands the shards it leads to other brokers, finishes in-flight work, flushes every store, and only then writes "stopped" into the run record.
+Readiness goes false, the broker hands the shards it leads to other brokers, finishes in-flight work and flushes every store, and only then writes "stopped" into the run record.
 A `kill -9` skips all of that, and the next start has to judge the crash.
 
 ## How it works
 
 ### Where settings come from
 
-`BrokerConfig::from_env_or_yaml` runs three steps:
+A setting can come from two places, and we don't treat them with equal strictness.
+`BrokerConfig::from_env_or_yaml` starts with the environment, where every setting has a `FELIX_*` variable and a default.
+It then reads the file at `FELIX_BROKER_CONFIG`, or `/usr/local/felix/config.yml` when that variable is unset.
+The file wins: each key it sets replaces the environment's value.
+Last, the merged result is validated once, as a whole.
 
-1. **The environment.** Every setting has a `FELIX_*` variable and a default.
-2. **The file.** The file at `FELIX_BROKER_CONFIG` is read, or `/usr/local/felix/config.yml` when that variable is unset. Each key the file sets replaces the environment's value, so the file wins.
-3. **Validation.** The merged result is checked once, as a whole.
+In the file, a key the broker doesn't know is an error, because the struct it parses into is marked `deny_unknown_fields`.
+We can't refuse an environment variable that nothing reads in the same way, because an orchestrator may inject variables meant for other programs.
+Instead, both the broker and the control plane log a warning at startup for each such `FELIX_*` name.
+The warning is of the form `<name> is set and nothing reads it`, with the closest known names when there are any.
+Bad values differ too: a `FELIX_QUIC_BIND` that doesn't parse stops the start, while `FELIX_SHUTDOWN_DRAIN_TIMEOUT_MS` quietly keeps its default.
 
-The two sources are not equally strict.
-A key in the file that the broker does not know is an error, because the struct it parses into is marked `deny_unknown_fields`.
-An environment variable that nothing reads cannot be refused that way, because an orchestrator may inject variables meant for other programs.
-So both the broker and the control plane log a warning at startup for each such `FELIX_*` name, of the form `<name> is set and nothing reads it`, with the closest known names when there are any.
-Values differ too: `FELIX_QUIC_BIND` stops the start when it does not parse, while `FELIX_SHUTDOWN_DRAIN_TIMEOUT_MS` quietly keeps its default.
+To see what the broker would use, run `felix-broker --print-config`.
+It loads the settings exactly as startup does, prints them as YAML with the node token redacted, and exits without binding anything.
 
 `felix-broker --print-config` shows what the broker would use.
 It loads the settings exactly as startup does, prints them as YAML with the node token redacted, and exits without binding anything.
 
 ### Settings that are refused together
 
-Validation looks at pairs that are each fine alone and wrong together.
-Among them:
+Some settings are each fine alone and wrong together, so validation looks at pairs.
+Among the ones it refuses:
 
 | Refused when | What would happen otherwise |
 | --- | --- |
@@ -50,7 +53,8 @@ Among them:
 | `FELIX_NODE_TOKEN` expires and nothing can renew it | The heartbeat stops when the token expires, and the broker loses its lease |
 
 Each message names the way out.
-The peer check is lifted by `FELIX_INTERNAL_ALLOW_UNAUTHENTICATED=true`, for a network only brokers can reach, and the credential check passes once `FELIX_NODE_REFRESH_TOKEN_FILE` or `FELIX_NODE_TOKEN_FILE` is set.
+The peer check is lifted by `FELIX_INTERNAL_ALLOW_UNAUTHENTICATED=true`, for a network only brokers can reach.
+The credential check passes once `FELIX_NODE_REFRESH_TOKEN_FILE` or `FELIX_NODE_TOKEN_FILE` is set.
 Setting `FELIX_NODE_ID` makes a broker a cluster member, and each thing a member needs is its own refusal, for example:
 
 ```text
@@ -59,8 +63,9 @@ FELIX_NODE_ID is set but FELIX_CONTROLPLANE_URL is not; there is nowhere to regi
 
 ### The startup order
 
-Startup is `run_with_shutdown` in `services/felix-broker-service/src/node.rs`.
-Its module comment says the order matters, and each step carries a comment saying why it sits where it does.
+A start can fail partway, and we don't want a refused broker to have opened anything it must undo.
+So every check runs before the step it protects, and the order of the steps matters.
+Startup is `run_with_shutdown` in `services/felix-broker-service/src/node.rs`, where the module comment says as much and each step carries a comment saying why it sits where it does.
 
 ```mermaid
 flowchart TD
@@ -77,45 +82,38 @@ flowchart TD
 
 <p class="figure-caption">A durable cluster member's start. Each box waits for the one above it, except the gate, which opens members while the rest goes on.</p>
 
-**The lock comes first.**
-A second broker on the same directory would write its own run record, and might rotate the storage id under the first.
+The lock comes first because a second broker on the same directory would write its own run record, and might rotate the storage id under the first.
 A directory another process holds is refused at once, with a message that ends `Stop it first, or give this broker a directory of its own`.
-A `RunGuard` holds the lock for the whole run.
-Every way out of the run goes through its `close`, which stops each task that can write under the root, closes storage, records the stop, and only then releases the lock.
+A `RunGuard` holds the lock for the whole run, and every way out of the run goes through its `close`.
+That `close` stops each task that can write under the root, closes storage, records the stop, and only then releases the lock.
 
-**Then what the build can run.**
-A broker with a node id or durable storage runs its durable shards on Raft.
-It is refused if the build lacks the `raft` cargo feature, or if a cluster member lacks `FELIX_INTERNAL_BIND`.
+Next the broker checks what this build can run.
+A broker with a node id or durable storage runs its durable shards on Raft, so it is refused if the build lacks the `raft` cargo feature, or if a cluster member lacks `FELIX_INTERNAL_BIND`.
 
-**Then the probes.**
-The metrics port binds before any wait, so a taken port fails at once.
+The rest of the start can take minutes, and a liveness probe that found nothing listening would restart the broker in a loop.
+That is why the metrics port binds before any wait, which also means a taken port fails at once.
 From here on `/live` answers `ok`, and `/ready` answers 503 with `starting: waiting for the control plane or opening storage`.
-The next steps can take minutes, and a liveness probe that found nothing listening would restart the broker in a loop.
 
-**Then the control plane, before storage.**
-A cluster member with a data directory asks the control plane for its record of this node's last registration, and asks until it answers.
-That record is how a start tells a restored copy from the directory it last ran with, as [Storage and copy identity](../part5/storage-and-copy-identity.md#the-gate-a-directory-that-went-back-whole) explained.
-Nothing is open yet, so a stop signal here leaves the directory as it was.
+A restored copy of a data directory has to be told apart from the directory the broker last ran with.
+A start does it with the control plane's record of this node's last registration, as [Storage and copy identity](../part5/storage-and-copy-identity.md#the-gate-a-directory-that-went-back-whole) explained.
+So a cluster member with a data directory asks for that record before it touches storage, and keeps asking until the control plane answers.
+Nothing is open yet, so if you send a stop signal here, the directory stays as it was.
 `FELIX_START_WITHOUT_CONTROLPLANE`, off by default, lets a directory that qualifies start from its stored control-plane view after `FELIX_CONTROLPLANE_STARTUP_WAIT_MS` (10 seconds by default); it serves no client until it registers.
 
-**Then storage.**
+Then comes storage.
 Before any store opens, the start reads the run record, decides whether the last run costs the directory its storage id, and writes "running".
-Recovery happens next, before any listener binds, so a log that will not open is a startup error and not a failed publish.
+Recovery follows, and it runs before any listener binds so that a log that won't open is a startup error and not a failed publish.
 
-**Then the Raft members.**
-The broker starts its shards' members, and a background task opens the data root through the copy root's gate.
+With storage recovered, the broker starts its shards' Raft members, and a background task opens the data root through the copy root's gate.
 A root the gate holds back opens no member, and `felix_broker_raft_root_held` says so.
 
-**Then the listeners, which wait.**
 The client listeners bind now, so a bind failure is still a startup error.
-A durable broker's listeners do not accept yet: a client that already has the address would connect during recovery and be told its stream does not exist.
+On a durable broker they don't accept yet, because a client that already has the address would connect during recovery and be told its stream does not exist.
 
-**Then the catalog.**
+They are waiting for the catalog.
 The catalog sync applies the control plane's snapshot of tenants, streams and caches, and fetches each tenant's signing keys for at most 5 seconds.
 When that is done and every listener is bound, the accept loops start, `/ready` turns to 200, and membership registers the node and starts its heartbeat.
-Registration waits on purpose: placement must not route shards to a broker before it can answer.
-
-Every check runs before the step it protects, so a refused broker has opened nothing it must undo.
+Registration waits until this point on purpose: placement must not route shards to a broker before it can answer.
 
 ### What readiness means
 
@@ -127,20 +125,19 @@ Every check runs before the step it protects, so a refused broker has opened not
 | A sync of a node record failed | 200 `ok` | 503, naming the record and saying to reboot the host before restarting |
 | Draining | 200 `ok` | 503 `draining` |
 
-`/live` never fails while the process runs.
-A draining broker is working as intended, and a restart loop fixes nothing.
+A draining broker is working as intended, and restarting it in a loop would fix nothing, so `/live` never fails while the process runs.
 
 ### Shutdown
 
-The broker waits for SIGTERM or SIGINT.
-SIGTERM is what Kubernetes, systemd and `docker stop` send.
+SIGTERM's default action kills the process, and in-flight publishes are dropped with it.
+So the broker waits for SIGTERM, which is what Kubernetes, systemd and `docker stop` send, or for SIGINT.
 Then `Running::drain` runs its steps in order.
 
 <div class="in-production">
 
 **In production:** make the `preStop` sleep, `FELIX_SHUTDOWN_HANDOFF_TIMEOUT_MS`, `FELIX_SHUTDOWN_PREDRAIN_MS` and `FELIX_SHUTDOWN_DRAIN_TIMEOUT_MS` fit together inside `terminationGracePeriodSeconds`. See [Kubernetes configuration](https://docs.getfelix.dev/deployment/graceful-shutdown/#kubernetes-configuration).
 
-**Why:** When the grace period runs out, Kubernetes sends SIGKILL, in the middle of the hand-over or the drain. Its default of 30 seconds does not fit the broker's defaults once the hand-over runs.
+**Why:** When the grace period runs out, Kubernetes sends SIGKILL, even if the broker is in the middle of the hand-over or the drain. Its default of 30 seconds does not fit the broker's defaults once the hand-over runs.
 
 </div>
 
@@ -163,37 +160,36 @@ sequenceDiagram
 
 <p class="figure-caption">A clustered broker's drain. The hand-over has its own timeout; everything after it shares the drain deadline.</p>
 
-1. **Readiness goes false.** Load balancers stop sending new clients while the broker still works.
-2. **The shards it leads move.** The broker asks the control plane to drain it, and keeps serving while placement moves each leadership by [hand-over](../part5/leadership-membership-and-moves.md#handing-leadership-over). It checks every 100 milliseconds and stops waiting when it leads nothing, or when `FELIX_SHUTDOWN_HANDOFF_TIMEOUT_MS` (30 seconds by default) runs out. It skips the hand-over when it leads nothing, when no other live broker exists, or when the control plane does not answer within 5 seconds. A second SIGTERM ends the wait. Any failure falls through, and a shard still led here fails over as after a crash.
-3. **An optional hold-off.** `FELIX_SHUTDOWN_PREDRAIN_MS` keeps the listener admitting while load balancers notice. The broker defaults it to 0, because the Helm chart uses a `preStop` sleep instead.
-4. **In-flight work finishes.** The listener stops admitting, and the drain waits for every connection task. The publish scheduler is tracked with them, so publishes acknowledged on enqueue are written too. Peers are served until then, so a forwarded publish is not cut off. The broker then deregisters and stops its background tasks. The credential refresh is waited for: a refresh the control plane has answered has spent the old refresh token, and exiting before saving the new one would lock the next start out.
-5. **Storage closes.** Raft members stop, every store is flushed, and only if all of that finished is "stopped" written into the run record.
-6. **Metrics last.** `/ready` keeps saying `draining`, and `/metrics` stays scrapeable, for the whole drain.
+1. Readiness goes false, so load balancers stop sending new clients while the broker still works.
+2. The shards it leads move. The broker asks the control plane to drain it, and keeps serving while placement moves each leadership by [hand-over](../part5/leadership-membership-and-moves.md#handing-leadership-over). It checks every 100 milliseconds and stops waiting when it leads nothing, or when `FELIX_SHUTDOWN_HANDOFF_TIMEOUT_MS` (30 seconds by default) runs out. There is no hand-over at all when it leads nothing, when no other live broker exists, or when the control plane does not answer within 5 seconds, and a second SIGTERM ends the wait. Any failure falls through, and a shard still led here fails over as after a crash.
+3. An optional hold-off, `FELIX_SHUTDOWN_PREDRAIN_MS`, keeps the listener admitting while load balancers notice. The broker defaults it to 0, because the Helm chart uses a `preStop` sleep instead.
+4. In-flight work finishes. The listener stops admitting, and the drain waits for every connection task. The publish scheduler is tracked with them, so publishes acknowledged on enqueue are written too, and peers are served until then, so a forwarded publish is not cut off. The broker then deregisters and stops its background tasks. It waits for the credential refresh, because a refresh the control plane has answered has spent the old refresh token, and exiting before saving the new one would lock the next start out.
+5. Storage closes. Raft members stop and every store is flushed, and only if all of that finished is "stopped" written into the run record.
+6. Metrics stop last, which keeps `/ready` saying `draining`, and `/metrics` scrapeable, for the whole drain.
 
 Everything after the hand-over shares one deadline, `FELIX_SHUTDOWN_DRAIN_TIMEOUT_MS`, 25 seconds by default.
-Each step gets what is left when its turn comes.
-A step still running at the deadline is stopped, named in a warning, and counted in `felix_drain_forced_total`.
+Each step gets what is left when its turn comes, and a step still running at the deadline is stopped, named in a warning, and counted in `felix_drain_forced_total`.
 
 ### The clean-stop record, and what a kill leaves
 
-The clean-stop record is the [run record](../part5/storage-and-copy-identity.md#the-run-record-what-happened-last-time) from Part 5.
+The next start has to know whether it can trust what the last run left on disk.
+That is the job of the clean-stop record, which is the [run record](../part5/storage-and-copy-identity.md#the-run-record-what-happened-last-time) from Part 5.
 "Stopped" means everything this run acknowledged is synced, so the drain writes it only when the flush succeeded, no step that may write was cut short, and no log was poisoned during the run.
 
-A step cut short is treated as a process crash: the kernel's page cache still holds what the process wrote.
+A step cut short is treated as a process crash, since the kernel's page cache still holds what the process wrote.
 A failed flush or a [poisoned log](../part3/when-a-flush-fails.md) is worse, because pages may be lost, so the drain also forgets the run's boot id.
 The next start then reads a relaxed crash in an unknown boot, and gives the directory a new storage id.
-Steps that never write to a store, such as deregistering, may run out the clock without costing a clean stop: a control plane that is down must not cost the directory its id.
+Steps that never write to a store, such as deregistering, may run out the clock without costing a clean stop, because a control plane that is down must not cost the directory its id.
 
 A `kill -9` runs none of this.
 Readiness never flips, nothing is handed off, and each shard the broker led waits for its group to elect a new leader.
 The control plane marks the node down after 15 seconds without a heartbeat.
-The kernel releases the directory lock, and the run record still says "running".
-The next start judges that crash by the rules in [Storage and copy identity](../part5/storage-and-copy-identity.md#the-run-record-what-happened-last-time).
+The kernel releases the directory lock, but the run record still says "running", and the next start judges that crash by the rules in [Storage and copy identity](../part5/storage-and-copy-identity.md#the-run-record-what-happened-last-time).
 
 ### Rolling restarts
 
-A rolling restart stops and starts brokers one at a time, and each stop hands its leaderships away first.
-A move to a follower that is already caught up copies nothing: it fences the shard and cuts over.
+A rolling restart stops and starts brokers one at a time, and you don't want each stop to cost a round of copying.
+Each stop hands its leaderships away first, and a move to a follower that is already caught up copies nothing: it fences the shard and cuts over.
 
 The broker's follower copies mostly stay put.
 Within a drain, placement starts the leaderships' moves before any follower swap, and the stopping broker waits only until it leads nothing.
@@ -202,7 +198,7 @@ After that, placement replaces a follower on it only once `FELIX_SHARD_RESTORE_A
 So a shorter restart comes back to its groups, apart from any follower swap placement had already started in those few seconds.
 
 The clean stop is what makes the return cheap.
-The broker keeps its storage id, so each copy keeps its copy id, rejoins as the member it was, and catches up by the entries it missed.
+Because the broker keeps its storage id, each copy keeps its copy id, rejoins as the member it was, and catches up by the entries it missed.
 Had the stop been judged unsafe, every copy would rotate and every shard on the broker would be copied again.
 
 ### The control plane's own start
@@ -210,12 +206,12 @@ Had the stop been judged unsafe, every copy would rotate and every shard on the 
 The control plane reads its settings the same way, with two differences.
 It reads a file only when `FELIX_CONTROLPLANE_CONFIG` names one, and a refused setting stops it with a panic whose message begins `control plane config`.
 
-`FELIX_RAFT_NODE_ID`, `FELIX_RAFT_DATA_DIR` and `FELIX_RAFT_PEERS` together select the Raft backend, and with none of them the store is in memory by default.
-Any other combination is refused: an operator who set two of three believed they had configured a group.
+To select the Raft backend, you set `FELIX_RAFT_NODE_ID`, `FELIX_RAFT_DATA_DIR` and `FELIX_RAFT_PEERS` together; with none of them, the store is in memory by default.
+Any other combination is refused, because an operator who set two of three believed they had configured a group.
 `FELIX_RAFT_BIND_ADDR` is then required too, for the members' peer listener.
 The start is short: readiness starts false, the store and the Raft member come up, the expiry sweep and placement start (they act only on the leader), and the API listener binds.
 
-A new cluster has no group, and an empty member cannot tell a first start from a lost volume by looking at itself.
+An empty member cannot tell a first start from a lost volume by looking at itself, and a new cluster has no group yet.
 So before it votes, it asks its peers:
 
 - If a peer's log holds the group, this member catches up from it without a vote, then votes again.
@@ -224,7 +220,7 @@ So before it votes, it asks its peers:
 
 The default is `existing`, which never forms a group.
 A member that does not answer blocks a first start, because it may hold the data.
-If its machine is lost for good before the group ever formed, `felix-controlplane raft form-without` lets the others form without it, once.
+If its machine is lost for good before the group ever formed, you can run `felix-controlplane raft form-without`, which lets the others form without it, once.
 
 ## Try it
 
@@ -258,8 +254,9 @@ You should see something like:
 {{#include ../../labs/10.1-start-stop-and-refuse/sample/order.txt}}
 ```
 
-Storage opens, then the listeners bind, then the catalog is applied and the broker reports ready, then it accepts clients, and only then does it register with the control plane.
-This is the order of the chapter's diagram.
+Storage opens, then the listeners bind, then the catalog is applied and the broker reports ready, then it accepts clients.
+Only then does it register with the control plane.
+That is the order in the chapter's diagram.
 The first line is a new data directory getting its storage id.
 
 Ask the probes:
@@ -285,9 +282,8 @@ You should see:
 {{#include ../../labs/10.1-start-stop-and-refuse/sample/waiting.txt}}
 ```
 
-`/live` answers, so an orchestrator would leave it alone.
-`/ready` says 503 and names what it waits for.
-The step then stops this broker with SIGTERM and deletes its directory.
+`/live` answers, so an orchestrator would leave this broker alone, while `/ready` says 503 and names what it waits for.
+The step then stops the broker with SIGTERM and deletes its directory.
 Nothing was open yet, so there is nothing to undo.
 
 Next, start brokers whose settings are wrong.
@@ -320,7 +316,7 @@ You should see something like:
 ```
 
 Readiness goes to draining first.
-There is no other broker to take its shards, so the hand-over is skipped and the log says so.
+With no other broker to take its shards, the hand-over is skipped, and the log says so.
 The drain finishes within its deadline, and the last line is the broker recording that it stopped.
 
 Start it again with the settings you saved, and check what it says about the last run:
@@ -346,9 +342,8 @@ Last, stop it again and remove the files:
 ```
 
 The log records both stops.
-The restart did not complain about the last run, and it kept the storage id, because the run record said "stopped".
-A `kill -9` would have left "running" in that record, and the start would have had to judge it.
-This lab does not show that.
+Because the run record said "stopped", the restart did not complain about the last run, and it kept the storage id.
+A `kill -9` would have left "running" in that record for the start to judge, but this lab does not show that.
 Stop the cluster with Ctrl-C as usual.
 
 ## The code
@@ -367,7 +362,7 @@ Listing: The broker's settings: the environment, the file folded over it, then o
 
 What to notice:
 
-- A missing file is fine only when nobody named it. A `FELIX_BROKER_CONFIG` that points at nothing is an error.
+- A missing file is fine only when nobody named it. If you point `FELIX_BROKER_CONFIG` at nothing, that is an error.
 - `apply` replaces only the keys the file sets, so the environment fills in the rest.
 - `validate` runs last, because a pair is wrong only once both halves are known.
 
@@ -410,19 +405,19 @@ What to notice:
 ## What goes wrong if you get this wrong
 
 **Handling only SIGINT.**
-SIGTERM's default action kills the process, so every rolling update would be a crash, with in-flight publishes dropped.
+If the broker handled only SIGINT, SIGTERM's default action would kill the process, so every rolling update would be a crash, with in-flight publishes dropped.
 
 **Reporting ready before the catalog is applied.**
-Clients would be routed to a broker whose durable streams do not exist yet.
+A broker that did this would have clients routed to it while its durable streams do not exist yet.
 
 **Failing liveness while waiting.**
-A long recovery or a control-plane outage would get the broker restarted before it finished, over and over.
+Then a long recovery or a control-plane outage would get the broker restarted before it finished, over and over.
 
 **Opening storage before asking the control plane.**
-A directory restored from an old copy would begin a run, and might vote, before anything compared it with the control plane's record.
+A directory restored from an old copy would then begin a run, and might vote, before anything compared it with the control plane's record.
 
 **Recording a clean stop after a step was cut short.**
-The next start would keep the storage id while acknowledged writes might never have reached the disk: the lost record of [Storage and copy identity](../part5/storage-and-copy-identity.md), reached through shutdown.
+The next start would keep the storage id while acknowledged writes might never have reached the disk. That is the lost record of [Storage and copy identity](../part5/storage-and-copy-identity.md), reached through shutdown.
 
 ## Proving it
 
@@ -435,8 +430,7 @@ cargo test -p felix-controlplane-service --lib raft::join::
 ```
 
 `only_a_full_flush_with_no_writer_cut_short_is_clean` checks each condition of `stopped_cleanly`, and `a_clean_stop_after_a_rotation_in_the_run_keeps_the_new_id` checks that a restart keeps an id rotated mid-run.
-`the_handoff_gives_up_at_its_timeout` and `a_second_signal_ends_the_wait` cover the hand-over's ways out.
-`a_writer_that_does_not_stop_in_time_keeps_the_lock_and_no_clean_stop` checks the run guard.
+The hand-over's ways out are covered by `the_handoff_gives_up_at_its_timeout` and `a_second_signal_ends_the_wait`, and the run guard by `a_writer_that_does_not_stop_in_time_keeps_the_lock_and_no_clean_stop`.
 `an_expiring_credential_with_no_way_to_renew_it_is_refused` covers a row of the validation table, and `an_empty_majority_does_not_form_past_a_silent_member` checks that a first start needs every control-plane member.
 
 With real processes, `a_stopping_broker_hands_its_shard_over_under_load`, in `crates/testing/felix-cluster/tests/routing/shutdown_handoff.rs`, sends the broker binary SIGTERM under traffic and checks that every acknowledged record is delivered once and in order.
@@ -458,11 +452,10 @@ Run the shutdown tests again.
 a step still running may write after the flush
 ```
 
-A connection open at the deadline may hold a publish its executor has not written.
-With this change the drain records "stopped" anyway, and the next start keeps the storage id.
+A connection open at the deadline may hold a publish its executor has not written, yet with this change the drain records "stopped" anyway, and the next start keeps the storage id.
 Revert the change when you are done.
 
-**What an operator would see.** A warning that the drain deadline expired with `quic_connections` unfinished, and nothing else. The restart would keep its storage id, and a record its publisher was told was stored could be missing from a copy that votes as if it held everything.
+**What an operator would see.** A warning that the drain deadline expired with `quic_connections` unfinished, and nothing else. The restart would keep its storage id, so a copy that votes as if it held everything could be missing a record its publisher was told was stored.
 
 ## Operating notes
 
@@ -470,9 +463,9 @@ Revert the change when you are done.
 
 <div class="in-production">
 
-**In production:** run `felix-broker --print-config` with the new environment and config file before a rollout. See [Seeing what is in effect](https://docs.getfelix.dev/reference/environment-variables/#seeing-what-is-in-effect).
+**In production:** we recommend running `felix-broker --print-config` with the new environment and config file before a rollout. See [Seeing what is in effect](https://docs.getfelix.dev/reference/environment-variables/#seeing-what-is-in-effect).
 
-**Why:** It loads the configuration exactly as startup does, so a file that will not parse, an unknown key or a refused combination fails there with the same message. Nothing is bound, so it is safe to run on a node that is serving.
+**Why:** It loads the configuration exactly as startup does, so a file that will not parse, an unknown key or a refused combination fails there with the same message. Because nothing is bound, you can safely run it on a node that is serving.
 
 </div>
 

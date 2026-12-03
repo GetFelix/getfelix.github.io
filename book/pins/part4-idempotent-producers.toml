@@ -29,7 +29,7 @@ file = "crates/server/felix-storage/src/disk_log/producers.rs"
 pattern = "pub(crate) const MAX_PRODUCERS: usize = 4096;"
 
 [[pin]]
-claim = "The Rust client keeps at most 64 batches unanswered for that reason."
+claim = "the Rust client keep at most 64 batches unanswered"
 file = "crates/sdk/felix-client/src/publish.rs"
 pattern = "pub(crate) const IDEMPOTENT_PIPELINE_MAX: usize = 64;"
 
@@ -54,7 +54,7 @@ file = "crates/server/felix-storage/src/disk_log/producers.rs"
 pattern = "Some(tombstone) if sequence <= tombstone.sequence => ProducerSequence::Retired,"
 
 [[pin]]
-claim = "When a log cannot tell what it holds of a cut batch, it refuses the resend with `sequence_expired`."
+claim = "When a log cannot tell what it holds of a cut batch, it refuses the resend with `sequence_expired`"
 file = "crates/server/felix-broker/src/broker/publish/proposed.rs"
 pattern = "None => return Err(BrokerError::SequenceExpired { sequence }),"
 

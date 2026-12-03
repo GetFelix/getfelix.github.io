@@ -51,7 +51,7 @@ file = "crates/protocol/felix-wire/src/client/error_code.rs"
 pattern = "pub const ALL: [ErrorCode; 20] = ["
 
 [[pin]]
-claim = "**At most 64 batches are in flight on a shard.**"
+claim = "at most 64 batches are in flight on a shard"
 file = "crates/sdk/felix-client/src/publish/idempotent.rs"
 pattern = "publish window and never more than 64 at once; against any other"
 

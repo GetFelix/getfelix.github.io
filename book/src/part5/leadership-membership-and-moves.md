@@ -53,13 +53,12 @@ flowchart TD
 
 Two rules keep a stale wish from doing harm.
 Every membership entry carries the version of the target it was made from, and a leader ignores a target older than the membership it holds.
-And a target lasts one term: a member that wins a later election waits to be told the target again.
-Without that, two members holding different old targets could hand leadership back and forth.
+And a target lasts one term: a member that wins a later election waits to be told the target again, because two members holding different old targets could otherwise hand leadership back and forth.
 
 ### Handing leadership over
 
-Placement's preferred leader is only a preference, and routing follows the real leader.
-The member that leads hands over to the preferred broker's member when every one of these holds:
+Every hand-over closes a shard to writes for a moment, and placement's preferred leader is only a preference, and routing follows the real leader.
+So the member that leads hands over to the preferred broker's member only when every one of these holds:
 
 1. The membership is settled: committed, not in the middle of a change, and an entry of this term is committed.
 2. The preferred broker holds a voter of the group. A learner cannot lead.
@@ -69,10 +68,9 @@ The member that leads hands over to the preferred broker's member when every one
 6. The last attempt is not still backing off, and the broker has a permit for one more hand-over.
 
 Rule 4 is the one [The kind of system Felix is](../part1/distributed-systems-primer.md#raft-agreeing-on-the-order) promised: a group with a voter down keeps the leader it has.
-A hand-over then could leave a bare majority with no leader at all, if the successor failed in the middle of it.
+The reason is that a hand-over then could leave a bare majority with no leader at all if the successor failed in the middle of it.
 
-An operator's move is the one exception.
-It goes ahead when the destination is caught up and the caught-up voters, counting the leader and the destination, are still a majority.
+An operator's move is the one exception, and it goes ahead when the destination is caught up and the caught-up voters, counting the leader and the destination, are still a majority.
 
 The hand-over itself has three steps.
 
@@ -95,21 +93,16 @@ sequenceDiagram
 
 <p class="figure-caption">A hand-over. The shard is closed for writes from the moment A decides until B opens the next term.</p>
 
-**The shard closes first.**
-The leader closes its write fence for the rest of the term, whether or not the hand-over goes through.
-[Terms, leases and fences](terms-leases-and-fences.md) covers the fence.
-A publish that arrives now is refused as not ready.
-Nothing of it was written, so the client sends it again by itself.
+First the shard closes.
+The leader closes its write fence for the rest of the term, whether or not the hand-over goes through ([Terms, leases and fences](terms-leases-and-fences.md) covers the fence).
+A publish that arrives now is refused as not ready, and since nothing of it was written, the client sends it again by itself.
 
-**The leader waits for the log to drain.**
-It waits until the successor holds its whole log and it has applied every entry itself.
-A write that was already in flight is answered by its own commit during that wait.
-The wait is bounded by the shortest election timeout.
+Then the leader waits for its log to drain, until the successor holds the whole log and the leader has applied every entry itself.
+A write that was already in flight is answered by its own commit during that wait, and the wait is bounded by the shortest election timeout.
 
-**Then it asks.**
+Only then does it ask.
 openraft tells the successor to start an election at once, without waiting out a timeout.
-The other followers still hear the old leader, and would normally refuse to vote against it.
-They let a hand-over's election through.
+The other followers still hear the old leader and would normally refuse to vote against it, but they let a hand-over's election through.
 
 A write can still end with an unknown outcome: one appended just after the leader's last check, or one still in flight when the wait runs out.
 It may commit under the new leader, or be cut from the log by it, and the old leader cannot tell which.
@@ -118,7 +111,7 @@ No write is acknowledged unless its entry committed in the term that wrote it.
 
 ### Pacing, so a group does not churn
 
-Every hand-over closes a shard for a moment, so they are rationed.
+Even a hand-over that is allowed costs that closed moment, so we ration them.
 
 | What is bounded | The bound |
 | --- | --- |
@@ -128,28 +121,27 @@ Every hand-over closes a shard for a moment, so they are rationed.
 | Hand-overs one broker has in flight at once | 8 |
 | Hand-overs one broker starts in a second | 20 |
 
-The first term is exempt because the broker that forms a new group wins its first term, and then hands most of those groups to the leaders placement named.
+We exempt the first term because the broker that forms a new group wins its first term, and then hands most of those groups to the leaders placement named.
 The budget turns that into a steady stream of hand-overs, not a burst.
 
 A preferred broker that keeps failing costs little.
 While it is behind or silent, rule 3 holds every hand-over back, and a hand-over that fails starts the backoff.
 
 While a member of the set is down, placement follows the group instead.
-A leader tells the control plane that it leads, and placement names that broker, so `felixctl` points at the broker that serves the shard.
+A leader tells the control plane that it leads and placement names that broker, so `felixctl` points at the broker that serves the shard.
 
 ### Changing the members
 
 A group's **membership** is the set of members that vote, plus its learners.
 It is an entry in the group's log, so it is replicated and committed like any record.
 
-Suppose a group of `a`, `b` and `c` switched to `a`, `d` and `e` in one step.
-For a moment `b` and `c` are a majority of the old set, and `d` and `e` a majority of the new.
-Two leaders could be elected in one term.
+You can't safely swap the voters in one step.
+Suppose a group of `a`, `b` and `c` switched to `a`, `d` and `e` at once.
+For a moment `b` and `c` are a majority of the old set and `d` and `e` a majority of the new, so two leaders could be elected in one term.
 
 Raft's answer is **joint consensus**.
 Between the old voters and the new, the group runs under a **joint membership** that holds both sets.
-While it does, every decision needs a majority of the old voters and a majority of the new.
-An election needs both, and so does a commit.
+Every decision, an election or a commit, needs a majority of the old voters and a majority of the new.
 The `majority_wrote` listing in [The kind of system Felix is](../part1/distributed-systems-primer.md#counting-a-majority) showed this: `voters` is a list of sets, and `.all(...)` needs a majority of each.
 Once the joint membership is committed, a second entry leaves it for the new voters alone.
 
@@ -161,15 +153,14 @@ A one-entry change is safe only once the leader has committed an entry of its ow
 Without that, two leaders of different terms could each change the same committed membership, with majorities that do not meet.
 openraft refuses a change before then, and Felix's leader does not ask for one.
 
-Felix's leader takes the change in small steps.
+We have the leader take the change in small steps.
 
-1. **Add the new member as a learner.** A learner receives the log and takes no vote, so adding one changes no majority. [Snapshots and catching up](snapshots-and-catching-up.md) covers how a new copy gets a long log.
-2. **Wait until it has caught up.** A learner far behind is not promoted. If it were, the new set's majority might need it, and commits would stall until it arrived.
-3. **Change the voters.** openraft writes one entry, or the joint membership and then the entry that leaves it, as above.
-4. **Drop the voter that left.** It is removed from the membership outright, never kept as a learner.
+1. Add the new member as a learner. A learner receives the log and takes no vote, so adding one changes no majority. [Snapshots and catching up](snapshots-and-catching-up.md) covers how a new copy gets a long log.
+2. Wait until it has caught up. We don't promote a learner that is far behind: the new set's majority might need it, and commits would stall until it arrived.
+3. Change the voters. openraft writes one entry, or the joint membership and then the entry that leaves it, as above.
+4. Drop the voter that left. It is removed from the membership outright, never kept as a learner.
 
-Writes go on through every step.
-A membership entry and a publish both take their place in the same log.
+Writes go on through every step, since a membership entry and a publish both take their place in the same log.
 
 Each step is written with two conditions: the term the leader decided in, and the log position of the membership it decided on.
 If either has moved, nothing is written and the leader decides again.
@@ -181,33 +172,28 @@ When the seat is a follower's, the leader's change is a swap, and goes through a
 
 ### When the leader's own seat moves
 
-One rule has no exception: no membership is ever written without the leader that writes it.
 A leader that removed itself would lead a group it is not in, holding a lease built on a set it has left.
+So we allow no exception to one rule: no membership is ever written without the leader that writes it.
 
-So a target that leaves the leader out takes a longer path.
-The leader adds the new members as learners.
-It grows the voters to the target plus itself.
-It hands leadership to a caught-up voter the target keeps.
+A target that leaves the leader out therefore takes a longer path.
+The leader adds the new members as learners, grows the voters to the target plus itself, and hands leadership to a caught-up voter the target keeps.
 That voter, as the next leader, shrinks the voters to the target.
 For a move of one seat, the grow adds one voter and the shrink removes one, so openraft writes each as one entry, with no joint membership.
 
 A shard with one copy moves the same way, in two writes from the control plane.
 The first grows the set to the leader and the destination.
 Once the leader reports the destination's copy voting, the second names the destination alone.
-The old copy holds every acknowledged record until the new one does.
-A set of the destination alone any earlier would make an empty copy the whole group.
+We wait because the old copy holds every acknowledged record until the new one does, and a set of the destination alone any earlier would make an empty copy the whole group.
 
-Between the two writes the group has two voters, and a group of two needs both.
+The price is that between the two writes the group has two voters, and a group of two needs both.
 If the destination's broker goes down after it votes, the shard stops taking writes until that broker is back, or the group is re-formed without it.
 
 ### Who may speak in a group
 
-[Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) showed how a peer connection is bound to one node id.
-That says which broker is speaking, not that it belongs to a particular shard's group.
+Answering an outsider would let it raise a member's term, take its vote, or cut its log.
+[Brokers talking to brokers](../part4/brokers-talking-to-brokers.md) showed how a peer connection is bound to one node id, but that says which broker is speaking, not that it belongs to a particular shard's group.
 So each member checks for itself.
-A vote, an append, a snapshot or a hand-over request is refused unless its sender is a voter or a learner of the membership this member holds.
-Both sets of a joint membership count.
-Answering an outsider would let it raise the member's term, take its vote, or cut its log.
+A vote, an append, a snapshot or a hand-over request is refused unless its sender is a voter or a learner of the membership this member holds, and both sets of a joint membership count.
 
 A new, empty copy holds no membership, so it cannot know its leader.
 It takes a message only from a broker the control plane says is in the group now.
@@ -218,8 +204,7 @@ A broker moved off the set cannot report itself back in.
 
 ### What starts a move
 
-Every move ends as the same two wishes.
-What differs is who writes them.
+Every move ends as the same two wishes, and only the writer differs.
 
 | What happened | What the control plane writes |
 | --- | --- |
@@ -285,9 +270,9 @@ A membership change with the leader staying put is invisible to clients.
 
 At the release this edition describes:
 
-- **A removed copy keeps its directory.** Nothing deletes it yet.
-- **A top-up passes through two voters.** A shard going from one copy to three stops taking writes if the second copy's broker goes down before the third votes.
-- **Publishing through a move is tested for two cases:** a one-copy `Leader` stream, and a `Quorum` stream with three copies.
+- A removed copy keeps its directory, because nothing deletes it yet.
+- A top-up passes through two voters, so a shard going from one copy to three stops taking writes if the second copy's broker goes down before the third votes.
+- Publishing through a move is tested for two cases: a one-copy `Leader` stream, and a `Quorum` stream with three copies.
 
 ## Try it
 
@@ -502,19 +487,15 @@ What to notice:
 
 ## What goes wrong if you get this wrong
 
-**A leader that removes itself.**
-It would go on leading a group it is not a voter of, on a lease that rests on acknowledgements from a set it has left.
+A leader that removes itself would go on leading a group it is not a voter of, on a lease that rests on acknowledgements from a set it has left.
 
-**Promoting a learner that is behind.**
-The new set's majority may need that member.
+Promote a learner that is behind and the new set's majority may need that member.
 Every commit then waits for it to catch up, and the shard stalls for as long as that takes.
 
-**Switching voters in one step.**
-A majority of the old set and a majority of the new can share no member.
-Each could elect a leader in the same term, and each leader could commit.
+Switch the voters in one step and a majority of the old set and a majority of the new can share no member.
+So each could elect a leader in the same term, and each leader could commit.
 
-**Handing over with a voter down.**
-A group of three with one voter down has two left.
+Hand over with a voter down and you have a group of three with two left.
 If the successor fails during the hand-over, one member remains, and it cannot elect itself.
 
 ## Proving it
@@ -585,7 +566,7 @@ Its configurations each remove one rule and show the record that is lost.
 - [Per-shard Raft](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/per-shard-raft.md), "Membership", "The driver", "Leaders follow placement" and "Where a target comes from": every rule, with the model configuration behind it.
 - [Control plane](https://github.com/GetFelix/felix/blob/{{felix_ref}}/docs/control-plane.md), "Raft shards": what placement writes for each event, and each refusal.
 - [Adding, draining and removing brokers](https://docs.getfelix.dev/deployment/scaling/) and [Moving shards](https://docs.getfelix.dev/deployment/moving-shards/): the operator's commands. Parts of both pages are out of date at this release.
-- [In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf), section 6: joint consensus.
+- [In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf), by Diego Ongaro and John Ousterhout (2014), section 6: joint consensus.
 
 ## What comes next
 

@@ -56,12 +56,10 @@ flowchart LR
 
 <p class="figure-caption">One shard's log. Records are appended only to the active segment, and when it reaches the segment size it is sealed and the next one starts.</p>
 
-Only the newest segment, the **active** one, is written.
-When the next append would take it past the segment size, the segment is **sealed**.
-Its data and index are synced, and any space reserved ahead of the writes is given back.
+Felix writes only the newest segment, the **active** one.
+When the next append would take it past the segment size, the segment is **sealed**: its data and index are synced, and any space reserved ahead of the writes is given back.
 A batch is never split across two segments, and a record bigger than the segment size gets a segment to itself.
-Offsets run on without a gap from one segment to the next.
-The one exception is marked in the next segment's header, described below.
+Offsets run on without a gap from one segment to the next, with one exception that the next segment's header marks, described below.
 
 ### The segment header
 
@@ -78,23 +76,23 @@ packet-beta
 
 <p class="figure-caption">The 32-byte segment header. Each row is 32 bits.</p>
 
-- **Magic** is `FLSG`, Felix Segment. An index file starts with `FLSI` instead. Both differ from the wire's `FLX1`.
-A segment that turned up on a socket, or a frame in a file, fails on its first four bytes.
-- **Version** says which record layout follows. A Raft log writes version 9.
-- **Flags** has one known bit, `FOLLOWS_GAP`, and is otherwise zero. Any other bit is refused, because an unknown bit could change the layout behind it.
-- **`base_offset`** is the offset of the segment's first record.
-- **`header_crc`** is a CRC-32 over the 24 bytes before it.
-- **`gap_from`** is zero unless `FOLLOWS_GAP` is set.
+The magic is `FLSG`, Felix Segment, and an index file starts with `FLSI` instead.
+Both differ from the wire's `FLX1`, so a segment that turned up on a socket, or a frame in a file, fails on its first four bytes.
+The version says which record layout follows.
+A Raft log writes version 9.
+The flags field has one known bit, `FOLLOWS_GAP`, and is otherwise zero.
+Felix refuses any other bit, because an unknown bit could change the layout behind it.
+The `base_offset` is the offset of the segment's first record, and `header_crc` is a CRC-32 over the 24 bytes before it.
+The last field, `gap_from`, is zero unless `FOLLOWS_GAP` is set.
 
 `FOLLOWS_GAP` marks the one place where offsets may jump between segments.
 A Raft group that lost its majority, or is being restored from a backup, is **re-formed**: started again from one surviving copy.
-The re-formed group starts at an offset above its old records, so that no offset is given out twice.
-No record fills the offsets between.
+To make sure no offset is given out twice, the re-formed group starts at an offset above its old records, and no record fills the offsets between.
 The first segment written after the jump sets the flag, and `gap_from` holds the low 32 bits of the offset where the segment before it ended.
 Recovery accepts a jump between two segments only when the flag is set and `gap_from` matches.
 
-The header is written and synced before any record claims to be in the segment.
-So damage to it is never a torn write, and it is always an error.
+The header is written and synced before any record claims to be in the segment, so damage to it is never a torn write.
+It is always an error.
 
 ### The record
 
@@ -123,39 +121,34 @@ packet-beta
 | `checksum` | A CRC-32 over the 32 bytes before it, then the tag and the whole body. |
 
 The term is stored plus one because openraft's first term is 0, and 0 in this field already means "writer unknown".
-Felix compresses nothing: a payload is stored as the client sent it, and a Kafka producer's compressed batch is decompressed by the Kafka listener before its records are written ([Kafka over the same log](../part6/kafka.md#produce)).
+Felix compresses nothing.
+A payload is stored as the client sent it, and a Kafka producer's compressed batch is decompressed by the Kafka listener before its records are written ([Kafka over the same log](../part6/kafka.md#produce)).
 
-The **kind** says what the record is.
+A record's **kind** says what it is.
 Most records are data: a plain record, a record of an idempotent producer's batch or of a conditional batch, or an atomic commit's event.
 Others are written for Felix itself: the blank entry a new Raft leader writes, a trim, a membership change, or a consumer group's write.
-Every kind takes an offset, and only data kinds reach a client.
-This is where the `skipped_before` counts in [Subscribing](../part2/subscribing.md) come from.
+Every kind takes an offset, and only data kinds reach a client, which is where the `skipped_before` counts in [Subscribing](../part2/subscribing.md) come from.
 
-The record is also a Raft log entry, with nothing added.
-The offset is the entry's index, and the generation gives its term.
-A blank entry is a generation-start record.
+The record is also a Raft log entry, with nothing added: the offset is the entry's index, the generation gives its term, and a blank entry is a generation-start record.
 The vote is kept in a separate small file in the same directory.
 
 ### Why two checksums
 
-The header checksum is what makes recovery decidable.
-
 Recovery's hardest question is what a record that runs past the end of the file means.
-If the length field is intact, the broker died mid-write.
-Nothing can have acknowledged a record that was never finished, so cutting it off is safe.
+If the length field is intact, the broker died mid-write, and since nothing can have acknowledged a record that was never finished, cutting it off is safe.
 
 A flipped bit in the length field looks the same: a record claiming more bytes than the file holds.
 Cutting there could remove a record that was fsynced and acknowledged.
 Before Felix's segment version 2 added the header checksum, recovery had to guess between these.
 
-With it, the length is never used until the header is known to be intact.
-A damaged length fails the header checksum.
+The header checksum ends the guessing, and that is what makes recovery decidable.
+The length is never used until the header is known to be intact, and a damaged length fails the header checksum.
 A record that runs past the file with a good header is a torn write, and only that.
 [Recovery](recovery.md), the next chapter, is built on this difference.
 
 The checksummed header has a second use.
-Because `payload_len` is in the checksummed header, a reader can step to the next record without reading the payload.
-Rebuilding an index, or scanning a segment at startup, costs in proportion to the number of records, not the number of bytes.
+Because `payload_len` is in it, a reader can step to the next record without reading the payload.
+So rebuilding an index or scanning a segment at startup costs in proportion to the number of records, not the number of bytes.
 
 ### The index
 
@@ -163,13 +156,11 @@ Each segment's index is a 24-byte header, then 16-byte entries of an offset and 
 There is an entry for the first record, then one every 4 KiB of segment data by default.
 A read finds the nearest entry at or below its offset by binary search, then scans forward from there.
 
-The index has no checksums, because it is never trusted.
-An entry is only a place to start a scan, and the scan checks every record it passes.
-A missing, short or damaged index is rebuilt from its segment.
+We don't checksum the index, because nothing trusts it.
+An entry is only a place to start a scan, and the scan checks every record it passes. A missing, short or damaged index is simply rebuilt from its segment.
 
-A sealed version 9 segment also has a `.gen` file.
-It says where the segment's first and last known generations sit, so opening the segment does not need to read every record to find them.
-It is never trusted either.
+A sealed version 9 segment also has a `.gen` file, which says where the segment's first and last known generations sit, so opening the segment does not need to read every record to find them.
+Like the index, it is never trusted.
 [Indexes and the read path](indexes-and-the-read-path.md), later in this part, shows how both files are checked, and why that is safe.
 
 ### Versions
@@ -178,10 +169,8 @@ The format has one version number, and segment versions 2 to 9 are all still rea
 Each version added one thing, such as producer markers, publishers, trim records, keys and headers, or generations.
 A segment is written at the newest version its records need, and an older segment is never rewritten.
 
-The versioning rule is strict.
-Even an addition that older readers could skip needs a new version, because readers refuse unknown flags rather than skip them.
-A build that reads only up to version 8 refuses a version 9 segment.
-So a broker cannot be rolled back past the release that wrote one.
+Our versioning rule is strict: even an addition that older readers could skip needs a new version, because readers refuse unknown flags rather than skip them.
+A build that reads only up to version 8 refuses a version 9 segment, so a broker cannot be rolled back past the release that wrote one.
 
 ## The code
 
@@ -248,24 +237,20 @@ EC 4D 6F 2B                  header_crc
 68 69                        payload: "hi"
 ```
 
-Changing any of these bytes for the same record is a format change.
-It needs a new version, an update to the format document, and a migration path.
+Changing any of these bytes for the same record is a format change, and that needs a new version, an update to the format document, and a migration path.
 
 ## What goes wrong if you get this wrong
 
-**Trusting the length before the header is checked.**
-Recovery would cut the log at a record whose length had rotted, removing it and every record after it in the segment, though they may have been acknowledged.
+Trust the length before the header is checked, and recovery would cut the log at a record whose length had rotted.
+That would remove it and every record after it in the segment, though they may have been acknowledged.
 That was the format's first, unreleased version, and it is the reason version 2 exists.
 
-**Masking unknown bits.**
-A reader that ignored a flag bit it did not know would read the bytes behind it at the wrong positions.
+Mask unknown bits instead of refusing them, and a reader that ignored a flag bit it did not know would read the bytes behind it at the wrong positions.
 It would decode nonsense without any error.
-That is why unknown segment flag bits, unknown versions and impossible kind bits are all refused.
-It is the same rule as the wire's flags in [A publish arrives](../part2/a-publish-arrives.md).
+That is why unknown segment flag bits, unknown versions and impossible kind bits are all refused, the same rule as the wire's flags in [A publish arrives](../part2/a-publish-arrives.md).
 
-**Allocating from a length read off disk.**
-A damaged length could ask for gigabytes.
-A record's length is checked against the 64 MiB limit before anything is allocated for it.
+Allocate from a length read off disk, and a damaged length could ask for gigabytes.
+So a record's length is checked against the 64 MiB limit before anything is allocated for it.
 
 ## Proving it
 
@@ -297,7 +282,8 @@ That is the misreading this chapter is about.
 A damaged length now looks like a record the broker did not finish writing, which is the one shape recovery is allowed to cut off.
 Revert the change when you are done.
 
-**What an operator would see.** A broker that starts cleanly, with a `repaired a torn tail in the active segment` warning in its log. `felix_storage_recovery_truncated_bytes` would rise. Records that were acknowledged would be gone.
+An operator would see a broker that starts cleanly, with a `repaired a torn tail in the active segment` warning in its log.
+`felix_storage_recovery_truncated_bytes` would rise, and records that were acknowledged would be gone.
 
 ## Operating notes
 

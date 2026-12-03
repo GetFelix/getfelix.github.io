@@ -56,7 +56,7 @@ file = "crates/testing/felix-cluster/src/history/workload.rs"
 pattern = "RetryClass::Retry | RetryClass::RetryAfter | RetryClass::Redirect"
 
 [[pin]]
-claim = "For 45 seconds it kills, pauses or partitions one broker at a time"
+claim = "For 45 seconds its nemesis kills, pauses or partitions one broker at a time"
 file = "crates/testing/felix-cluster/tests/history/main.rs"
 pattern = "const DURATION: Duration = Duration::from_secs(45);"
 
