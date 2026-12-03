@@ -1,4 +1,4 @@
-# The design rules
+# Epilogue: The design rules
 
 > Which few rules does Felix's design keep coming back to?
 
@@ -104,4 +104,4 @@ Most of those chapters end with an exercise that breaks the rule on purpose.
 
 That is Felix, from one record to a running cluster, and the rules that hold it together.
 When you read Felix's code, or change it, these rules are the questions to ask of each change.
-The [appendices](../appendices/index.md) are for looking things up: the glossary, the settings, metrics and error codes, the files on disk, and every test and listing the book cites.
+The [appendices](../appendices/index.md), before this epilogue, are for looking things up: the glossary, the settings, metrics and error codes, the files on disk, and every test and listing the book cites.

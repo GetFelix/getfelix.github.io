@@ -3,6 +3,8 @@ chapter = "part5/leadership-membership-and-moves.md"
 # The runner's own cluster is not used: the lab's program starts three
 # brokers with the placement loop running, which `felix-cluster up` does not.
 brokers = 1
+# The cluster column of appendix K: this lab does not use felix-cluster up's.
+cluster = "3 brokers, started by the lab's program"
 rust = "move-a-shard"
 
 # The program stays up until the last step. Its output is the placement loop's

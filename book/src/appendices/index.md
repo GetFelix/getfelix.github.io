@@ -15,3 +15,4 @@ Every table except the glossary and the file layout is generated from the chapte
 | [H. Production checklist](production-checklist.md) | Every "In production" box, by chapter |
 | [I. Listings and figures](listings-and-figures.md) | Every numbered listing and figure, with its caption |
 | [J. felixctl commands](felixctl-commands.md) | Every `felixctl` command the book uses, linked to Felix's reference |
+| [K. Labs](labs.md) | Every chapter's "Try it" lab, with the cluster it needs |

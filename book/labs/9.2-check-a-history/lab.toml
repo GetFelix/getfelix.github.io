@@ -1,6 +1,8 @@
 title = "Check a history under faults"
 chapter = "part9/history-checking.md"
 brokers = 1
+# The cluster column of appendix K: this lab does not use felix-cluster up's.
+cluster = "3 brokers, started by Felix's test harness"
 
 # Not a lab on the `up` cluster: the history campaign is a cargo test that
 # starts its own three brokers, kills, pauses and partitions them while six

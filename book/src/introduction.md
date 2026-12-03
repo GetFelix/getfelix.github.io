@@ -31,7 +31,7 @@ If you came for one question, the table on each part's opening page says which c
 Each chapter's short answer is written so that you can stop there.
 
 Two pages have a different shape from the rest.
-The closing chapter and 2.6 are summary pages: the closing chapter gathers the design rules the book keeps returning to, and 2.6 puts the stages of a record's path back together on one page, with the rules that keep its order.
+The epilogue and 2.7 are summary pages: the epilogue, after the appendices, gathers the design rules the book keeps returning to, and 2.7 puts the stages of a record's path back together on one page, with the rules that keep its order.
 
 ## How each chapter works
 

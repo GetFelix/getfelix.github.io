@@ -19,7 +19,7 @@ Watch for seven rules that recur from Part 2 on:
 6. **Share the expensive step:** one caller does the costly work for many.
 7. **Test the rule, not only the outcome:** count what the rule promises.
 
-[The design rules](../closing/design-rules.md), the closing chapter, gathers where each was applied.
+[The design rules](../closing/design-rules.md), the epilogue after the appendices, gathers where each was applied.
 
 | Chapter | The question it answers |
 | --- | --- |

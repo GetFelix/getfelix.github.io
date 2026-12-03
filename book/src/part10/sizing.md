@@ -372,4 +372,5 @@ Placement could then give it 2,100 shards, and the last 270 or so would fail to 
 ## What comes next
 
 This ends Part 10, and with it the mechanisms: one record's path, the storage engine, the wire, Raft across many brokers, the projections, the clients, security, how Felix is tested, and the settings and sums that run it in production.
-[The design rules](../closing/design-rules.md) closes the book by naming the few rules all of those chapters kept applying.
+The appendices come next, for looking things up.
+[The design rules](../closing/design-rules.md), the epilogue after them, closes the book by naming the few rules all of those chapters kept applying.

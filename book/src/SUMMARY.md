@@ -101,8 +101,6 @@ part's landing page with its first chapter.
     - [Backup, restore and disaster recovery](part10/backup-and-restore.md)
     - [Sizing and capacity](part10/sizing.md)
 
-- [The design rules](closing/design-rules.md)
-
 - [Appendices](appendices/index.md)
     - [A. Tests the book cites](appendices/tests.md)
     - [B. Source files the book quotes](appendices/source-files.md)
@@ -114,3 +112,6 @@ part's landing page with its first chapter.
     - [H. Production checklist](appendices/production-checklist.md)
     - [I. Listings and figures](appendices/listings-and-figures.md)
     - [J. felixctl commands](appendices/felixctl-commands.md)
+    - [K. Labs](appendices/labs.md)
+
+[Epilogue: The design rules](closing/design-rules.md)

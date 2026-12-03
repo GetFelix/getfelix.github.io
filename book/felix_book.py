@@ -35,6 +35,7 @@ directory, before the include step (see book.toml). It does two things.
        checklist   every "In production" box, by chapter and section
        listings    every listing and figure, with its caption
        commands    every felixctl command the book uses, linked to Felix's reference
+       labs        every chapter's "Try it" lab, from its lab.toml
 
 An include from book/labs/ (a lab's steps or sample, in a "Try it" section)
 is not a listing: it gets no number and no caption, and mdBook's include
@@ -50,6 +51,7 @@ import html
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 REF = (Path(__file__).resolve().parent / "FELIX_REF").read_text(encoding="utf-8").strip()
@@ -115,7 +117,7 @@ FELIXCTL_HEADINGS = (
 FELIXCTL_PAGE = "https://docs.getfelix.dev/reference/felixctl/"
 
 INDEX = {"listings": [], "figures": [], "files": {}, "settings": {}, "metrics": {},
-         "errors": {}, "tests": {}, "checklist": [], "commands": {}}
+         "errors": {}, "tests": {}, "checklist": [], "commands": {}, "labs": []}
 CHAPTERS = {}
 
 
@@ -235,7 +237,36 @@ def lab_text(path, anchor):
     return m[1] if m else ""
 
 
+def lab(content):
+    """(heading id, lab directory, lab.toml) for a chapter's "Try it" section, or None."""
+    for anchor, title, text, _at in sections(content):
+        if title == "Try it":
+            # The lab's own directory; a Rust lab also includes its program from labs/rust/.
+            for inc in LAB_INCLUDE.finditer(text):
+                spec = LABS / inc[1].split("/")[0] / "lab.toml"
+                if spec.is_file():
+                    return anchor, spec.parent.name, tomllib.loads(spec.read_text(encoding="utf-8"))
+    return None
+
+
+def lab_cluster(spec):
+    """The cluster a lab starts: its own words in `cluster`, or the size `felix-cluster up` is given."""
+    if "cluster" in spec:
+        return spec["cluster"]
+    brokers = spec.get("brokers", 1)
+    words = ["%d broker%s" % (brokers, "" if brokers == 1 else "s")]
+    flags = spec.get("cluster_args", [])
+    for flag, noun in (("--shards", "shard"), ("--replication-factor", "copy")):
+        if flag in flags:
+            count = int(flags[flags.index(flag) + 1])
+            words.append("%d %s" % (count, noun if count == 1 else noun.replace("copy", "copie") + "s"))
+    return ", ".join(words)
+
+
 def collect(content, number):
+    found = lab(content)
+    if found:
+        INDEX["labs"].append((number,) + found)
     for kind, name, anchor, _line in names(content):
         if kind == "files":
             places = INDEX["files"].setdefault(name, [])
@@ -310,6 +341,16 @@ def render(name):
                             if " ".join(words[:n]) in FELIXCTL_HEADINGS), None)
             ref = "[`%s`](%s#%s)" % (heading, FELIXCTL_PAGE, heading.replace(" ", "-")) if heading else ""
             rows.append("| `%s` | %s | %s |" % (command, ref, places(uses)))
+        return "\n".join(rows)
+    if name == "labs":
+        rows = ["| Chapter | Lab | Cluster | Uses |", "| --- | --- | --- | --- |"]
+        for n, anchor, directory, spec in sorted(INDEX["labs"], key=lambda e: e[0]):
+            steps = re.sub(r"^\s*#.*$", "", (LABS / directory / "steps.sh").read_text(encoding="utf-8"), flags=re.M)
+            uses = [label for word, label in (("felixctl", "`felixctl`"), ("cargo test", "`cargo test`"), ("curl", "`curl`"))
+                    if re.search(r"\b%s\b" % word, steps)]
+            if spec.get("rust"):
+                uses.append("a Rust program")
+            rows.append("| %s | %s | %s | %s |" % (link(n), link(n, anchor, spec["title"]), lab_cluster(spec), ", ".join(uses)))
         return "\n".join(rows)
     if name == "listings":
         rows = ["| Number | Caption |", "| --- | --- |"]
