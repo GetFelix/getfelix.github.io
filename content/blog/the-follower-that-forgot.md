@@ -1,6 +1,6 @@
 +++
 title = "The follower that forgot"
-description = "On an idle shard nothing ships, so a leader never learned that a follower had lost its disk; this is how a storage identity per data directory fixed that, and why it changes only when a directory may hold less than its peers were told."
+description = "On an idle shard nothing ships, so a leader never learned that a follower had lost its disk. A storage identity per data directory fixed that, and it changes only when a directory may hold less than its peers were told."
 date = 2026-10-17T03:06:00
 slug = "the-follower-that-forgot"
 path = "blog/the-follower-that-forgot.html"
@@ -97,7 +97,7 @@ A follower without an id, from an older build, is judged by the report's age alo
 
 ## What we learned
 
-A cursor is a claim about the past. Without something that refreshes it, it is a guess, and an idle system is where nothing refreshes it. The claim has to be attached to what it describes.
+A cursor is a claim about the past. Without something that refreshes it, it is a guess, and an idle system is where nothing refreshes it, so the claim has to be attached to what it describes.
 
 The identity has to name the data and not the node. The node was fine, running and registered and answering. It was the thing it had counted that was gone.
 
