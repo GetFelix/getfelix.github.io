@@ -45,7 +45,7 @@ The fix ([#1926](https://github.com/GetFelix/felix/pull/1926), for [#1920](https
 
 Per-shard order doesn't depend on answer order. The broker commits each shard's publishes in the order it read them, so two publishes to one shard land in the order they were sent whichever answer arrives first. A client matches each answer to its request by `request_id`, which the Rust client already did.
 
-The client side changed too. When the broker grants the new behaviour, the writer with answers outstanding and nothing queued waits for whichever comes first, an answer or a new request. It keeps writing while a stalled answer is out and settles each answer as it arrives. The awkward part is that reading an answer is not cancel-safe: dropping a half-finished read would lose bytes off the stream. So the read in progress takes ownership of the receive stream and its buffer and stays pinned across loop iterations, and hands them back when it finishes. The writer is still one task, with no extra reader task or channel in the path.
+The client side changed too. When the broker grants the new behaviour, the writer with answers outstanding and nothing queued waits for whichever comes first, an answer or a new request. It keeps writing while a stalled answer is out and settles each answer as it arrives. Reading an answer is not cancel-safe, though: dropping a half-finished read would lose bytes off the stream. So the read in progress takes ownership of the receive stream and its buffer and stays pinned across loop iterations, and hands them back when it finishes. The writer is still one task, with no extra reader task or channel in the path.
 
 ## Why idempotent publishes keep their order
 
