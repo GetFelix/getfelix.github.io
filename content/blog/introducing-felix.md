@@ -1,6 +1,6 @@
 +++
 title = "Introducing Felix: one log for streams, caches and counters"
-description = "What Felix is, how a publish travels from a client to disk to every subscriber, why it is built that way, and how to run it on your laptop in five minutes."
+description = "This post explains what Felix is, how a publish travels from a client to disk to every subscriber, why it is built that way, and how to run it on your laptop in five minutes."
 date = 2026-09-26
 slug = "introducing-felix"
 path = "blog/introducing-felix.html"
@@ -45,7 +45,7 @@ First the broker decodes the frame from the client's QUIC stream and checks the 
 
 Next the batch is persisted under the stream's fsync policy, and only then fanned out. Fanout builds one delivery envelope per batch and hands every subscriber a reference to it. The encoded frame is cached in the envelope, so the first subscriber to need it encodes it and everyone else gets a cheap copy of the same bytes. Ten subscribers or five hundred, the publish is encoded once.
 
-That last part is why fanout is what Felix is best at. On three 4-vCPU cloud VM brokers, one per availability zone, with a real identity provider verifying every token, one stream on one broker delivered 256-byte messages to 500 subscribers at 1,004,273 messages a second with zero loss. The publisher's acknowledgement p50 went from 0.18 ms with one subscriber to 0.21 ms with five hundred. The conditions and the full table are on the [real-network performance page](https://docs.getfelix.dev/features/real-network-performance/#fanout).
+That is why fanout is what Felix is best at. On three 4-vCPU cloud VM brokers, one per availability zone, with a real identity provider verifying every token, one stream on one broker delivered 256-byte messages to 500 subscribers at 1,004,273 messages a second with zero loss. The publisher's acknowledgement p50 went from 0.18 ms with one subscriber to 0.21 ms with five hundred. The conditions and the full table are on the [real-network performance page](https://docs.getfelix.dev/features/real-network-performance/#fanout).
 
 ## A slow subscriber only slows itself {#slow-subscribers}
 
