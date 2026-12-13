@@ -1,6 +1,6 @@
 +++
 title = "A whole cluster on one clock"
-description = "Felix runs real brokers and a real control plane in one test process on a paused clock, injects faults from a seed, pauses the control plane mid-failover, and checks what clients saw with Elle-style and linearizability checkers. Why we cut the simulator where we did, and what a failing seed gives you."
+description = "Felix runs real brokers and a real control plane in one test process on a paused clock, injects faults from a seed, pauses the control plane mid-failover, and checks what clients saw with Elle-style and linearizability checkers. This post explains why we cut the simulator where we did and what a failing seed gives you."
 date = 2026-11-05T15:00:00
 slug = "a-cluster-on-one-clock"
 path = "blog/a-cluster-on-one-clock.html"
