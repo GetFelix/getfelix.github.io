@@ -13,7 +13,7 @@ read_minutes = 12
 card = "cards/what-if-a-failover-needed-no-fsync.svg"
 +++
 
-A broker dies and the shards it led need new leaders. In Felix every shard is its own Raft group, so a broker with 2,000 leaderships leaves 2,000 groups looking for one. Nothing is wrong with the data. The surviving brokers hold everything. What slows the recovery is the disk, because Raft requires a vote to be durable before it is given, and durable means an fsync.
+A broker dies and the shards it led need new leaders. In Felix every shard is its own Raft group, so a broker with 2,000 leaderships leaves 2,000 groups looking for one. The data is fine, because the surviving brokers hold everything. The disk is what slows recovery: Raft requires a vote to be durable before it is given, and durable means an fsync.
 
 This post explores two changes that would take the disk out of that path: a vote signed ahead of time, and a replica that writes down how far it has vouched so it can keep its seat after a power cut. Neither is built. Both are proposals, and both touch the part of a consensus protocol where a small mistake loses acknowledged data, so most of this post is about why they would be safe and what has to be checked before anyone writes code. The proposal is tracked in [issue #3825](https://github.com/GetFelix/felix/issues/3825).
 
@@ -30,7 +30,7 @@ When a broker dies, every group it led has members that reach their election tim
 | 2,000 | 4 | 64 | 42.7 s | 2,207 |
 | 2,000 | 2 | none | 54.8 s | 8,872 |
 
-These are modelled numbers on a mock clock, not a measured cluster. The page's own reading is that with the bound a group takes about one election, and the time to all led is the time the disks take to save two votes per group. The disk is the whole cost.
+These are modelled numbers on a mock clock, not a measured cluster. The page's own reading is that with the bound a group takes about one election, and the time to all led is the time the disks take to save two votes per group.
 
 There is a second place where the disk sets the price. A broker running with `periodic` or `none` fsync does not wait for the disk before it acknowledges, and a `Quorum` stream on such a broker is acknowledged once a majority has written the entry, not synced it. That is fast, and on Linux it survives a process crash, but a power cut can take a written tail. A replica that lost a tail it had already vouched for must not keep voting as if nothing happened.
 
@@ -130,6 +130,6 @@ The models and the design would have to answer some questions first:
 
 There is a simpler thing to try, and it should be tried before anything else. Save the ballots of many groups with one fsync per disk instead of two per group. That is the idea behind the shared log in [TiKV](https://github.com/tikv/tikv)'s raft-engine: many Raft groups, one write. It needs no new protocol rule, and it would cut the cost of a storm by a large factor.
 
-What it would not give is the part that makes pledges different. A batched ballot save still happens during the election, on the critical path, and every voter still waits for it. A pledge moves the write out of the election entirely. Batching also does nothing for the power-cut path, where the cost is a rotated identity and a re-copy. It is a fair comparison point and probably the right first step. The models would show whether the harder change is worth its risk.
+A batched ballot save still happens during the election, on the critical path, and every voter still waits for it, while a pledge moves the write out of the election entirely. Batching also does nothing for the power-cut path, where the cost is a rotated identity and a re-copy. It is a fair comparison point and probably the right first step. The models would show whether the harder change is worth its risk.
 
 If you have run Raft at a few thousand groups per node, or have a view on restart rules that treat a pledge as a vote already given, the [issue](https://github.com/GetFelix/felix/issues/3825) is the place to say so.
