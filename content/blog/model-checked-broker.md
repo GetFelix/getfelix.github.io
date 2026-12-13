@@ -1,6 +1,6 @@
 +++
 title = "How Felix finds its bugs before you do"
-description = "Felix cuts the power on its own storage from a seed, keeps a broken twin beside each TLA+ model, has a second reader try to break each change, and treats a flaky test as a bug report. A real case from each, and the rule that ties them together."
+description = "Felix cuts the power on its own storage from a seed, keeps a broken twin beside each TLA+ model, has a second reader try to break each change, and treats a flaky test as a bug report. This post gives a real case from each, and the rule that ties them together."
 date = 2026-12-18
 slug = "model-checked-broker"
 path = "blog/model-checked-broker.html"
@@ -108,7 +108,7 @@ The first would have surfaced a month after a deploy, and the second only after 
 
 ## A flaky test is a bug report
 
-A test that fails once and passes on retry is easy to wave off. In Felix's experience intermittent failures have often been real bugs, so a flake is treated as a bug report until someone shows what actually happened. [An earlier post](/blog/before-you-loosen-the-timeout.html) has more cases. The two here turned out to be test bugs, and finding that out still mattered.
+A test that fails once and passes on retry is easy to wave off. In Felix's experience intermittent failures have often been real bugs, so a flake is treated as a bug report until someone shows what actually happened. [An earlier post](/blog/before-you-loosen-the-timeout.html) has more cases. The two here turned out to be test bugs.
 
 ### A delivery that only looked lost
 
@@ -147,8 +147,6 @@ One rule shows up in every case above: a regression test that passes without the
 - The clock helper's test fails when the helper does nothing. The roll test's old version fails every time with the delay added.
 
 The trap is a test that still passes because it is not running what you think. Felix's cluster tests start a prebuilt broker binary, and running only that crate's tests does not rebuild it. Revert a fix in the broker, run the cluster test, and it passes, because it is still running the old binary with the fix in it. The broker has to be rebuilt before the revert means anything.
-
-The twin in a model and the seed count in a power-cut test apply the same rule to a different kind of check.
 
 ## What none of this covers
 
