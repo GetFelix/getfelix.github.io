@@ -1,6 +1,6 @@
 +++
 title = "A ceiling that wouldn't move, and a benchmark that lied about it"
-description = "One Felix broker plateaued near 900 MB/s whatever we changed. Three bugs in the load generator made two hypotheses look tested when they weren't. Here is what we found, what shipped, and how we check an instrument now."
+description = "One Felix broker plateaued near 900 MB/s whatever we changed. Three bugs in the load generator made two hypotheses look tested when they weren't. This post covers what we found, what shipped, and how we check an instrument now."
 date = 2026-11-27
 slug = "a-ceiling-that-would-not-move"
 path = "blog/a-ceiling-that-would-not-move.html"
@@ -21,7 +21,7 @@ This post is about that session. A routing-key fix and an `io_uring` flush path 
 
 One broker VM with 8 vCPUs and four local NVMe drives in RAID0, ext4 on top. Four load generator VMs with 4 vCPUs each. One control plane. Payloads were 4 KiB, batched 64 at a time, over TLS on QUIC, with the fsync mode set to `on_commit` and a replication factor of 1.
 
-We wiped storage between every run. That was not ceremony. The volume had built up 396 GB from earlier sessions, and stale data had confused an earlier investigation.
+We wiped storage between every run, because the volume had built up 396 GB from earlier sessions and stale data had confused an earlier investigation.
 
 ## Lie one: twelve shards were one shard
 
@@ -136,7 +136,7 @@ Sharding didn't help on one broker, and it wasn't free either. The broker's own 
 
 Two effects stack. Group commit lets one `fsync` cover many writers on the same log. With one log, all 64 publishers feed one commit stream. With twelve, each log sees about a twelfth of that, fan-in drops toward 1, and the flush count doubles. And each flush got 1.78 times slower, because twelve interleaved append streams on one filesystem share a journal where one sequential stream had it to itself.
 
-The useful part is the inference. The device did 3.7 times the flush work and throughput barely moved, so the flush path wasn't what was holding it. That also explains why `io_uring`, a flush-path change, was worth about 4% here.
+The device did 3.7 times the flush work and throughput barely moved, so the flush path wasn't what was holding it. That also explains why `io_uring`, a flush-path change, was worth about 4% here.
 
 Sharding is a horizontal lever. It spreads a stream's work across brokers, each with its own NIC, cores and disks. Twelve shards on one broker share all of those, so there's nothing to gain and a little to lose. Our docs called sharding a performance lever without saying which kind. [#552](https://github.com/GetFelix/felix/issues/552) recorded the measurements and changed that wording.
 
@@ -165,7 +165,7 @@ A later attempt to sweep listener counts on a single Mac was flat across 1, 2, 4
 
 ## One more misread number
 
-Another session had once recorded two load generators producing 1.63 GB/s, which seemed to contradict a 900 MB/s ceiling. We first explained it as a two-broker session at about 815 per broker. That was wrong twice. That rig had three brokers, not two, and the two generators were different VM sizes, contributing 1,084 and 549 MB/s, so there was no meaningful per-generator average to quote either. The figure didn't contradict anything. We had to read it correctly first.
+Another session had once recorded two load generators producing 1.63 GB/s, which seemed to contradict a 900 MB/s ceiling. We first explained it as a two-broker session at about 815 per broker. That was wrong twice. That rig had three brokers, not two, and the two generators were different VM sizes, contributing 1,084 and 549 MB/s, so there was no meaningful per-generator average to quote either. The figure didn't contradict anything.
 
 ## How to tell your benchmark is lying
 
