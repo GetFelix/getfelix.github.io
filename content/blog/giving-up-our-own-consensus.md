@@ -1,7 +1,7 @@
 +++
 title = "Giving up our own consensus protocol"
 description = "Felix replicated each shard with a protocol it built itself, and runs every durable shard as its own Raft group. What the old protocol kept getting wrong, what Raft took off our hands, what it cost, and which parts are still ours to get right."
-date = 2026-12-14
+date = 2026-12-13
 slug = "giving-up-our-own-consensus"
 path = "blog/giving-up-our-own-consensus.html"
 
