@@ -1,7 +1,7 @@
 +++
 title = "The rent on a Raft group"
 description = "One Raft group per shard means a broker hosts thousands of them. Timers, heartbeats, elections, memory, files and fsyncs that cost nothing for one group add up fast. Here is where the cost hid in Felix and what we did about each one."
-date = 2026-12-22
+date = 2026-12-16
 slug = "the-rent-on-a-raft-group"
 path = "blog/the-rent-on-a-raft-group.html"
 
@@ -63,9 +63,9 @@ The second cause was the batch. While shards were opening, followers answered he
       <figcaption><b>Figure 2</b>When the whole broker stalls, its groups come back a few milliseconds apart. A 1 ms straggler window turned that spread into refusals. 50 ms lets them in.</figcaption>
     </figure>
 
-The price is written down too. One group that is always slow now adds up to 50 ms to the read-index rounds of the healthy groups that share its batches. Writes are not affected, and every answer in a batch is still that group's own. We took that trade because the alternative was failing whole rounds every time the broker hiccupped.
+That was not the whole fix. A read-index round needs a majority to answer a heartbeat sent after the read was asked, and an answer that lands past the straggler wait is still refused as slow. Under bulk shard creation, followers answered the lease cache's heartbeats 200 to 800 ms late, far past 50 ms, and reads kept taking 2 to 3 s. So while any read of a group is waiting, [#3409](https://github.com/GetFelix/felix/pull/3409) sends that group's heartbeats on their own, answered whenever the member answers. Groups with no read waiting still batch, and so does every heartbeat nobody is waiting on. The batch window costs a little liveness and no safety, and a slow neighbour can no longer fail a read.
 
-The lesson: once you batch, a group's latency depends on its neighbours. Decide on purpose how long one straggler may hold the rest, and pick a number that matches how a real stall looks, not how a single slow group looks.
+The lesson: once you batch, a group's latency depends on its neighbours. Pick a straggler wait that matches how a real stall looks, not how a single slow group looks, and take a group out of the batch while someone is waiting on its answer.
 
 ## Elections that feed themselves
 
@@ -106,23 +106,22 @@ The lesson: when thousands of groups share one disk, an election timeout is a de
 
 The timers, heartbeats and votes were the loud ones. The rest showed up only when we multiplied something small by a few thousand.
 
-**Queues that walk.** openraft preallocated its engine's command queue for 4,096 commands and used it first in, first out. A `VecDeque` does not move its head back to the start when it empties, so an idle group that runs about one command a second slowly touched every page of a 720 KB buffer. One group never notices. A process with 1,500 idle groups grew about 15 MB of resident memory a minute ([openraft#2312](https://github.com/databendlabs/openraft/issues/2312)). The preallocation was there for good reasons, so the fix that went upstream keeps it and resets a queue's head when it drains ([openraft#2313](https://github.com/databendlabs/openraft/pull/2313)), and a second change starts the queues small and grows them ([openraft#2314](https://github.com/databendlabs/openraft/pull/2314)). Felix's memory test went from 414 KB of live heap per idle member to about 150 KB, and a 1,500-member broker in the three-runtime run held 232 MB resident, 17 MB of it the logs.
+Queues walk. openraft preallocated its engine's command queue for 4,096 commands and used it first in, first out. A `VecDeque` does not move its head back to the start when it empties, so an idle group that runs about one command a second slowly touched every page of a 720 KB buffer. One group never notices. A process with 1,500 idle groups grew about 15 MB of resident memory a minute ([openraft#2312](https://github.com/databendlabs/openraft/issues/2312)). The preallocation was there for good reasons, so the fix that went upstream keeps it and resets a queue's head when it drains ([openraft#2313](https://github.com/databendlabs/openraft/pull/2313)), and a second change starts the queues small and grows them ([openraft#2314](https://github.com/databendlabs/openraft/pull/2314)). Felix's memory test went from 414 KB of live heap per idle member to about 150 KB, and a 1,500-member broker in the three-runtime run held 232 MB resident, 17 MB of it the logs.
 
-**Caches sized for one.** Each log keeps its newest records in memory, up to 4 MiB, so replication reads fresh entries without touching segments. That is a good default for a log. At 2,000 groups that had each taken writes, it is 8 GB. The shard logs on a broker now share one budget, 256 MiB by default, and idle groups give up their bytes first.
+Caches are sized for one. Each log keeps its newest records in memory, up to 4 MiB, so replication reads fresh entries without touching segments. That is a good default for a log. At 2,000 groups that had each taken writes, it is 8 GB. The shard logs on a broker now share one budget, 256 MiB by default, and idle groups give up their bytes first.
 
-**Files.** Each shard a broker holds keeps six files open. At 1,500 members that is 9,000 files, and a process usually starts with a soft limit of 1,024. The broker raises its soft limit to the hard limit at start and warns when that is too low.
+Files add up too. Each shard a broker holds keeps six files open. At 1,500 members that is 9,000 files, and a process usually starts with a soft limit of 1,024. The broker raises its soft limit to the hard limit at start and warns when that is too low.
 
-**Fsyncs.** A Raft log fsyncs on commit, so every busy shard flushes on its own. Handing each flush to Tokio's blocking pool put them all in one shared queue, which got slower the more logs flushed at once, so each log has a thread that runs only its flushes and exits after 10 s of quiet. An opt-in io_uring path sends every log's flushes through one ring. It is off by default: in a Linux VM on a 16-vCPU laptop, one log's flush took about 47 µs through the ring against 24 µs on its own thread ([#2330](https://github.com/GetFelix/felix/issues/2330)). It becomes the default only if a run with many busy logs shows it winning.
+Fsyncs pile up as well. A Raft log on a strict broker fsyncs on commit, so every busy shard flushes on its own. Handing each flush to Tokio's blocking pool put them all in one shared queue, which got slower the more logs flushed at once, so each log has a thread that runs only its flushes and exits after 10 s of quiet. An opt-in io_uring path sends every log's flushes through one ring. It is off by default: in a Linux VM on a 16-vCPU laptop, one log's flush took about 47 µs through the ring against 24 µs on its own thread ([#2330](https://github.com/GetFelix/felix/issues/2330)). It becomes the default only if a run with many busy logs shows it winning.
 
-**Thread hops.** A write wakes several tasks in turn: the publish task, openraft's core, its state machine worker, its IO forwarder and the replication streams. On a multi-threaded runtime each wake can be a hop to another worker. So a broker runs groups on a few single-threaded runtimes, one per four cores and at most 8, and openraft spawns all of a group's tasks on the thread it was started from, without any change to openraft. A wake between them is a push onto a local queue, and one wake-up of the thread runs every ready task of every group on it. On 16-core hosts with four group threads, CPU per message dropped 12% to 33% across the benchmark cells.
+Thread hops cost the most per message. A write wakes several tasks in turn: the publish task, openraft's core, its state machine worker, its IO forwarder and the replication streams. On a multi-threaded runtime each wake can be a hop to another worker. So a broker with eight or more cores runs groups on a few single-threaded runtimes, one per four cores and at most 8, and openraft spawns all of a group's tasks on the thread it was started from, without any change to openraft. A wake between them is a push onto a local queue, and one wake-up of the thread runs every ready task of every group on it. On 16-core hosts with four group threads, CPU per message dropped 12% to 33% across the benchmark cells.
 
 ## What we would tell anyone doing this
 
-- **Own the clock.** One timer per process that knows when each group is next due. A group that is hearing its leader should cost nothing between messages.
-- **Count wakes.** An idle group's cost is how often it wakes times what each wake does. Both numbers are worth a profile.
-- **Batch per peer, and price the straggler.** Batching couples groups. Pick how long one group may hold the rest, from what a real stall looks like.
-- **Bound elections on the shared disk.** A vote is an fsync. Thousands of them inside one timeout will feed on themselves unless something limits how many start.
-- **Multiply every default.** Queue capacities, caches, file handles and flush threads that are right for one group are wrong for thousands. Give them a shared budget.
-- **Fix the library where it is the library.** We reported the walking queues and sent that fix, and openraft's maintainer wrote most of the other changes above, often within days of a report with numbers. A good report is the cheapest fix there is.
+Own the clock: one timer per process that knows when each group is next due, so a group that is hearing its leader costs nothing between messages. Count wakes, because an idle group's cost is how often it wakes times what each wake does, and both numbers are worth a profile.
+
+Batch per peer, and price the straggler. Batching couples groups, so pick how long one group may hold the rest from what a real stall looks like, and send alone whatever someone is waiting on. Bound elections on the shared disk too. A vote is an fsync, and thousands of them inside one timeout will feed on themselves unless something limits how many start.
+
+Multiply every default. Queue capacities, caches, file handles and flush threads that are right for one group are wrong for thousands, so give them a shared budget. And fix the library where it is the library. We reported the walking queues and sent that fix, and openraft's maintainer wrote most of the other changes above, often within days of a report with numbers. A good report is the cheapest fix there is.
 
 How many groups one broker should carry is a measurement, not something this post can settle. The way to answer it is a ladder of group counts that reports a broker's base footprint plus a cost per group for memory, idle CPU, disk and files ([#2243](https://github.com/GetFelix/felix/issues/2243)). The rules behind everything above are in [per-shard Raft](https://github.com/GetFelix/felix/blob/main/docs/per-shard-raft.md), under "One timer for every group", "Group runtime" and "Heartbeats sent together".
