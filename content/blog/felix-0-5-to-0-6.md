@@ -1,6 +1,6 @@
 +++
 title = "What changed between Felix 0.5 and 0.6, and why"
-description = "What changed between Felix 0.5 and 0.6: the bugs that shared one shape, the ways we found them, the features that apps asked for and why, and what building it taught us."
+description = "This post maps what changed between Felix 0.5 and 0.6: the bugs that shared one shape, the ways we found them, the features that apps asked for and why, and what building it taught us."
 date = 2026-10-24
 slug = "felix-0-5-to-0-6"
 path = "blog/felix-0-5-to-0-6.html"
@@ -17,7 +17,7 @@ This post is the map. It groups the work into six threads, says how each kind of
 
 ## How we found them {#how-found}
 
-The problems did not come from one place. There were six sources.
+The problems came from six sources.
 
 **Models.** The `docs/formal` directory grew from one TLA+ module with a handful of configurations to several modules and well over a hundred configurations. [Our model said everything passed. It was checking nothing](/blog/checking-nothing.html) is about the discipline that growth needed. A model finds bugs the tests never reach, and it can also drift from the code. We come back to that below.
 
