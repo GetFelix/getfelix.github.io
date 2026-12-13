@@ -1,7 +1,7 @@
 +++
 title = "How Felix finds its bugs before you do"
 description = "Felix cuts the power on its own storage from a seed, keeps a broken twin beside each TLA+ model, has a second reader try to break each change, and treats a flaky test as a bug report. A real case from each, and the rule that ties them together."
-date = 2026-12-08
+date = 2026-12-18
 slug = "model-checked-broker"
 path = "blog/model-checked-broker.html"
 
@@ -90,7 +90,7 @@ That header ties the model to the code: if someone deletes the guard in the brok
 
 When TLC prints a counterexample, Felix fixes the code, or pins the violation with a twin and an issue that tracks it. Nobody edits the model until it agrees with the code or the docs.
 
-Consumer groups show how that goes. Felix is moving group claims to the leader, held under a visibility lease, and the model for that design found a way the broker answered an ack wrongly ([#3595](https://github.com/GetFelix/felix/issues/3595)). A record is handed out and dead-lettered, and the group's cursor moves past it. An ack of that record is then treated as a duplicate and answered OK, with nothing written. A later redrive hands the record out again. The consumer was told it was settled and gets it a second time, which breaks `AckedStaysSettled`.
+Consumer groups show how that goes. Consumer group claims are held by the leader under a visibility lease, and the model for that design found a way the broker answered an ack wrongly ([#3595](https://github.com/GetFelix/felix/issues/3595)). A record is handed out and dead-lettered, and the group's cursor moves past it. An ack of that record is then treated as a duplicate and answered OK, with nothing written. A later redrive hands the record out again. The consumer was told it was settled and gets it a second time, which breaks `AckedStaysSettled`.
 
 The issue traced the same path through four functions in the broker. The fix changes the code so an ack of a dead letter is refused instead of silently discarded. The model describes the new rule, and `FelixRaftGroupsAckDeadLetter`, the old behavior, stays registered as a twin that must violate `AckedStaysSettled`.
 
