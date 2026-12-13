@@ -1,6 +1,6 @@
 +++
 title = "One client, five languages: how the C# SDK reuses the Rust client"
-description = "Felix doesn't rewrite its client for each language. How the C# SDK binds the Rust cluster client through the C ABI, how it crosses the native boundary without leaking or double-freeing, and how a token provider stays safe to rotate a refresh token."
+description = "Felix doesn't rewrite its client for each language. This post covers how the C# SDK binds the Rust cluster client through the C ABI, how it crosses the native boundary without leaking or double-freeing, and how its token provider stays safe while rotating a refresh token."
 date = 2026-10-25
 slug = "one-client-five-languages"
 path = "blog/one-client-five-languages.html"
