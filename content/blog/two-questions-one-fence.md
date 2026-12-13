@@ -109,7 +109,7 @@ A copy that lost its log needs a leader to bring it level before it counts for c
 
 Three costs are real. A broker started without the control plane counts for nothing until its restore check has run, which needs the control plane. A shard with one trusted copy and every other member doubted or down waits, as described above. And an acknowledgement from a copy that lost its ballots does not count until it has been readmitted.
 
-A client sees the same thing as before: a write is acknowledged when a majority holds it. The fence decides who may lead.
+A client sees the same thing as before: a write is acknowledged when a majority holds it.
 
 ## Trying it
 
