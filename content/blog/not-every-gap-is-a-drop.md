@@ -1,6 +1,6 @@
 +++
 title = "Not every gap is a drop"
-description = "A durable Felix stream's offsets count records, not Raft log entries. What still leaves a gap, how a skip count and a reason tell a harmless one from a loss, and what a reader should do with each."
+description = "A durable Felix stream's offsets count records, not Raft log entries. This post covers what still leaves a gap, how a skip count and a reason tell a harmless one from a loss, and what a reader should do with each."
 date = 2026-12-20
 slug = "not-every-gap-is-a-drop"
 path = "blog/not-every-gap-is-a-drop.html"
@@ -40,7 +40,7 @@ Retention and trims remove records from the head of the log. A reader that start
 
 A re-form is the other source. When a group loses its majority, it can be re-formed from a surviving copy. That copy may not hold records the control plane saw committed, and those offsets are gone. The new epoch also starts past every offset an earlier epoch may have handed out, including offsets nobody saw committed but a copy might have counted before a power cut. Both ranges show up as a jump.
 
-The first kind is routine. The second means acknowledged records were lost, or might have been. A reader needs to be able to tell them apart.
+The first kind is routine. The second means acknowledged records were lost, or might have been, so a reader needs to tell them apart.
 
 ## Telling the reader what was skipped
 
@@ -72,13 +72,13 @@ A reader that meets a code it does not recognise reports it as `unknown`, never 
 
 The count is worked out where the offsets are settled. On the leader, the Raft state machine remembers each run of entries that took no offset, and a publisher reserves its place in that table before it proposes its batch, so a count it still needs cannot be thrown away by the runs that apply in between. A follower delivers from its own copy of the log, where the count is the distance from the last offset it delivered to the next record it reads. For a re-form, the broker reads where the lost range ends from the epoch's record in its copy.
 
-The field is negotiated like everything else on the wire. A client opts in with a flag bit, and the broker sets the count only on a batch that follows a skip, so every other frame is byte for byte what an older client gets. A client that did not opt in sees every jump as a drop. That is a false alarm in the routine case, but it is a loud one, and loud is the right way to be wrong.
+The field is negotiated like everything else on the wire. A client opts in with a flag bit, and the broker sets the count only on a batch that follows a skip, so every other frame is byte for byte what an older client gets. A client that did not opt in sees every jump as a drop. That is a false alarm in the routine case, which is the safer way to be wrong.
 
 ## When the count is off, it is off one way
 
 There are a few places where the number is not exact. Each of them makes a reader see a drop that did not happen, and none of them hides one that did.
 
-`skipped_before` only describes the offsets right below its own event. If the event carrying it is the one that was dropped, the next gap includes those offsets and the reader overcounts. It still sees a drop. Only the size is off.
+`skipped_before` only describes the offsets right below its own event. If the event carrying it is the one that was dropped, the next gap includes those offsets and the reader overcounts. The reader still sees a drop, and only its size is off.
 
 The runs are counted in memory. After a member restarts or installs a snapshot, the first record above that point can be told too few, by the offsets just under it. The reader sees a small drop.
 
@@ -90,7 +90,7 @@ What the broker must never do is report more skipped offsets than there were, or
 
 ## What a client should do with each reason
 
-Count the drop, not the gap. Subtract `skipped_before` every time, and a reader that compares raw offsets will page someone after every retention pass.
+Subtract `skipped_before` every time and count what is left. A reader that compares raw offsets will page someone after every retention pass.
 
 For `removed`, there is nothing to recover. The records are gone, or were never events. Move on.
 
