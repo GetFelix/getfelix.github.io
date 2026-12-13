@@ -1,6 +1,6 @@
 +++
 title = "Even overall, lopsided per stream"
-description = "Felix placement kept every broker's leader count near the cluster-wide share, and a single stream could still land 1/1/10 with all its writes on one broker; this is how placement now spreads each stream's leaders too."
+description = "Felix placement kept every broker's leader count near the cluster-wide share, yet a single stream could still land 1/1/10 with all its writes on one broker. Placement now spreads each stream's leaders too."
 date = 2026-10-23
 slug = "even-overall-lopsided"
 path = "blog/even-overall-lopsided.html"

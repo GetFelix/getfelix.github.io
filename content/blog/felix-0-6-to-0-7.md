@@ -1,6 +1,6 @@
 +++
 title = "What changed between Felix 0.6 and 0.7, and why"
-description = "What changed between Felix 0.6 and 0.7: shards that elect a leader while the control plane is down, replica sets that change without losing a write, record headers, an MQTT front door, how we tested it, and how to upgrade."
+description = "Felix 0.7 lets shards elect a leader while the control plane is down and lets replica sets change without losing a write. It also adds record headers and an MQTT front door. This post covers how we tested it and how to upgrade."
 date = 2026-11-09
 slug = "felix-0-6-to-0-7"
 path = "blog/felix-0-6-to-0-7.html"
@@ -101,7 +101,7 @@ The case 0.7 aimed at is publishing while shards are created in bulk and promote
 
 **Silence is not evidence.** Most of the hangs this release fixed were a node waiting for an answer and reading the lack of one as "still busy". A wait needs an end the node can see for itself.
 
-**Cut the simulator where the bugs are.** We did not simulate the whole broker. We simulated the network between brokers, the clocks and the disk, and ran everything else for real, because that is where election bugs live.
+**Cut the simulator where the bugs are.** We simulated only the network between brokers, the clocks and the disk, and ran everything else for real, because that is where election bugs live.
 
 **A new copy is not a voter.** Raft says this, and we relearned it twice: once for the control plane's own Raft group in 0.6, and now for shard copies. Anything that forgot its promises should listen before it votes.
 

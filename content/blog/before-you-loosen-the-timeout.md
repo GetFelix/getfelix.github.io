@@ -43,7 +43,7 @@ The second was a demo test that checks that a stalled consumer only loses its ow
 
 Felix gives every subscriber a bounded queue, and with the default `drop_new` policy a full queue drops new events instead of slowing the publisher. That isolation is the point of the design. So a healthy subscriber losing events means something is filling its queue faster than it can read.
 
-This was the A/B habit in full. I ran the test interleaved, A then B then A then B, on one machine with its load running:
+So I ran the test interleaved, A then B then A then B, on one machine with its load running:
 
 <div class="table-wrap">
       <table>

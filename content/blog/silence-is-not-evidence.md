@@ -71,7 +71,7 @@ Our cluster test for elections crashed the control plane. A crashed process refu
 
 Each pass of a broker's routing feed waited for a fresh node catalog from the control plane, for up to 5 seconds. A standing gets 3 seconds to open, and a broker fences a shard only once a published route names it. So most standings gave up before their route went out, and the next one went a generation higher. The catalog is now read by its own task, and the feed publishes routes with the newest catalog it has. A standing's 3 seconds also count from when its route is published, not from its ballot ([#1925](https://github.com/GetFelix/felix/pull/1925)).
 
-A broker that restarts while the control plane is down can't serve until the control plane hands it its streams. It still answered pings, so its followers stopped suspecting it and never stood. A durable broker now answers a ping with `Unavailable` until it is seeded, and a pinger treats anything but a `Pong` as silence. A reply proves a process is there. It doesn't prove the process can lead.
+A broker that restarts while the control plane is down can't serve until the control plane hands it its streams. It still answered pings, so its followers stopped suspecting it and never stood. A durable broker now answers a ping with `Unavailable` until it is seeded, and a pinger treats anything but a `Pong` as silence. A reply shows only that a process is there, not that it can lead.
 
 On resume, the control plane's expiry sweep saw minutes without a heartbeat from every broker. The heartbeats had been sent. They were queued behind the pause. The control plane now notices when its own sweep stalled, meaning a gap longer than twice its interval, and doesn't count that stretch as silence from the brokers.
 

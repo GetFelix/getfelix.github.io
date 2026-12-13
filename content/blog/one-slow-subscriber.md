@@ -32,7 +32,7 @@ The other option is `block`. Under `block`, the broker waits for room instead of
 
 ## Why it matters
 
-A dropped record is only acceptable if you can see it. On durable streams, every delivered event carries its log offset. Offsets are dense, so a jump from 1041 to 1047 means five records were dropped for you. A gap in offsets is exactly a drop.
+A dropped record is only acceptable if you can see it. On durable streams, every delivered event carries its log offset. Offsets are dense, so a jump from 1041 to 1047 means five records were dropped for you.
 
 A client that negotiates it gets more than the gap. The broker ends the subscription at its first drop with `subscription_lagged`, naming the offset to resume from. The client reads the missing range from the log and carries on. So `drop_new` doesn't mean “lose data quietly”. It means the slow reader catches up from disk instead of making everyone else wait for it.
 
@@ -122,7 +122,7 @@ With one publisher sending one small message at a time, each message runs throug
 
 The release was in the chain. It ran after the feeder took the batch and before the frame could move on. Moved to the end of the pass, the same work runs while the writer is already sending the frame. It still costs the same number of cycles. They just aren't in the line anymore.
 
-That fits the lock-free result. Making the release cheaper didn't help, because the problem wasn't that it was expensive. It was that the message had to wait for it. I didn't profile it down to the exact instructions, and I'd rather say that than make up a cache-line story.
+That fits the lock-free result. Making the release cheaper didn't help, because the message was waiting on the release, not on what it cost. I didn't profile it down to the exact instructions, and I'd rather say that than make up a cache-line story.
 
 One caveat: a later experiment showed that Felix's build is sensitive to code layout: adding a single call that does nothing to a cold startup function moved one benchmark cell by about 2% in either direction. Both the loss and the recovery here are inside that range. The consistent direction across both cells, the lock-free result and the clean bisect point make me believe the release placement was the cause, but I can't fully separate it from layout.
 

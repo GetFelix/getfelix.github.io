@@ -17,7 +17,7 @@ This post is the map. It groups the work into six threads, says how each kind of
 
 ## How we found them {#how-found}
 
-The problems did not come from one place. There were six sources.
+The problems came from six sources.
 
 **Models.** The `docs/formal` directory grew from one TLA+ module with a handful of configurations to several modules and well over a hundred configurations. [Our model said everything passed. It was checking nothing](/blog/checking-nothing.html) is about the discipline that growth needed. A model finds bugs the tests never reach, and it can also drift from the code. We come back to that below.
 
