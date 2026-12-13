@@ -15,7 +15,7 @@ card = "cards/giving-up-our-own-consensus.svg"
 
 We [asked](/blog/what-if-every-shard-were-a-raft-group.html) what it would take for every Felix shard to be a Raft group, and wrote down what Raft had to prove before it replaced anything. This post is what happened next. Raft is the shard engine: every durable shard runs as its own [openraft](https://github.com/databendlabs/openraft) group, a standalone broker included, as a group of one. The protocol we built ourselves, which our docs call the hybrid, no longer runs, and a broker asked for it refuses to start.
 
-The interesting part is not the switch. It is what the old protocol kept getting wrong, and what we still own now that Raft does the agreeing.
+Most of it is about what the old protocol kept getting wrong, and what we still own now that Raft does the agreeing.
 
 ## The bugs had one shape
 
@@ -30,7 +30,7 @@ The biggest meeting point was the question of who leads. In the hybrid, the cont
 
 The rest of the list reads the same way. A restarted leader's shards stayed fencing because they had no earlier replica set to fence against, and a guard added for a different bug refused every rename that could have freed them ([#1966](https://github.com/GetFelix/felix/issues/1966)). A leaderless shard could wait forever on an old replica set whose members had been decommissioned ([#1890](https://github.com/GetFelix/felix/issues/1890)). With brokers electing their own leaders, shards moved off a killed broker never healed, even after it came back ([#1914](https://github.com/GetFelix/felix/issues/1914)). Failover itself still waited on the control plane's lease ([#1009](https://github.com/GetFelix/felix/issues/1009)). Even the model had the problem: two actions in the TLA+ spec dropped the leader's own kept set from the joint fence ([#1990](https://github.com/GetFelix/felix/issues/1990)).
 
-None of these is a wrong idea. Each is two right ideas, added months apart, that nobody had run against each other. Every fix was another rule, and the next bug was where that rule met an older one. That is the cost we [worried about](/blog/what-if-every-shard-were-a-raft-group.html) before we had the numbers, and it is the reason we stopped.
+Each of these is two sound ideas, added months apart, that nobody had run against each other. Every fix was another rule, and the next bug was where that rule met an older one. That is the cost we [worried about](/blog/what-if-every-shard-were-a-raft-group.html) before we had the numbers, and it is the reason we stopped.
 
 ## What Raft took off our hands
 
@@ -45,7 +45,7 @@ Under Raft, for a durable shard, the control plane places the replica set and no
 
 The [retirement plan](https://github.com/GetFelix/felix/blob/main/docs/hybrid-retirement.md) counts what goes with it: about 21,000 lines of non-test replication code, 2,000 lines of storage code, 8 TLA+ specs with 426 model configurations, and about 7,800 lines of cluster tests written for the old protocol. Eleven environment variables go. So do the six fleet features an operator had to finalize, one at a time, to roll the protocol's rules forward. Of 56 internal message kinds, 34 exist only for the hybrid.
 
-The numbers are not the point, though. The point is that the question "who leads this shard?" has one answer, and the thing that answers it is not ours.
+What matters more than the counts is that the question "who leads this shard?" now has one answer, and our code does not give it.
 
 ## What it cost
 
@@ -57,12 +57,12 @@ The largest was fsync. openraft counts an entry toward a commit only once the lo
 
 <figure class="fig ck">
       <div class="stage"><svg class="ck-svg" viewBox="0 0 480 270" role="img" aria-labelledby="dc2-t"><title id="dc2-t">Two bar charts from one box profile of RF 3 Quorum streams on periodic fsync. fdatasync calls per 1,000 messages: hybrid 0.4, Raft 97. Messages per second: hybrid 198k, Raft 118k.</title><g font-size="15"><text x="14" y="24" class="m">RF 3, Quorum, periodic fsync, one box profile</text><text x="14" y="58">fdatasync per 1,000 messages</text><text x="14" y="86" class="m">hybrid</text><g class="okp"><rect x="80" y="72" width="4" height="20" rx="2"/></g><text x="92" y="87" class="mono">0.4</text><text x="14" y="116" class="m">Raft</text><g class="badp"><rect x="80" y="102" width="320" height="20" rx="3"/></g><text x="410" y="117" class="mono">97</text><text x="14" y="160">messages per second</text><text x="14" y="188" class="m">hybrid</text><g class="okp"><rect x="80" y="174" width="320" height="20" rx="3"/></g><text x="410" y="189" class="mono">198k</text><text x="14" y="218" class="m">Raft</text><g class="badp"><rect x="80" y="204" width="191" height="20" rx="3"/></g><text x="281" y="219" class="mono">118k</text><path class="lnm dash" d="M80 238H400"/><text x="240" y="258" text-anchor="middle" class="m">same disk, same cluster, same load</text></g></svg></div>
-      <figcaption><b>Figure 2</b>Raft was not slow. Our log told it a write was safe only after its own fsync, on every commit. Numbers from <a href="https://github.com/GetFelix/felix/blob/main/docs/storage-performance.md">storage-performance.md</a>.</figcaption>
+      <figcaption><b>Figure 2</b>Our log told Raft a write was safe only after its own fsync, on every commit. Numbers from <a href="https://github.com/GetFelix/felix/blob/main/docs/storage-performance.md">storage-performance.md</a>.</figcaption>
     </figure>
 
 The fix was to let a Raft log on a relaxed broker count an entry once it is written, and leave the fsync to the periodic flusher, so one flush serves every commit since the last. Votes are still synced before they are answered. That is safe only because a broker in that mode rotates its copy ids after a crash, so a copy that might have lost what it counted comes back as a new member and never votes on its old promises.
 
-Look at what that fix is, though. It is a Felix rule about when a write counts, sitting next to Raft's. [Acknowledged, then forgotten](/blog/acknowledged-then-forgotten.html) is about exactly this kind of rule going wrong in the hybrid. So it has its own TLA+ model, and it stays one of the places we look first when something is off.
+That fix is a Felix rule about when a write counts, sitting next to Raft's. [Acknowledged, then forgotten](/blog/acknowledged-then-forgotten.html) is about exactly this kind of rule going wrong in the hybrid. So it has its own TLA+ model, and it stays one of the places we look first when something is off.
 
 The other gaps were smaller and just as unglamorous. Raft spent 1.12 to 1.31 times the hybrid's CPU per message on the three-replica throughput cells. One pull request gathered the fixes: fewer task hops and wake-ups per write, a log thread that parks when quiet, groups on their own threads, a follower's written report carried on its append answer instead of a separate message ([#2960](https://github.com/GetFelix/felix/pull/2960)). After that work, against the release it replaced, Raft used 14% fewer instructions per message at 1,000 messages a second, 25% fewer flat out, and the same within the noise at 100 a second ([#2936](https://github.com/GetFelix/felix/issues/2936)).
 
@@ -87,20 +87,20 @@ The lease, the written commit and placement are the rest. `Leader` streams ackno
 
 Most fixes since the switch land in these edges: placement that tops up a short member set, a re-formed group's new member catching up, a cache watch that resumes on another member after a failover, a read right after an acknowledged publish that must include it. Very few are about who leads.
 
-The models moved the same way. The Raft specs are not about Raft's election. They are about identity, the lease, re-forming, restores, placement and the written commit. By line count they are larger than the hybrid's were. We think that is the right place for the effort: the models check the parts nobody else checks for us.
+The models moved the same way. The Raft specs leave the election to Raft and check identity, the lease, re-forming, restores, placement and the written commit. By line count they are larger than the hybrid's were. We think that is the right place for the effort: the models check the parts nobody else checks for us.
 
 Everything users relied on had to be rebuilt on the new engine too: conditional publish, head trim, atomic commits, Kafka produce with idempotent sequences, MQTT, caches and counters, cache watches. Most behave exactly as before. Two things changed shape. In-memory streams have no log, so they never become a Raft group and are served by a memory group of their own ([#3065](https://github.com/GetFelix/felix/issues/3065)). And a cluster made on the old engine does not convert. It starts again on empty directories.
 
 ## What we learned
 
-A protocol you build grows by exception. Every rule we added had a failing test behind it. The trouble was never one rule. It was the number of pairs of rules, and that grows faster than the rules do.
+A protocol you build grows by exception. Every rule we added had a failing test behind it. The trouble was the number of pairs of rules, which grows faster than the rules do.
 
-Two authorities for one fact is where the bugs go. Many of the hybrid's hard bugs were the control plane and the brokers disagreeing about who leads, or waiting on each other to find out. Raft did not fix that by being clever. It fixed it by being the only one asked.
+Two authorities for one fact is where the bugs go. Many of the hybrid's hard bugs were the control plane and the brokers disagreeing about who leads, or waiting on each other to find out. Raft fixed that by being the only one asked.
 
-Borrowing consensus does not mean borrowing correctness for the whole system. Raft is correct about Raft. Storage identity, restores, re-forming and the rules you add for speed are still yours, and they are where the next bugs will be. Put the models and the tests there.
+Borrowing consensus gets you a correct consensus and nothing more. Storage identity, restores, re-forming and the rules you add for speed are still yours, and they are where the next bugs will be. Put the models and the tests there.
 
 The cost of the swap is in the glue. Every performance gap we traced was in how Felix called the library: when it fsynced and how many tasks it woke. None needed a change to Raft.
 
-Write the bar down before the numbers. The gate existed before the first measurement, so a gap was a bug to fix, not a judgment call. Without it, a 14% drop would have been easy to explain away. With it, the drop was a list of work.
+Write the bar down before the numbers. The gate existed before the first measurement, so a gap was a bug to fix. Without it, a 14% drop would have been easy to explain away; with it, the drop became a list of work.
 
 Building the first version ourselves was not wasted. It taught us what Felix's replication had to guarantee, which is the knowledge we needed to see that Raft guaranteed most of it already. Once that was clear, the right move was to stop owning the part that everyone else had already gotten right.
