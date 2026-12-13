@@ -1,7 +1,7 @@
 +++
 title = "What if a failover needed no fsync?"
 description = "Felix's per-shard Raft pays for a failover in disk writes: two fsyncs for every vote, and a rotated identity after a power cut. What if a voter signed its vote for the next leader in advance, and a replica wrote down how far it had vouched?"
-date = 2026-12-13T12:00:00
+date = 2026-12-23
 slug = "what-if-a-failover-needed-no-fsync"
 path = "blog/what-if-a-failover-needed-no-fsync.html"
 
@@ -114,7 +114,7 @@ Pledges help every cluster, including `on_commit` ones. Horizon voting only matt
 
 ## What has to be checked first
 
-None of this is proven, and a subtle bug here would be data loss, so the models would come first. Felix already has TLA+ models of its Raft election, its written-majority commit and its identity rotation: `FelixRaftElect`, `FelixRaftWritten` and `FelixRaftIdentity`, in `docs/formal`. The plan would extend those three on a branch of their own, with each new rule paired with a variant of the model that switches the rule off and must be caught.
+None of this is proven, and a subtle bug here would be data loss, so the models would come first. Felix already has TLA+ models of its Raft election, its written-majority commit and its identity rotation: `FelixRaftElect`, `FelixRaftWritten` and `FelixRaftIdentity`, in `docs/formal`. The plan would extend those three, with each new rule paired with a variant of the model that switches the rule off and must be caught.
 
 That covers pledges and the restart rule, the clean-shutdown void, horizon records in precise and slack modes, the stale leader view, groups that mix strict and relaxed members, and both mechanisms together through a two-broker power cut. A rule with no failing variant might do nothing, which is why each is paired. If it went ahead, code would follow the models, pledged votes first, since they help every cluster and touch less of the storage path.
 
