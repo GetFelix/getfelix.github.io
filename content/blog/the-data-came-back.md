@@ -1,6 +1,6 @@
 +++
 title = "The data came back"
-description = "Deleting a Felix stream or cache and creating one with the same name could bring back the old one's data. This post covers how incarnations fixed that, and how we kept control-plane members on different releases from storing different answers during the rollout."
+description = "Deleting a Felix stream or cache and creating one with the same name could bring back the old one's data. Incarnations fixed that, and we kept control-plane members on different releases from storing different answers during the rollout."
 date = 2026-10-15
 slug = "the-data-came-back"
 path = "blog/the-data-came-back.html"

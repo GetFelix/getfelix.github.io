@@ -1,6 +1,6 @@
 +++
 title = "Point your Kafka client at Felix"
-description = "Felix brokers speak enough of the Kafka wire protocol for Kafka producers and partition-assigning consumers to use durable Felix streams. This post covers how a Kafka request becomes a Felix operation, how idempotent sequences survive a failover, and where compatibility stops."
+description = "Felix brokers speak enough of the Kafka wire protocol for Kafka producers and partition-assigning consumers to use durable Felix streams. How a Kafka request becomes a Felix operation, how idempotent sequences survive a failover, and where compatibility stops."
 date = 2026-09-28
 slug = "point-your-kafka-client-at-felix"
 path = "blog/point-your-kafka-client-at-felix.html"

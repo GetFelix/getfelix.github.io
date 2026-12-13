@@ -1,6 +1,6 @@
 +++
 title = "The trim that hid the fence"
-description = "Felix's conditional head trim lets a writer drop history below a snapshot, but only at the tail it expects. This post covers how the TLA+ model found a trim that hid a newer writer's fence from a stale one, and why the refusal now names who trimmed."
+description = "Felix's conditional head trim lets a writer drop history below a snapshot, but only at the tail it expects. The TLA+ model found a trim that hid a newer writer's fence from a stale one, and the refusal now names who trimmed."
 date = 2026-10-30T23:00:00
 slug = "the-trim-that-hid-the-fence"
 path = "blog/the-trim-that-hid-the-fence.html"

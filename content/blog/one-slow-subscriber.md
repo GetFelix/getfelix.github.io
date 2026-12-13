@@ -1,6 +1,6 @@
 +++
 title = "One slow subscriber shouldn't slow anyone else"
-description = "Felix keeps one slow subscriber from holding up publishers or other readers. This post covers how, and how a 2% single-publisher loss came from where the feeder gave back a subscriber's byte budget."
+description = "How Felix keeps one slow subscriber from holding up publishers or other readers, and how a 2% single-publisher loss came from where the feeder gave back a subscriber's byte budget."
 date = 2026-10-16
 slug = "one-slow-subscriber"
 path = "blog/one-slow-subscriber.html"

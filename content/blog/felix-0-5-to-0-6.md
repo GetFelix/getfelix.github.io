@@ -1,6 +1,6 @@
 +++
 title = "What changed between Felix 0.5 and 0.6, and why"
-description = "This post maps what changed between Felix 0.5 and 0.6: the bugs that shared one shape, the ways we found them, the features that apps asked for and why, and what building it taught us."
+description = "What changed between Felix 0.5 and 0.6: the bugs that shared one shape, the ways we found them, the features that apps asked for and why, and what building it taught us."
 date = 2026-10-24
 slug = "felix-0-5-to-0-6"
 path = "blog/felix-0-5-to-0-6.html"

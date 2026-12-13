@@ -1,6 +1,6 @@
 +++
 title = "Introducing Felix: one log for streams, caches and counters"
-description = "This post explains what Felix is, how a publish travels from a client to disk to every subscriber, why it is built that way, and how to run it on your laptop in five minutes."
+description = "What Felix is, how a publish travels from a client to disk to every subscriber, why it is built that way, and how to run it on your laptop in five minutes."
 date = 2026-09-26
 slug = "introducing-felix"
 path = "blog/introducing-felix.html"

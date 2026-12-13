@@ -1,6 +1,6 @@
 +++
 title = "Fast, without losing messages"
-description = "Felix answers an fsynced publish in a third of a millisecond, writes at the disk's full rate under load, and slows publishers down instead of dropping their messages. This post shows how."
+description = "How Felix answers an fsynced publish in a third of a millisecond, writes at the disk's full rate under load, and slows publishers down instead of dropping their messages."
 date = 2026-10-23
 slug = "fast-without-losing-messages"
 path = "blog/fast-without-losing-messages.html"

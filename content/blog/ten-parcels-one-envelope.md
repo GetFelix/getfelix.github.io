@@ -1,6 +1,6 @@
 +++
 title = "Ten parcels, one envelope: Linux UDP GSO and Felix's MTU cap"
-description = "Raising Felix's QUIC MTU on Linux stalled delivery for good, because UDP GSO turns ten packets into one datagram the kernel refuses and quinn never falls back. This post covers how we found it, why the cap is 6,550, and why 4,096 is the default."
+description = "Raising Felix's QUIC MTU on Linux stalled delivery for good, because UDP GSO turns ten packets into one datagram the kernel refuses and quinn never falls back. How we found it, why the cap is 6,550, and why 4,096 is the default."
 date = 2026-09-27
 slug = "ten-parcels-one-envelope"
 path = "blog/ten-parcels-one-envelope.html"

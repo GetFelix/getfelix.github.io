@@ -1,6 +1,6 @@
 +++
 title = "Our model said everything passed. It was checking nothing."
-description = "Felix checks 107 TLA+ configurations in CI. This post covers three times a passing check meant nothing, and the twin configurations, reachability checks and spec pairing we use to catch it."
+description = "Felix checks 107 TLA+ configurations in CI. Three times a passing check meant nothing, and twin configurations, reachability checks and spec pairing now catch that."
 date = 2026-10-16
 slug = "checking-nothing"
 path = "blog/checking-nothing.html"
