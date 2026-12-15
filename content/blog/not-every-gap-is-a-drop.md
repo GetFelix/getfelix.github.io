@@ -1,6 +1,6 @@
 +++
 title = "Not every gap is a drop"
-description = "A durable Felix stream's offsets count records, not Raft log entries. This post covers what still leaves a gap, how a skip count and a reason tell a harmless one from a loss, and what a reader should do with each."
+description = "A durable Felix stream's offsets count records, not Raft log entries. This post covers what leaves a gap, how a skip count and a reason tell a harmless one from a loss, and what a reader should do with each."
 date = 2026-12-20
 slug = "not-every-gap-is-a-drop"
 path = "blog/not-every-gap-is-a-drop.html"
@@ -15,13 +15,13 @@ card = "cards/not-every-gap-is-a-drop.svg"
 
 Every event on a durable Felix stream carries an offset. A reader uses it for two things. It keeps the last one so it can resume from the next after a reconnect. And it compares one offset with the one before to see whether it missed anything.
 
-The second use only works if you know what a gap means. In [One slow subscriber shouldn't slow anyone else](/blog/one-slow-subscriber.html) we said a jump in offsets is a drop. That is still the rule, with a correction: some offsets never held an event, and a few were lost on the broker's side rather than the reader's. This post is about where those gaps come from, how the broker labels them, and what a reader should do with each label.
+The second use only works if you know what a gap means. [One slow subscriber shouldn't slow anyone else](/blog/one-slow-subscriber.html) treats a jump in offsets as a drop. That is the rule, with a correction: some offsets never held an event, and a few were lost on the broker's side rather than the reader's. This post is about where those gaps come from, how the broker labels them, and what a reader should do with each label.
 
 ## Offsets that are not log indexes
 
 Each shard of a durable stream is a Raft group, and Raft writes entries that no client asked for. A member that wins an election appends a blank entry in its new term, and Felix does not let it serve the shard until that entry commits. A change to the set of replicas is an entry. So is a retention trim, which goes through the log so every replica cuts at the same place, and so is a write of consumer group state.
 
-The obvious way to number records is by their place in that log, and it has a cost. Every one of those entries uses up an offset and leaves a hole. A publish of a thousand records becomes a thousand entries, and a leader change in the middle can commit a prefix of the batch. A client's resume point and a cache watch's position become log indexes, so everything Raft writes for its own reasons leaks into numbers the client keeps.
+The obvious way to number records is by their place in that log, and it has a cost. Every one of those entries uses up an offset and leaves a hole. Until the fleet has finalized the `raft_batch_entries` feature, a publish of a thousand records is a thousand entries, and a leader change in the middle can commit a prefix of the batch. A client's resume point and a cache watch's position become log indexes, so everything Raft writes for its own reasons leaks into numbers the client keeps.
 
 Felix numbers records on their own. A Raft entry is a record batch, and its header carries the offset of its first record and how many records it holds, and a record's offset and its entry's Raft index are two separate numbers. An entry that holds no record takes no offset: not the blank entry, not a membership change, not a trim, not a group write. Every member works out the same offsets, because each entry starts where the one before it ends, and members that agree on one entry agree on all the entries before it.
 
@@ -30,11 +30,11 @@ Felix numbers records on their own. A Raft entry is a record batch, and its head
       <figcaption><b>Figure 1</b>A new leader's blank entry and a membership change each take an index and no offset. The subscriber sees five consecutive offsets.</figcaption>
     </figure>
 
-Once the fleet has finalized the feature, a shard's leader writes one marker entry that switches the shard to this rule. Offsets below the marker keep the numbers they were given, so no subscriber sees a jump where the rule changes. This is what the [Raft batch entries design](https://github.com/GetFelix/felix/blob/main/docs/raft-batch-entries-design.md) calls "Offsets and indexes".
+When the fleet has finalized the feature, a shard's leader writes one marker entry that switches the shard to this rule. Offsets below the marker keep the numbers they were given, so no subscriber sees a jump where the rule changes. This is what the [Raft batch entries design](https://github.com/GetFelix/felix/blob/main/docs/raft-batch-entries-design.md) calls "Offsets and indexes".
 
 ## The gaps that are left
 
-Offsets are not guaranteed dense even now. Two things still leave holes.
+Offsets are not guaranteed dense. Two things leave holes.
 
 Retention and trims remove records from the head of the log. A reader that starts below the new head, or a consumer group that was behind when retention ran, finds offsets that hold nothing any more. Some entries are also never delivered by design, such as a shard's own entries from before the rule above took effect.
 
@@ -44,7 +44,7 @@ The first kind is routine. The second means acknowledged records were lost, or m
 
 ## Telling the reader what was skipped
 
-Every delivered event can carry `skipped_before`: how many offsets directly below it hold no event. It is zero almost all the time. For two events in a row at `previous` and `offset`, the number of events dropped is
+The broker puts `skipped_before` on the batch whose first event follows a skip: how many offsets directly below that event hold no event. Other batches carry zero, which is almost all of them. For two events in a row at `previous` and `offset`, the number of events dropped is
 
 <pre class="code" tabindex="0"><code>dropped = offset - previous - 1 - skipped_before</code></pre>
 
@@ -70,9 +70,9 @@ A reader that meets a code it does not recognise reports it as `unknown`, never 
       <figcaption><b>Figure 3</b>The same note on two different gaps. Subtract it, and whatever is left is a drop.</figcaption>
     </figure>
 
-The count is worked out where the offsets are settled. On the leader, the Raft state machine remembers each run of entries that took no offset, and a publisher reserves its place in that table before it proposes its batch, so a count it still needs cannot be thrown away by the runs that apply in between. A follower delivers from its own copy of the log, where the count is the distance from the last offset it delivered to the next record it reads. For a re-form, the broker reads where the lost range ends from the epoch's record in its copy.
+The count is worked out where the offsets are settled. On the leader, the Raft state machine remembers each run of offsets that entries took but no record filled. Only entries before a shard's offset-rule marker leave such runs, since past it an entry with no record takes no offset. A publisher reserves its place in that table before it proposes its batch, so a count it still needs cannot be thrown away by the runs that apply in between. A follower delivers from its own copy of the log, where the count is the distance from the last offset it delivered to the next record it reads. For a re-form, the broker reads where the lost range ends from the epoch's record in its copy.
 
-The field is negotiated like everything else on the wire. A client opts in with a flag bit, and the broker sets the count only on a batch that follows a skip, so every other frame is byte for byte what an older client gets. A client that did not opt in sees every jump as a drop. That is a false alarm in the routine case, which is the safer way to be wrong.
+The field is negotiated like everything else on the wire. A client opts in with a flag bit (`0x0800`), and the broker sets the count only on a batch that follows a skip, so every other frame is byte for byte what an older client gets. A reader that did not offer `0x0800` sees every jump as a drop, a false alarm in the routine case, which is the safer way to be wrong. Every 0.8 client offers it, so in practice this applies only to readers older than 0.8.
 
 ## When the count is off, it is off one way
 
@@ -100,14 +100,14 @@ For `skipped_by_reform`, treat it as a possible loss. Most of the time the range
 
 For an unexplained drop, with no skip count covering it, the records are in the log. Subscribe again from `previous + 1` and read forward, keeping only offsets you have not seen. If the drop was one of the false ones above, nothing new comes back before `offset`, and all it cost was one extra read.
 
-A client that offers the lagged feature also gets the broker's word first. Its subscription ends at the first record its queue dropped, with `subscription_lagged` naming the offset to resume from. That covers the one case offsets cannot: a drop with nothing published after it, where there is no next event to show the gap.
+On 0.8 the broker's word comes first, because subscription lag is part of the baseline. A subscription ends at the first record its queue dropped, with `subscription_lagged` naming the offset to resume from. That covers the one case offsets cannot: a drop with nothing published after it, where there is no next event to show the gap.
 
-Do not do arithmetic across offsets. `last - first + 1` is not a record count on a shard that has been trimmed or re-formed. If you need one, count the events. The Rust, Python, TypeScript and C clients expose `skipped_before` and its reason on their event types.
+Do not do arithmetic across offsets. `last - first + 1` is not a record count on a shard that has been trimmed or re-formed. If you need one, count the events. The Rust, Python, TypeScript, C and .NET clients expose `skipped_before` and its reason on their event types. Cache-watch events carry the same fields, but the broker never passes over a hole in a cache watch, so they are always 0.
 
 ## Every log that does this meets the same choice
 
-Any system whose offsets come from a consensus log ends up with entries no client wrote, and has to pick. It can number clients' records separately from the log, and own the mapping through every crash, torn tail and snapshot install. Or it can show the log index and tell readers what is in the holes. Felix takes the first, because the second makes a batch many entries and lets every internal entry leak into a number clients keep. Kafka readers already step over offsets taken by transaction markers and by compaction, so a gap alone will not surprise anyone who has read a partition.
+Any system whose offsets come from a consensus log ends up with entries no client wrote, and has to pick. It can number clients' records separately from the log, and own the mapping through every crash, torn tail and snapshot install. Or it can show the log index and tell readers what is in the holes. Felix takes the first, because the second lets every internal entry leak into a number clients keep, and it ties a publish's offsets to how many entries it takes. Kafka readers already step over offsets taken by transaction markers and by compaction, so a gap alone will not surprise anyone who has read a partition.
 
-Separating the two numbers moved the risk. The mapping has to be right after every failure, so every bound a re-form uses has an offset form as well as an index form, and the TLA+ models check that a new epoch never starts below an offset an earlier one handed out. In return, a gap now means something: the broker says why it is there, or it is a drop.
+Separating the two numbers moved the risk. The mapping has to be right after every failure, so every bound a re-form uses has an offset form as well as an index form, and the TLA+ models check that a new epoch never starts below an offset an earlier one handed out. In return, a gap means something: the broker says why it is there, or it is a drop.
 
 The wire format for the count and the reasons is in the [protocol docs](https://github.com/GetFelix/felix/blob/main/docs/protocol.md#offsets-that-hold-no-event), and the overflow policies that cause real drops are in the [broker configuration docs](https://github.com/GetFelix/felix/blob/main/docs/broker-config.md).
