@@ -1,7 +1,7 @@
 +++
 title = "The rent on a Raft group"
 description = "With one Raft group per shard, a broker hosts thousands of them, and the timers, heartbeats, elections, memory, files and fsyncs that cost nothing for one group add up fast. This post covers where that cost hid in Felix and what we did about each part."
-date = 2026-12-16
+date = 2026-12-22
 slug = "the-rent-on-a-raft-group"
 path = "blog/the-rent-on-a-raft-group.html"
 
