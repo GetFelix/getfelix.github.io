@@ -1,7 +1,7 @@
 +++
 title = "How Felix finds its bugs before you do"
 description = "Felix cuts the power on its own storage from a seed, keeps a broken twin beside each TLA+ model, has a second reader try to break each change, and treats a flaky test as a bug report. This post gives a real case from each, and the rule that ties them together."
-date = 2026-12-18
+date = 2027-01-05
 slug = "model-checked-broker"
 path = "blog/model-checked-broker.html"
 
