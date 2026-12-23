@@ -151,6 +151,19 @@
   margin-top: 38px;
 }
 
+/* The film: colours and spacing for film.css. The play button sits on the
+   still, which is dark in every theme, so its colours don't follow the theme. */
+.film {
+  --film-accent: hsl(192, 85%, 55%);
+  --film-on-accent: #02161c;
+  --film-focus: var(--accent-text);
+  --film-line: var(--line-strong);
+  --film-radius: var(--radius);
+  --film-shadow: var(--shadow-lg);
+  --film-lift: clamp(36px, 5vw, 60px);
+  --film-gap: clamp(64px, 8vw, 104px);
+}
+
 /* Why */
 .why {
   overflow: hidden;

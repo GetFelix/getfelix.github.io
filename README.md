@@ -24,6 +24,7 @@ The site for [Felix](https://github.com/GetFelix/felix). The blog is built with
 | `cards/` | The illustration shown on each post's card in the list. |
 | `templates/` | The blog's page shell, header, footer, cards, feed and sitemap. |
 | `static/assets/img/felix-yarn.svg` | The full logo: the cat batting a ball of yarn, with the wordmark. The home page hero carries an animated inline copy of it (styles in `static/assets/home.css`; it plays once, then the arm and yarn ball swing every 7 to 11 s while the logo is on screen); the PNG and WebP files beside it are exports for places that can't use SVG. The nav and favicon keep the head mark. |
+| `static/assets/film.css`, `film.js`, `img/film/` | The film under the home page hero. Its YouTube address goes in the `href` of `.film-link` in `static/index.html`; while that is empty the film is not shown. The still is ours, and YouTube is only contacted when someone presses play. ninelives.getfelix.dev has identical copies of the two files, so change both together. |
 | `.github/scripts/notfound_art.py` | Writes the animated figure into `static/404.html`. Change the drawing or its timing there and rerun it; don't edit the generated markup by hand. |
 
 ## Preview
