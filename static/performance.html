@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Felix performance: measured throughput and latency</title>
-<meta name="description" content="Felix 0.6.0 on one broker: 4.4 GB/s acked with nothing lost, 1.4 GB/s fsynced, and 0.31 ms for one fsynced publish.">
+<meta name="description" content="Felix 0.8.0 beside 0.6.2 and NATS JetStream on the same VMs: acked and fsynced throughput on one broker, and three fsynced copies on three brokers.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#dde1e0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#050a12" media="(prefers-color-scheme: dark)">
@@ -16,7 +16,7 @@
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Felix">
 <meta property="og:title" content="Felix performance: measured throughput and latency">
-<meta property="og:description" content="One Felix broker: 4.4 GB/s acked with nothing lost, 1.4 GB/s fsynced, and 0.31 ms for one fsynced publish.">
+<meta property="og:description" content="Felix 0.8.0 beside 0.6.2 and NATS JetStream on the same VMs: acked and fsynced throughput on one broker, and three fsynced copies on three brokers.">
 <meta property="og:url" content="https://getfelix.dev/performance.html">
 <meta property="og:image" content="https://getfelix.dev/assets/img/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -97,13 +97,14 @@
         <div class="section-head">
           <span class="eyebrow"><picture><source srcset="/assets/img/felix-mark-96.webp" type="image/webp"><img src="/assets/img/felix-mark-96.png" alt="" width="22" height="22"></picture>Performance</span>
           <h1 id="perf-page-title">Throughput and latency</h1>
-          <p>One Felix broker accepts 4.4 GB/s with every message acknowledged, writes 1.4 GB/s fsynced to disk, and acknowledges a single fsynced publish in 0.31 ms, about a third of a millisecond. Three 4-core brokers keep three fsynced copies of every durable record at 656 MB/s. Every number here comes from the <a href="https://docs.getfelix.dev/features/v060-performance/">v0.6.0 performance write-up</a>, which has the exact conditions and how to reproduce them.</p>
+          <p>One Felix 0.8.0 broker accepts <span class="todo" data-n="one-mem-4k-gbs">TODO-08</span> GB/s with every message acknowledged and writes <span class="todo" data-n="one-dur-4k-gbs">TODO-08</span> GB/s fsynced to disk. Three 4-core brokers keep three fsynced copies of every durable record at <span class="todo" data-n="three-dur-4k-mbs">TODO-08</span> MB/s. Felix 0.6.2 and NATS JetStream ran on the same VMs for comparison. The latency of a single broker was last measured on 0.6.0 and is marked that way.</p>
         </div>
         <nav class="page-toc" aria-label="On this page">
         <a href="#performance"><span class="n" aria-hidden="true">1</span>Measured on one broker</a>
-        <a href="#latency-regimes"><span class="n" aria-hidden="true">2</span>Idle and saturated latency</a>
-        <a href="#against-nats"><span class="n" aria-hidden="true">3</span>Against NATS JetStream</a>
-        <a href="#cluster"><span class="n" aria-hidden="true">4</span>Three brokers, three copies</a>
+        <a href="#against-nats"><span class="n" aria-hidden="true">2</span>Against NATS JetStream</a>
+        <a href="#cluster"><span class="n" aria-hidden="true">3</span>Three brokers, three copies</a>
+        <a href="#cluster-memory"><span class="n" aria-hidden="true">4</span>In memory on three brokers</a>
+        <a href="#latency-regimes"><span class="n" aria-hidden="true">5</span>One-broker latency (0.6.0)</a>
         </nav>
       </div>
       <figure class="intro-fig">
@@ -117,59 +118,278 @@
       <div class="section-head reveal">
         <span class="eyebrow">Single broker</span>
         <h2 id="perf-title">Measured on one broker</h2>
-        <p>Felix 0.6.0 on one cloud VM broker (8 vCPU, local NVMe drives), driven by 4 load generators in the same region over QUIC with TLS. "Durable" means the broker fsyncs before it acks. The release build was re-measured and matched these numbers, batched throughput within about 1% and latency within about 5%, except the small fire-and-forget cell, which came out lower. Each card links to the table it comes from.</p>
-        <span class="perf-status">0.6.0 · one broker · QUIC with TLS</span>
+        <p>Felix 0.8.0 on one cloud VM broker (8 vCPU, local NVMe drives), driven by 4 load generators in the same region over QUIC with TLS. "Durable" means the broker fsyncs before it acks. Each shape ran twice, and each figure is the mean of the two trials.</p>
+        <span class="perf-status">0.8.0 · one broker · QUIC with TLS</span>
       </div>
 
       <div class="perf-stats">
-        <a class="stat reveal" href="https://docs.getfelix.dev/features/v060-performance/#lossless-throughput-and-why-fire-and-forget-trailed-acked">
-          <p class="stat-value">4.4<span class="unit">GB/s</span></p>
-          <h3>Acked, nothing lost</h3>
-          <p class="stat-note">4 KiB messages in batches of 64, in memory. Every publish acknowledged and nothing shed: 1.07 million messages a second.</p>
-          <span class="stat-src">Lossless throughput</span>
+        <a class="stat reveal" href="#one-broker-versions">
+          <p class="stat-value"><span class="todo" data-n="one-mem-4k-gbs">TODO-08</span><span class="unit">GB/s</span></p>
+          <h3>Acked, in memory</h3>
+          <p class="stat-note">4 KiB messages in batches of 64. The broker acknowledged every publish: <span class="todo" data-n="one-mem-4k-mmsg">TODO-08</span> million messages a second.</p>
+          <span class="stat-src">Beside 0.6.2</span>
         </a>
-        <a class="stat reveal" style="--d:.06s" href="https://docs.getfelix.dev/features/v060-performance/#throughput-by-shape">
-          <p class="stat-value">1.4<span class="unit">GB/s</span></p>
+        <a class="stat reveal" style="--d:.06s" href="#one-broker-versions">
+          <p class="stat-value"><span class="todo" data-n="one-dur-4k-gbs">TODO-08</span><span class="unit">GB/s</span></p>
           <dl class="stat-vs">
-            <div><dt>Felix, fsynced</dt><dd>1,399<span class="unit">MB/s</span></dd></div>
-            <div><dt>Raw disk, <code>fio</code></dt><dd>1,414<span class="unit">MB/s</span></dd></div>
+            <div><dt>Felix, fsynced</dt><dd><span class="todo" data-n="one-dur-4k-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
+            <div><dt>Raw disk, <code>fio</code></dt><dd><span class="todo" data-n="one-fio-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
           </dl>
-          <div class="stat-meter" style="--v:1399;--max:1414" role="img" aria-label="Felix 1,399 MB/s against the disk's 1,414 MB/s measured by fio">
-            <span class="stat-meter-track"><i></i></span>
+          <div class="stat-meter" aria-hidden="true">
+            <span class="stat-meter-track"><i data-bar="one-disk-bar" style="--v:TODO-08;--max:100"></i></span>
           </div>
-          <p class="stat-sub">99% of what the disk can do with an fsync per write</p>
+          <p class="stat-sub"><span class="todo" data-n="one-disk-pct">TODO-08</span>% of the disk's rate with an fsync per write</p>
           <h3>Durable, fsync before every ack</h3>
-          <p class="stat-note">Each 4 KiB batch of 64 is fsynced to NVMe before the ack. The disk itself manages 1,414 MB/s with an fsync per write (<code>fio</code>), so Felix is limited by the disk, not the broker.</p>
-          <span class="stat-src">Throughput by shape</span>
+          <p class="stat-note">4 KiB messages in batches of 64, each batch fsynced to NVMe before its ack. <code>fio</code> writes the same 256 KiB at a time and syncs after each write.</p>
+          <span class="stat-src">Beside 0.6.2</span>
         </a>
-        <a class="stat reveal" style="--d:.12s" href="https://docs.getfelix.dev/features/v060-performance/#unloaded-latency">
-          <dl class="stat-pcts" aria-label="Ack latency in milliseconds">
-            <div><dt>p50</dt><dd>0.31<span class="unit">ms</span></dd></div>
-            <div><dt>p99</dt><dd>0.39<span class="unit">ms</span></dd></div>
-            <div><dt>p999</dt><dd>0.44<span class="unit">ms</span></dd></div>
-          </dl>
-          <h3>One fsynced publish, acknowledged</h3>
-          <p class="stat-note">A 256 B durable publish, fsynced before the ack, with one in flight. Even the slowest in a thousand stays under half a millisecond. In memory, p50 is 0.16 ms.</p>
-          <span class="stat-src">Unloaded latency</span>
-        </a>
-        <a class="stat reveal" style="--d:.06s" href="https://docs.getfelix.dev/features/v060-performance/#throughput-by-shape">
-          <p class="stat-value">8.78<span class="unit">M messages/s</span></p>
+        <a class="stat reveal" style="--d:.12s" href="#one-broker-versions">
+          <p class="stat-value"><span class="todo" data-n="one-mem-256-mmsg">TODO-08</span><span class="unit">M messages/s</span></p>
           <h3>Small messages, acked</h3>
-          <p class="stat-note">256 B messages in batches of 64, in memory, every batch acknowledged: 2.2 GB/s of payload. Batching lifts the small-message rate 22 times over one message per request.</p>
-          <span class="stat-src">Throughput by shape</span>
+          <p class="stat-note">256 B messages in batches of 64, in memory, every batch acknowledged: <span class="todo" data-n="one-mem-256-gbs">TODO-08</span> GB/s of payload.</p>
+          <span class="stat-src">Beside 0.6.2</span>
+        </a>
+        <a class="stat reveal" style="--d:.06s" href="#one-broker-versions">
+          <p class="stat-value"><span class="todo" data-n="one-mem-256-b1-kmsg">TODO-08</span><span class="unit">K messages/s</span></p>
+          <h3>One message per request</h3>
+          <p class="stat-note">256 B messages sent without batching, in memory, each one acknowledged. In batches of 64 the broker takes <span class="todo" data-n="one-batching-x">TODO-08</span> times as many.</p>
+          <span class="stat-src">Beside 0.6.2</span>
         </a>
         <a class="stat reveal" style="--d:.12s" href="#against-nats">
-          <p class="stat-value">1.8–3.5×<span class="unit">vs JetStream</span></p>
-          <h3>Faster on durable writes</h3>
-          <p class="stat-note">Against NATS JetStream on the same VMs, both fsyncing every write before the ack, for single messages and for 4 KiB batches. Core NATS is faster at fire-and-forget.</p>
+          <p class="stat-value"><span class="todo" data-n="nats-dur-4k-x">TODO-08</span><span class="unit">× JetStream</span></p>
+          <h3>Durable batches, against NATS</h3>
+          <p class="stat-note">Felix's rate divided by NATS JetStream's on the same VMs, 4 KiB messages in batches of 64, both fsyncing before the ack. NATS's benchmark tool keeps one batch in flight per publisher and Felix's keeps 64. For 256 B messages it is <span class="todo" data-n="nats-dur-256-x">TODO-08</span>×.</p>
           <span class="stat-src">Against NATS JetStream</span>
         </a>
       </div>
 
-      <figure class="perf-chart reveal" style="--d:.1s">
+      <figure class="perf-chart reveal" id="one-broker-versions" style="--d:.1s">
         <figcaption>
-          <h3>Latency, one publish in flight</h3>
-          <p>256 B messages, median of three runs. The solid bar is p50 and the tint runs to p99. Delivery is when a subscriber on the stream receives the message; a durable message is delivered only once it is durable.</p>
+          <h3>0.8.0 beside 0.6.2, one broker</h3>
+          <p>Acked payload, 64 requests in flight per publisher. The percentage is the change from 0.6.2 to 0.8.0. Each pair of bars is scaled to the larger of the two, so compare bars within a pair only.</p>
+        </figcaption>
+        <div class="lat-group">
+          <span class="lat-mode">In memory, 4 KiB, batches of 64 <span class="cmp-note"><span class="todo" data-n="one-mem-4k-change">TODO-08</span></span></span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-mem-4k-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-4k-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-mem-4k-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-4k-old-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <div class="lat-group">
+          <span class="lat-mode">In memory, 256 B, batches of 64 <span class="cmp-note"><span class="todo" data-n="one-mem-256-change">TODO-08</span></span></span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-mem-256-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-256-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-mem-256-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-256-old-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <div class="lat-group">
+          <span class="lat-mode">In memory, 256 B, one per request <span class="cmp-note"><span class="todo" data-n="one-mem-256-b1-change">TODO-08</span></span></span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-mem-256-b1-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-256-b1-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-mem-256-b1-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-256-b1-old-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <div class="lat-group">
+          <span class="lat-mode">Durable, 4 KiB, batches of 64 <span class="cmp-note"><span class="todo" data-n="one-dur-4k-change">TODO-08</span></span></span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-dur-4k-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-dur-4k-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-dur-4k-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-dur-4k-old-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <div class="lat-group">
+          <span class="lat-mode">Durable, 256 B, batches of 64 <span class="cmp-note"><span class="todo" data-n="one-dur-256-change">TODO-08</span></span></span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-dur-256-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-dur-256-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-dur-256-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-dur-256-old-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <p class="perf-foot">Each version was driven by its own release's load generator in the client mode that generator uses by default, because neither release's client can talk to the other's broker. The 0.6.2 generator gives each of the 64 publishers its own pooled client. The 0.8.0 generator runs the cluster client, one per generator. The change between versions therefore includes the change of client.</p>
+      </figure>
+
+      <figure class="perf-chart reveal" id="conditions" style="--d:.1s">
+        <figcaption>
+          <h3>Conditions</h3>
+          <p>These hold for every rate in the comparisons of 0.8.0 with 0.6.2, on one broker and on three.</p>
+        </figcaption>
+        <ul class="perf-cond">
+          <li>The 0.8.0 broker and load generator were built from commit <code><span class="todo" data-n="build-080">TODO-08</span></code>, and the 0.6.2 ones from the <code>v0.6.2</code> tag. The two versions alternated on the same VMs: 0.6.2, 0.8.0, 0.8.0, 0.6.2.</li>
+          <li>64 publishers on 4 generators kept 64 requests in flight each for 90 seconds, with keys spread over every shard: 48 shards on one broker, 12 on three.</li>
+          <li>A rate is the payload the brokers accepted in the median second of a trial, leaving out its start and end.</li>
+          <li>Three broker settings differ from the defaults, the same in both versions: in-memory publishes are also acked only after the write, a publish waits for room in a full queue instead of being dropped, and storage uses io_uring.</li>
+        </ul>
+        <p class="perf-foot">The <a href="https://github.com/GetFelix/felix/blob/main/scripts/perf/cloud/README.md">benchmark harness</a> has the VM sizes, every setting and the commands to repeat the run.</p>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="against-nats" aria-labelledby="nats-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="eyebrow">Comparison</span>
+        <h2 id="nats-title">Against NATS JetStream</h2>
+        <p>NATS server 2.15.0 ran on the same single-broker VMs with TLS, 64 publishers, the same payloads and one unreplicated copy, alternating with Felix 0.8.0 and its cluster client, one per generator. NATS used 48 streams, as many as Felix has shards. In the 0.6.0 comparison, NATS's rate at 48, 96 and 192 streams was within 2%.</p>
+        <p>The two systems are built differently, so no pair is an exact match. The notes under the chart say where each one still differs.</p>
+        <span class="perf-status">0.8.0 · NATS 2.15.0 · one broker each</span>
+      </div>
+      <figure class="perf-chart reveal">
+        <figcaption>
+          <h3>Payload rate, batches of 64</h3>
+          <p>Mean of two trials each. The multiple is Felix's rate divided by NATS's, so a value under 1 means NATS was faster. Each pair of bars is scaled to the larger of the two.</p>
+        </figcaption>
+        <div class="lat-group">
+          <span class="lat-mode">Durable, 4 KiB <span class="cmp-note"><span class="todo" data-n="nats-dur-4k-x">TODO-08</span>×</span></span>
+          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-dur-4k-felix-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-dur-4k-felix-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-dur-4k-nats-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-dur-4k-nats-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <div class="lat-group">
+          <span class="lat-mode">Durable, 256 B <span class="cmp-note"><span class="todo" data-n="nats-dur-256-x">TODO-08</span>×</span></span>
+          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-dur-256-felix-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-dur-256-felix-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-dur-256-nats-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-dur-256-nats-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <div class="lat-group">
+          <span class="lat-mode">In memory, 4 KiB <span class="cmp-note"><span class="todo" data-n="nats-mem-4k-x">TODO-08</span>×</span></span>
+          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-mem-4k-felix-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-mem-4k-felix-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-mem-4k-nats-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-mem-4k-nats-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <div class="lat-group">
+          <span class="lat-mode">In memory, 256 B <span class="cmp-note"><span class="todo" data-n="nats-mem-256-x">TODO-08</span>×</span></span>
+          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-mem-256-felix-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-mem-256-felix-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-mem-256-nats-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-mem-256-nats-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <ul class="perf-cond">
+          <li>Durable: both fsync before the ack (<code>sync_interval: always</code> on NATS). <code>nats bench</code> keeps one atomic batch in flight per publisher, while Felix keeps 64 and shares an fsync among the writes that are waiting. Part of the ratio is that difference in the benchmark tools.</li>
+          <li>In memory: neither touches the disk, and both keep only the newest 1,024 records of a shard or stream. NATS had 16 batches in flight per publisher and Felix 64. The NATS rate is what its streams stored; the Felix rate is what the broker accepted.</li>
+        </ul>
+        <p class="perf-foot">Other pairs were measured only on Felix 0.6.0. Core NATS was 1.34 to 1.39 times faster than Felix at fire-and-forget, where it discards messages nobody is subscribed to. Felix was 1.8 to 3.3 times faster for durable messages sent one per request and 1.2 times for the same in memory. With periodic fsync, every 250 ms on Felix and every 2 minutes on NATS, Felix was 1.25 times faster at 4 KiB and 9.5 times at 256 B. The <a href="https://docs.getfelix.dev/features/v060-performance/#how-each-comparison-is-matched-and-where-it-still-differs">0.6.0 write-up</a> says how each pair was matched.</p>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="cluster" aria-labelledby="cluster-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="eyebrow">Cluster</span>
+        <h2 id="cluster-title">Three brokers, three copies</h2>
+        <p>On a durable <code>Quorum</code> stream with a replication factor of 3, every record is written to all three brokers and each broker fsyncs its copy. The publisher gets its ack once two of the three have fsynced, so an acknowledged record survives the loss of any one broker, and the third copy follows. Each stream's shard leaders are spread evenly over the brokers, so every broker carries its share of the writes.</p>
+        <p>Felix 0.8.0 on three cloud VM brokers (4 vCPU, local NVMe drives each), one in each of three availability zones, driven by 4 load generators over QUIC with TLS. Each figure is the mean of two trials.</p>
+        <span class="perf-status">0.8.0 · three brokers · durable, replication factor 3</span>
+      </div>
+
+      <div class="perf-stats">
+        <a class="stat reveal" href="#cluster-versions">
+          <p class="stat-value"><span class="todo" data-n="three-dur-4k-mbs">TODO-08</span><span class="unit">MB/s</span></p>
+          <dl class="stat-vs">
+            <div><dt>Each broker appends</dt><dd><span class="todo" data-n="three-append-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
+            <div><dt>Its raw disk, <code>fio</code></dt><dd><span class="todo" data-n="three-fio-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
+          </dl>
+          <div class="stat-meter" aria-hidden="true">
+            <span class="stat-meter-track"><i data-bar="three-disk-bar" style="--v:TODO-08;--max:100"></i></span>
+          </div>
+          <p class="stat-sub"><span class="todo" data-n="three-disk-pct">TODO-08</span>% of each broker's disk</p>
+          <h3>Durable, three fsynced copies</h3>
+          <p class="stat-note">4 KiB messages in batches of 64. Every broker stores every record, so each disk writes the whole stream. The disk figures are means over the three brokers.</p>
+          <span class="stat-src">Beside 0.6.2</span>
+        </a>
+        <a class="stat reveal" style="--d:.06s" href="#cluster-versions">
+          <p class="stat-value"><span class="todo" data-n="three-dur-256-mmsg">TODO-08</span><span class="unit">M messages/s</span></p>
+          <h3>Small durable messages</h3>
+          <p class="stat-note">256 B messages in batches of 64, three fsynced copies of each: <span class="todo" data-n="three-dur-256-mbs">TODO-08</span> MB/s of payload.</p>
+          <span class="stat-src">Beside 0.6.2</span>
+        </a>
+        <a class="stat reveal" style="--d:.12s" href="#cluster-latency">
+          <dl class="stat-pcts two" aria-label="Ack latency in milliseconds">
+            <div><dt>p50</dt><dd><span class="todo" data-n="three-lat-p50">TODO-08</span><span class="unit">ms</span></dd></div>
+            <div><dt>p99</dt><dd><span class="todo" data-n="three-lat-p99">TODO-08</span><span class="unit">ms</span></dd></div>
+          </dl>
+          <h3>One replicated publish, acknowledged</h3>
+          <p class="stat-note">A 256 B durable publish with one in flight, acked once two brokers in different zones have fsynced it.</p>
+          <span class="stat-src">Beside 0.6.2</span>
+        </a>
+      </div>
+
+      <figure class="perf-chart reveal" id="cluster-versions" style="--d:.1s">
+        <figcaption>
+          <h3>0.8.0 beside 0.6.2, three fsynced copies</h3>
+          <p>Acked payload, batches of 64. The 0.6.2 client uses only one of each broker's two listeners, and the 0.8.0 client uses both. The 0.6.2 bars show what that release's client gets, which may be less than its brokers could take. Each pair of bars is scaled to the larger of the two.</p>
+        </figcaption>
+        <div class="lat-group">
+          <span class="lat-mode">Durable, 4 KiB</span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="three-dur-4k-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-dur-4k-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="three-dur-4k-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-dur-4k-old-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <div class="lat-group">
+          <span class="lat-mode">Durable, 256 B</span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="three-dur-256-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-dur-256-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="three-dur-256-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-dur-256-old-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <p class="perf-foot">Each version was driven by its own release's load generator, both with the cluster client, one per generator, which sends each publish to its shard's leader. The ack also differs slightly. Both versions wait for two fsynced copies out of three. In 0.6.2 one of the two is always the leader's, and in 0.8.0 any two count. The other <a href="#conditions">conditions</a> are the same as on one broker.</p>
+      </figure>
+
+      <figure class="perf-chart reveal" id="cluster-latency" style="--d:.1s">
+        <figcaption>
+          <h3>Ack latency, three fsynced copies</h3>
+          <p>256 B messages, one publisher with one publish in flight, sent to a shard whose leader is in the load generator's zone. With one publish in flight, the listener difference above does not limit either version.</p>
+        </figcaption>
+        <div class="table-scroll">
+          <table class="perf-table">
+            <thead><tr><th scope="col">Version</th><th scope="col">Ack p50</th><th scope="col">Ack p99</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">0.8.0</th><td><span class="todo" data-n="three-lat-p50">TODO-08</span> ms</td><td><span class="todo" data-n="three-lat-p99">TODO-08</span> ms</td></tr>
+              <tr><th scope="row">0.6.2</th><td><span class="todo" data-n="three-lat-old-p50">TODO-08</span> ms</td><td><span class="todo" data-n="three-lat-old-p99">TODO-08</span> ms</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="cluster-memory" aria-labelledby="cluster-memory-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="eyebrow">Cluster</span>
+        <h2 id="cluster-memory-title">In memory on three brokers</h2>
+        <p>An in-memory stream keeps one copy of each record, on its shard's leader. Nothing is replicated or fsynced, whatever the stream's replication factor, so losing a broker loses the records it held. The shards are spread over the same three brokers, and the publisher gets its ack once the leader has the record.</p>
+        <span class="perf-status">0.8.0 · three brokers · in memory, one copy</span>
+      </div>
+
+      <div class="perf-stats pair">
+        <a class="stat reveal" href="#cluster-memory-versions">
+          <p class="stat-value"><span class="todo" data-n="three-mem-4k-gbs">TODO-08</span><span class="unit">GB/s</span></p>
+          <h3>4 KiB messages, one copy</h3>
+          <p class="stat-note">Batches of 64, every batch acknowledged, summed over the three brokers.</p>
+          <span class="stat-src">Beside 0.6.2</span>
+        </a>
+        <a class="stat reveal" style="--d:.06s" href="#cluster-memory-versions">
+          <p class="stat-value"><span class="todo" data-n="three-mem-256-mmsg">TODO-08</span><span class="unit">M messages/s</span></p>
+          <h3>256 B messages, one copy</h3>
+          <p class="stat-note">Batches of 64, every batch acknowledged: <span class="todo" data-n="three-mem-256-gbs">TODO-08</span> GB/s of payload.</p>
+          <span class="stat-src">Beside 0.6.2</span>
+        </a>
+      </div>
+
+      <figure class="perf-chart reveal" id="cluster-memory-versions" style="--d:.1s">
+        <figcaption>
+          <h3>0.8.0 beside 0.6.2, one copy in memory</h3>
+          <p>Acked payload, batches of 64. As above, the 0.6.2 client uses only one of each broker's two listeners, so its bars show what that client gets, which may be less than its brokers could take. Each pair of bars is scaled to the larger of the two.</p>
+        </figcaption>
+        <div class="lat-group">
+          <span class="lat-mode">In memory, 4 KiB</span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="three-mem-4k-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-mem-4k-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="three-mem-4k-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-mem-4k-old-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <div class="lat-group">
+          <span class="lat-mode">In memory, 256 B</span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="three-mem-256-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-mem-256-mbs">TODO-08</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="three-mem-256-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-mem-256-old-mbs">TODO-08</span> MB/s</span></div>
+        </div>
+        <p class="perf-foot">Each version was driven by its own release's load generator with the cluster client, one per generator.</p>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="latency-regimes" aria-labelledby="regimes-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="eyebrow">Latency</span>
+        <h2 id="regimes-title">One-broker latency, measured on 0.6.0</h2>
+        <p>Single-broker latency was not measured again for 0.8.0. The figures in this section are from Felix 0.6.0, on the same type of broker VM.</p>
+        <p>With few publishes in flight, 0.6.0 acks in well under a millisecond. At full throughput, with thousands outstanding, acks wait in line: the wait is the work outstanding divided by the rate it completes, as Little's law predicts, and the measured p50s land close to that prediction. <a href="https://docs.getfelix.dev/features/v060-performance/#two-kinds-of-latency">Two kinds of latency</a> works through the numbers.</p>
+        <span class="perf-status">0.6.0 · one broker · QUIC with TLS</span>
+      </div>
+      <figure class="perf-chart reveal">
+        <figcaption>
+          <h3>Latency, one publish in flight (0.6.0)</h3>
+          <p>256 B messages, median of three trials. The solid bar is p50 and the tint runs to p99. Delivery is when a subscriber on the stream receives the message; a durable message is delivered only once it is durable.</p>
         </figcaption>
         <div class="lat-group">
           <span class="lat-mode">In memory</span>
@@ -190,100 +410,13 @@
         <p class="perf-foot">The fsync costs about 0.13 ms at 256 B. The tail stays tight: p999 is within 50% of p50 in every row. <a href="https://docs.getfelix.dev/features/v060-performance/#unloaded-latency">Unloaded latency</a> has 4 KiB too.</p>
       </figure>
 
-      <figure class="perf-chart perf-img reveal" style="--d:.1s">
-        <figcaption>
-          <h3>Acked throughput by shape</h3>
-          <p>Batches of 64 lift 256 B messages from 102 MB/s to 2.2 GB/s in memory, and durable 4 KiB and 64 KiB batches run at the disk's fsync rate. <a href="https://docs.getfelix.dev/features/v060-performance/#throughput-by-shape">Throughput by shape</a> has every cell.</p>
-        </figcaption>
-        <img src="/assets/img/perf/throughput.svg" width="648" height="317" loading="lazy" alt="Acked payload throughput on a log scale for in-memory and durable streams: batch 1 and 64 at 256 B and 4 KiB, batch 64 at 64 KiB, with the disk's fsync rate as a dotted line. Batch 64 lifts 256 B in-memory from 102 MB/s to 2.2 GB/s and durable from 53 to 482 MB/s; durable 4 KiB and 64 KiB batches sit on the disk line at 1.4 and 1.5 GB/s.">
-      </figure>
-
-    </div>
-  </section>
-
-  <section class="section" id="latency-regimes" aria-labelledby="regimes-title">
-    <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Latency</span>
-        <h2 id="regimes-title">Fast when idle, predictable when saturated</h2>
-        <p>With few publishes in flight, Felix acks in well under a millisecond. Push it to full throughput with thousands outstanding and acks wait in line for their turn: the wait is the work outstanding divided by the rate it completes, as Little's law predicts, and the measured p50s land on that prediction. Keep few requests in flight for sub-millisecond acks, or many for throughput. <a href="https://docs.getfelix.dev/features/v060-performance/#two-kinds-of-latency">Two kinds of latency</a> works through the numbers.</p>
-      </div>
       <figure class="perf-chart perf-img reveal">
         <figcaption>
-          <h3>Ack latency against publishes outstanding</h3>
+          <h3>Ack latency against publishes outstanding (0.6.0)</h3>
           <p>With one publish outstanding, latency is service time: 0.16 to 0.38 ms. Every point to the right is queueing, and sits close to the cross that Little's law predicts from throughput alone.</p>
         </figcaption>
         <img src="/assets/img/perf/latency-regimes.svg" width="648" height="346" loading="lazy" alt="Ack latency p50 against the number of publishes outstanding, log-log, for in-memory and durable streams at 256 B and 4 KiB. Every line rises from 0.16 to 0.38 ms with one publish outstanding to 10 to 49 ms with 4,096, and each loaded point sits close to Little's law's prediction.">
       </figure>
-    </div>
-  </section>
-
-  <section class="section" id="against-nats" aria-labelledby="nats-title">
-    <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Comparison</span>
-        <h2 id="nats-title">Against NATS JetStream</h2>
-        <p>NATS ran tuned, on the same VMs, with the same 64 publishers and payloads, interleaved with Felix. With both fsyncing every write before the ack, Felix is 1.8 to 3.5 times faster for single messages and for 4 KiB batches, and 14.8 times for batches of 256 B messages. With periodic fsync on both sides it is 1.25 times faster at 4 KiB and 9.5 times at 256 B, and 1.2 times in memory. Core NATS is 1.34 to 1.39 times faster at fire-and-forget, where it discards messages nobody is subscribed to.</p>
-        <p>The two systems are built differently, so no pair is an exact match. Read each ratio with <a href="https://docs.getfelix.dev/features/v060-performance/#how-each-pair-is-matched-and-where-it-still-differs">where it still differs</a>. The 14.8× durable batch pair is partly the benchmark tool: <code>nats bench</code> sends one atomic batch at a time, while Felix keeps 64 in flight. Full results are in <a href="https://docs.getfelix.dev/features/v060-performance/#felix-against-nats-jetstream">Felix against NATS JetStream</a>.</p>
-      </div>
-      <figure class="perf-chart perf-img reveal">
-        <figcaption>
-          <h3>Felix rate divided by NATS rate</h3>
-          <p>Ten pairs, payload at the server, log scale centred on 1×. Each bar names the pair's main caveat.</p>
-        </figcaption>
-        <img src="/assets/img/perf/nats.svg" width="648" height="374" loading="lazy" alt="Felix's payload rate divided by NATS JetStream's for ten pairs on a log scale centred on 1×. Felix is faster in every acked and durable pair, from 1.19× to 14.8×; core NATS is faster for fire-and-forget, by 1.34× and 1.39×. Each bar names the pair's main caveat.">
-      </figure>
-    </div>
-  </section>
-
-  <section class="section" id="cluster" aria-labelledby="cluster-title">
-    <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Cluster</span>
-        <h2 id="cluster-title">Three brokers, three copies</h2>
-        <p>On a durable <code>Quorum</code> stream with a replication factor of 3, every record is written to all three brokers and each broker fsyncs its copy. The publisher gets its ack once the shard's leader and at least one follower have fsynced, so an acknowledged record is already on two disks, and the third copy follows. Each stream's shard leaders are spread evenly over the brokers, so every broker carries its share of the writes. Each card links to the table it comes from.</p>
-        <p>Felix 0.6.0 release build on three cloud VM brokers (4 vCPU, local NVMe drives each), one in each of three availability zones, driven by 4 load generators over QUIC with TLS.</p>
-        <span class="perf-status">0.6.0 · three brokers · replication factor 3</span>
-      </div>
-
-      <div class="perf-stats">
-        <a class="stat reveal" href="https://docs.getfelix.dev/features/v060-performance/#cluster-throughput">
-          <p class="stat-value">656<span class="unit">MB/s</span></p>
-          <dl class="stat-vs">
-            <div><dt>Each broker appends</dt><dd>661<span class="unit">MB/s</span></dd></div>
-            <div><dt>Its raw disk, <code>fio</code></dt><dd>731<span class="unit">MB/s</span></dd></div>
-          </dl>
-          <div class="stat-meter" style="--v:661;--max:731" role="img" aria-label="Each broker appends 661 MB/s to its log against its disk's 731 MB/s measured by fio, 90%">
-            <span class="stat-meter-track"><i></i></span>
-          </div>
-          <p class="stat-sub">90% of each broker's disk</p>
-          <h3>Durable, three fsynced copies</h3>
-          <p class="stat-note">4 KiB batches of 64. Every broker stores every record, so each disk writes the whole stream; a write is acknowledged once two of the three have fsynced it. 256 B batches of 64 run at 475 MB/s, 1.86 million messages a second.</p>
-          <span class="stat-src">Cluster throughput</span>
-        </a>
-        <a class="stat reveal" style="--d:.06s" href="https://docs.getfelix.dev/features/v060-performance/#cluster-throughput">
-          <p class="stat-value">4.6<span class="unit">GB/s</span></p>
-          <h3>In memory, across the cluster</h3>
-          <p class="stat-note">4 KiB batches of 64, acked. An in-memory stream keeps one copy of each record, on its shard's leader, and the shards are spread over the three brokers. Three 4-core brokers move more than the single 8-core broker's 4.4 GB/s.</p>
-          <span class="stat-src">Cluster throughput</span>
-        </a>
-        <a class="stat reveal" style="--d:.12s" href="https://docs.getfelix.dev/features/v060-performance/#forwarding">
-          <p class="stat-value">4.4×<span class="unit">with Client</span></p>
-          <h3>Straight to the right broker</h3>
-          <p class="stat-note"><code>Client</code> sends each publish to its shard's owner. Through any broker, two in three publishes take an extra hop: durable 256 B batches run 4.4 times slower and in-memory ones 2.4 times, and one in-memory publish in flight acks in 0.83 ms instead of 0.45 ms.</p>
-          <span class="stat-src">Forwarding</span>
-        </a>
-        <!-- TODO: RF=3 durable latency after finalizing (lease-free run) -->
-      </div>
-
-      <figure class="perf-chart perf-img reveal" style="--d:.1s">
-        <figcaption>
-          <h3>Straight to the owner against through any broker</h3>
-          <p>Payload with batches of 64, 64 in flight per publisher. A forwarded publish is decrypted and re-encrypted at every hop, and a durable one holds its shard until the quorum commits. <code>Client</code> avoids both. <a href="https://docs.getfelix.dev/features/v060-performance/#forwarding">Forwarding</a> has the numbers.</p>
-        </figcaption>
-        <img src="/assets/img/perf/rf3-forwarding.svg" width="648" height="288" loading="lazy" alt="Payload with batch 64, straight to each shard's owner against through any broker: in-memory 256 B 2.0 GB/s against 864 MB/s, in-memory 4 KiB 4.6 against 2.9 GB/s, durable 256 B 475 against 107 MB/s, durable 4 KiB 656 against 512 MB/s.">
-      </figure>
-
     </div>
   </section>
 

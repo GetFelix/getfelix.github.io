@@ -24,6 +24,7 @@ The site for [Felix](https://github.com/GetFelix/felix). The blog is built with
 | `cards/` | The illustration shown on each post's card in the list. |
 | `templates/` | The blog's page shell, header, footer, cards, feed and sitemap. |
 | `static/assets/img/felix-yarn.svg` | The full logo: the cat batting a ball of yarn, with the wordmark. The home page hero carries an animated inline copy of it (styles in `static/assets/home.css`; it plays once, then the arm and yarn ball swing every 7 to 11 s while the logo is on screen); the PNG and WebP files beside it are exports for places that can't use SVG. The nav and favicon keep the head mark. |
+| `.github/scripts/fill_performance.py` | Writes the measured figures into `static/performance.html` from a run of the cloud benchmark harness, and with `--check` compares them. `--table` lists the cell and column behind each figure. A figure still to be measured reads `TODO-08`; don't publish the page while one is left. |
 | `.github/scripts/notfound_art.py` | Writes the animated figure into `static/404.html`. Change the drawing or its timing there and rerun it; don't edit the generated markup by hand. |
 
 ## Preview
