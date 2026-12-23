@@ -36,6 +36,8 @@ A group that takes no writes for 5 s also slows down. Its leader heartbeats ever
 
 Ticking only due groups did not get idle CPU to nothing, because an idle group still heartbeats. On the group runtime (Linux, release build, three runtimes in one process as three brokers, RF 3, a 1 s idle heartbeat), 1,500 members cost 2.1% to 2.3% of a core per broker and 2,000 cost 2.8%. A profile put about nine tenths of that inside openraft: a heartbeat round wakes the leader's core task three times and each follower's once, and every wake rebuilds and republishes that member's metrics. That is a sensible design for a process with one group, where fresh metrics are worth a few microseconds. With thousands of groups it is most of the bill. A 2 s idle heartbeat brought it to 1.2%.
 
+That harness runs the Raft groups and little else, and a whole broker costs more. In one run per size on dedicated 16-vCPU hosts at RF 3, a Felix broker with 1,000 idle groups used 12.3% of a core, and one with 5,000 used 85.6%. The replication it replaced used 45.3% at 1,000. The rent came down a lot, but it did not go away.
+
 The lesson we would pass on: count wakes, not work. An idle group does almost nothing per wake, so the number of wakes is the whole cost.
 
 ## One envelope per peer
@@ -124,4 +126,4 @@ Batch per peer, and price the straggler. Batching couples groups, so pick how lo
 
 Multiply every default. Queue capacities, caches, file handles and flush threads that are right for one group are wrong for thousands, so give them a shared budget. And when the problem is in the library, fix it there. We reported the walking queues and sent that fix, and openraft's maintainer wrote most of the other changes above, often within days of a report with numbers.
 
-How many groups one broker should carry has to be measured, and this post cannot settle it. A ladder of group counts that reports a broker's base footprint plus a cost per group for memory, idle CPU, disk and files would answer it ([#2243](https://github.com/GetFelix/felix/issues/2243)). The rules behind everything above are in [per-shard Raft](https://github.com/GetFelix/felix/blob/main/docs/per-shard-raft.md), under "One timer for every group", "Group runtime" and "Heartbeats sent together".
+How many groups one broker should carry depends on its memory and on how much idle CPU you can spare. The [production guide](https://docs.getfelix.dev/deployment/production/) lists what we measured at each size. The rules behind everything above are in [per-shard Raft](https://github.com/GetFelix/felix/blob/main/docs/per-shard-raft.md), under "One timer for every group", "Group runtime" and "Heartbeats sent together".
