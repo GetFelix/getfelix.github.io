@@ -2,9 +2,9 @@
    lesson.js. */
 .lessons {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 16px;
-  max-width: 980px;
+  max-width: 700px;
   margin: 0 auto 56px;
 }
 .section-head:has(+ .lessons) {
