@@ -824,7 +824,7 @@ cleanup:
           <div class="card-body">
             <div class="card-title">
               <h3><a href="https://github.com/GetFelix/felix-canvas">felix-canvas</a></h3>
-              <span class="status ok"><!--release:felix-canvas:version-->0.5.0<!--/release:felix-canvas:version--></span>
+              <span class="status ok"><!--release:felix-canvas:version-->0.6.0<!--/release:felix-canvas:version--></span>
             </div>
             <p>A multiplayer drawing canvas with live cursors, rich text, history you can scrub, and per-room sign-in.</p>
             <div class="card-links">
@@ -841,8 +841,8 @@ cleanup:
                   <button class="icon-btn quick-close" type="button" data-quick-close aria-label="Close the felix-canvas quick start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
                 </div>
                 <div class="quick-cmd">
-<pre><code>curl -fsSL https://github.com/GetFelix/felix-canvas/releases/download/<!--release:felix-canvas:tag-->v0.5.0<!--/release:felix-canvas:tag-->/felix-canvas-compose-<!--release:felix-canvas:version-->0.5.0<!--/release:felix-canvas:version-->.tar.gz | tar xz
-cd felix-canvas-compose-<!--release:felix-canvas:version-->0.5.0<!--/release:felix-canvas:version-->
+<pre><code>curl -fsSL https://github.com/GetFelix/felix-canvas/releases/download/<!--release:felix-canvas:tag-->v0.6.0<!--/release:felix-canvas:tag-->/felix-canvas-compose-<!--release:felix-canvas:version-->0.6.0<!--/release:felix-canvas:version-->.tar.gz | tar xz
+cd felix-canvas-compose-<!--release:felix-canvas:version-->0.6.0<!--/release:felix-canvas:version-->
 sed -i.bak \
   -e "s|^FELIX_BOOTSTRAP_TOKEN=.*|FELIX_BOOTSTRAP_TOKEN=$(openssl rand -base64 32)|" \
   -e "s|^FELIX_RAFT_PEER_TOKEN=.*|FELIX_RAFT_PEER_TOKEN=$(openssl rand -base64 32)|" .env
@@ -912,7 +912,7 @@ python3 -m http.server 5173</code></pre>
           <div class="card-body">
             <div class="card-title">
               <h3><a href="https://github.com/GetFelix/felix-webhook-relay">felix-webhook-relay</a></h3>
-              <span class="status ok"><!--release:felix-webhook-relay:version-->0.3.0<!--/release:felix-webhook-relay:version--></span>
+              <span class="status ok"><!--release:felix-webhook-relay:version-->0.4.0<!--/release:felix-webhook-relay:version--></span>
             </div>
             <p>A webhook relay that stores each webhook durably, delivers it with retries, and replays any endpoint after an outage.</p>
             <div class="card-links">
@@ -929,8 +929,8 @@ python3 -m http.server 5173</code></pre>
                   <button class="icon-btn quick-close" type="button" data-quick-close aria-label="Close the felix-webhook-relay quick start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
                 </div>
                 <div class="quick-cmd">
-<pre><code>curl -fsSL https://github.com/GetFelix/felix-webhook-relay/releases/download/<!--release:felix-webhook-relay:tag-->v0.3.0<!--/release:felix-webhook-relay:tag-->/felix-webhook-relay-compose-<!--release:felix-webhook-relay:version-->0.3.0<!--/release:felix-webhook-relay:version-->.tar.gz | tar xz
-cd felix-webhook-relay-compose-<!--release:felix-webhook-relay:version-->0.3.0<!--/release:felix-webhook-relay:version-->
+<pre><code>curl -fsSL https://github.com/GetFelix/felix-webhook-relay/releases/download/<!--release:felix-webhook-relay:tag-->v0.4.0<!--/release:felix-webhook-relay:tag-->/felix-webhook-relay-compose-<!--release:felix-webhook-relay:version-->0.4.0<!--/release:felix-webhook-relay:version-->.tar.gz | tar xz
+cd felix-webhook-relay-compose-<!--release:felix-webhook-relay:version-->0.4.0<!--/release:felix-webhook-relay:version-->
 sed -i.bak \
   -e "s|^FELIX_BOOTSTRAP_TOKEN=.*|FELIX_BOOTSTRAP_TOKEN=$(openssl rand -base64 32)|" \
   -e "s|^FELIX_RAFT_PEER_TOKEN=.*|FELIX_RAFT_PEER_TOKEN=$(openssl rand -base64 32)|" \
@@ -965,7 +965,7 @@ docker compose up -d --wait</code></pre>
           <div class="card-body">
             <div class="card-title">
               <h3><a href="https://github.com/GetFelix/felix-gateway">felix-gateway</a></h3>
-              <span class="status ok"><!--release:felix-gateway:version-->0.11.0<!--/release:felix-gateway:version--></span>
+              <span class="status ok"><!--release:felix-gateway:version-->0.11.1<!--/release:felix-gateway:version--></span>
             </div>
             <p>A WebSocket gateway between browsers and Felix, with sign-in narrowed to one room or match.</p>
             <div class="card-links">
@@ -982,7 +982,7 @@ docker compose up -d --wait</code></pre>
                   <button class="icon-btn quick-close" type="button" data-quick-close aria-label="Close the felix-gateway quick start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
                 </div>
                 <div class="quick-cmd">
-<pre><code>git clone --depth 1 --branch <!--release:felix-gateway:tag-->v0.11.0<!--/release:felix-gateway:tag--> https://github.com/GetFelix/felix-gateway
+<pre><code>git clone --depth 1 --branch <!--release:felix-gateway:tag-->v0.11.1<!--/release:felix-gateway:tag--> https://github.com/GetFelix/felix-gateway
 cd felix-gateway
 dev/up.sh
 export GATEWAY_FELIX_CA_FILE=dev/state/broker-cert.pem GATEWAY_SCOPE_FILE=dev/scope.toml
