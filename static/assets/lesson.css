@@ -1,10 +1,26 @@
-/* A lesson video: a slim card, and the player it opens over the page. See lesson.js. */
+/* The lesson videos: a row of slim cards, and the player a card opens over the page. See
+   lesson.js. */
+.lessons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  max-width: 980px;
+  margin: 0 auto 56px;
+}
+.section-head:has(+ .lessons) {
+  margin-bottom: 34px;
+}
+.lesson-more {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+  text-align: center;
+}
 .lesson {
   display: grid;
-  grid-template-columns: 208px 1fr;
+  grid-template-columns: 170px 1fr;
   align-items: center;
-  max-width: 640px;
-  margin: 32px auto 0;
   overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
@@ -29,7 +45,7 @@
 .lesson-still {
   position: relative;
   align-self: stretch;
-  min-height: 117px;
+  min-height: 118px;
   background: #07141a;
 }
 .lesson-still img {
@@ -56,30 +72,27 @@
   transform: scale(1.08);
 }
 .lesson-text {
-  padding: 16px 22px;
+  padding: 14px 20px;
 }
 .lesson-text strong {
   display: block;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 .lesson-text span {
   display: block;
-  margin-top: 4px;
+  margin-top: 3px;
   color: var(--muted);
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.45;
 }
 .lesson-text small {
+  display: block;
+  margin-top: 5px;
   color: var(--faint);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
-  white-space: nowrap;
-}
-
-.section-head .lesson-more {
-  font-size: 16px;
 }
 
 .lesson-box {
@@ -188,20 +201,36 @@ html:has(.lesson-box[open]) {
     aspect-ratio: 9 / 16;
   }
 }
+@media (max-width: 900px) {
+  .lessons {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    max-width: 560px;
+  }
+}
+/* A phone gets the title and the length, so the cards stay two short rows. */
 @media (max-width: 520px) {
   .lesson {
-    grid-template-columns: 116px 1fr;
+    grid-template-columns: 112px 1fr;
   }
-  .lesson-still img {
-    object-position: 30% 50%;
+  .lesson-still {
+    min-height: 78px;
+  }
+  .lesson-still svg {
+    width: 38px;
+    height: 38px;
+    padding: 11px;
   }
   .lesson-text {
-    padding: 14px 16px;
+    padding: 10px 16px;
   }
   .lesson-text strong {
     font-size: 16.5px;
   }
   .lesson-text span {
-    font-size: 14px;
+    display: none;
+  }
+  .lesson-more {
+    margin-top: 6px;
   }
 }
