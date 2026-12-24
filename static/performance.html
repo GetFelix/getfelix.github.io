@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Felix performance: measured throughput and latency</title>
-<meta name="description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every durable record on three brokers.">
+<meta name="description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every durable record on three-broker clusters of two sizes.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#dde1e0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#050a12" media="(prefers-color-scheme: dark)">
@@ -16,7 +16,7 @@
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Felix">
 <meta property="og:title" content="Felix performance: measured throughput and latency">
-<meta property="og:description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every durable record on three brokers.">
+<meta property="og:description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every durable record on three-broker clusters of two sizes.">
 <meta property="og:url" content="https://getfelix.dev/performance.html">
 <meta property="og:image" content="https://getfelix.dev/assets/img/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -97,7 +97,7 @@
         <div class="section-head">
           <span class="eyebrow"><picture><source srcset="/assets/img/felix-mark-96.webp" type="image/webp"><img src="/assets/img/felix-mark-96.png" alt="" width="22" height="22"></picture>Performance</span>
           <h1 id="perf-page-title">Throughput and latency</h1>
-          <p>One Felix 0.8.0 broker on an 8-vCPU VM accepts <span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s with every message acknowledged and writes <span data-n="one-dur-4k-gbs">1.35</span> GB/s fsynced to a disk that <code>fio</code> measures at <span data-n="one-fio-gbs">1.48</span> GB/s. Three 4-vCPU brokers keep three fsynced copies of every durable record at <span data-n="three-dur-4k-gbs">0.73</span> GB/s. Felix 0.6.2 and NATS JetStream were measured on one broker only, on the same VMs. The latency of a single broker was last measured on 0.6.0 and is marked that way.</p>
+          <p>One Felix 0.8.0 broker on an 8-vCPU VM accepts <span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s with every message acknowledged and writes <span data-n="one-dur-4k-gbs">1.35</span> GB/s fsynced to a disk that <code>fio</code> measures at <span data-n="one-fio-gbs">1.48</span> GB/s. Three 16-vCPU brokers in one availability zone keep three fsynced copies of every durable record at <span class="todo" data-n="big-dur-4k-gbs">TODO-08</span> GB/s, and three 4-vCPU brokers in three zones at <span data-n="three-dur-4k-gbs">0.73</span> GB/s. Felix 0.6.2 and NATS JetStream were measured on one broker only, on the same VMs. The latency of a single broker was last measured on 0.6.0 and is marked that way.</p>
         </div>
         <nav class="page-toc" aria-label="On this page">
         <a href="#performance"><span class="n" aria-hidden="true">1</span>Measured on one broker</a>
@@ -211,7 +211,8 @@
         </figcaption>
         <ul class="perf-cond">
           <li>The 0.8.0 broker and load generator were built from commit <code><span data-n="build-080">f2802bdd1892</span></code>, and the 0.6.2 ones from the <code>v0.6.2</code> tag. On one broker the two versions alternated on the same VMs: 0.6.2, 0.8.0, 0.8.0, 0.6.2.</li>
-          <li>64 publishers on 4 generators kept 64 requests in flight each for 90 seconds, with keys spread over every shard: 48 shards on one broker, 12 on three.</li>
+          <li>64 publishers on 4 generators kept 64 requests in flight each for 90 seconds, with keys spread over every shard: 48 shards on one broker, 12 on the 4-vCPU cluster and 24 on the 16-vCPU one.</li>
+          <li>Brokers: the single one is a Standard_L8as_v4. The 4-vCPU cluster is three Standard_L4as_v4, one in each of zones 1, 2 and 3. The 16-vCPU cluster is one each of Standard_L16as_v4, L16as_v5 and L16s_v4, all in zone 1. The load generators are Standard_D4as_v5.</li>
           <li>A Felix rate counts message data only: the messages per second the load generators had acknowledged over the whole run, times the message size, summed over the four generators.</li>
           <li>A NATS rate is the message data its streams stored in the median second of a run, leaving out its start and end.</li>
           <li>These settings differ from the defaults, on every broker, in 0.8.0 and in 0.6.2:
@@ -224,7 +225,8 @@
               <li>The MTU discovery bound is 3872 bytes, on brokers and load generators. The default on Linux is 4096.</li>
             </ul>
           </li>
-          <li>The harness also sets the number of QUIC listeners (4 on the 8-vCPU broker, 2 on each 4-vCPU broker) and of extra I/O threads (none). Both match the defaults on those VMs.</li>
+          <li>For the 16-vCPU cluster only, each load generator may have 16 MiB of publishes in flight. The default is 4 MiB.</li>
+          <li>The harness also sets the number of QUIC listeners (4 on each 8-vCPU and 16-vCPU broker, 2 on each 4-vCPU broker) and of extra I/O threads (none). Both match the defaults on those VMs.</li>
         </ul>
         <p class="perf-foot">The <a href="https://github.com/GetFelix/felix/blob/main/scripts/perf/cloud/README.md">benchmark harness</a> has the VM sizes, every setting and the commands to repeat the run.</p>
       </figure>
@@ -281,38 +283,63 @@
         <span class="eyebrow">Cluster</span>
         <h2 id="cluster-title">Three brokers, three copies</h2>
         <p>On a durable <code>Quorum</code> stream with a replication factor of 3, every record is written to all three brokers and each broker fsyncs its copy. The publisher gets its ack once two of the three have fsynced, so an acknowledged record survives the loss of any one broker, and the third copy follows. Each stream's shard leaders are spread evenly over the brokers, so every broker carries its share of the writes.</p>
-        <p>Felix 0.8.0 on three cloud VM brokers (4 vCPU, local NVMe drives each), one in each of three availability zones, driven by 4 load generators over QUIC with TLS. Each figure is the mean of two trials.</p>
+        <p>Felix 0.8.0 ran on two three-broker clusters, each driven by 4 load generators over QUIC with TLS: 16-vCPU brokers, all in one availability zone, and 4-vCPU brokers, one in each of three zones. All have local NVMe drives. Each figure is the mean of two trials.</p>
         <span class="perf-status">0.8.0 · three brokers · durable, replication factor 3</span>
       </div>
 
       <div class="perf-stats">
         <div class="stat reveal">
-          <p class="stat-value"><span data-n="three-dur-4k-gbs">0.73</span><span class="unit">GB/s</span></p>
+          <p class="stat-value"><span class="todo" data-n="big-dur-4k-gbs">TODO-08</span><span class="unit">GB/s</span></p>
           <dl class="stat-vs">
-            <div><dt>Felix, fsynced</dt><dd><span data-n="three-dur-4k-mbs">729</span><span class="unit">MB/s</span></dd></div>
-            <div><dt>One broker's disk, <code>fio</code></dt><dd><span data-n="three-fio-mbs">740</span><span class="unit">MB/s</span></dd></div>
+            <div><dt>Felix, fsynced</dt><dd><span class="todo" data-n="big-dur-4k-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
+            <div><dt>One broker's disk, <code>fio</code></dt><dd><span class="todo" data-n="big-fio-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
           </dl>
           <div class="stat-meter" aria-hidden="true">
-            <span class="stat-meter-track"><i data-bar="three-disk-bar" style="--v:98.5;--max:100"></i></span>
+            <span class="stat-meter-track"><i data-bar="big-disk-bar" style="--v:TODO-08;--max:100"></i></span>
           </div>
-          <p class="stat-sub"><span data-n="three-disk-pct">98</span>% of one disk's best rate</p>
-          <h3>Durable, three fsynced copies</h3>
-          <p class="stat-note">4 KiB messages in batches of 64. Every broker writes a full copy of everything, so the cluster cannot take more than one broker's disk can write.</p>
+          <p class="stat-sub"><span class="todo" data-n="big-disk-pct">TODO-08</span>% of one disk's best rate</p>
+          <h3>Durable, 16-vCPU brokers</h3>
+          <p class="stat-note">4 KiB messages in batches of 64, three fsynced copies. Every broker writes a full copy of everything.</p>
         </div>
         <div class="stat reveal" style="--d:.06s">
-          <p class="stat-value"><span data-n="three-dur-256-mmsg">2.6</span><span class="unit">M messages/s</span></p>
-          <h3>Small durable messages</h3>
-          <p class="stat-note">256 B messages in batches of 64, three fsynced copies of each: <span data-n="three-dur-256-gbs">0.68</span> GB/s of payload, on disks that <code>fio</code> measures at <span data-n="three-fio-gbs">0.74</span> GB/s each.</p>
+          <p class="stat-value"><span class="todo" data-n="big-dur-256-mmsg">TODO-08</span><span class="unit">M messages/s</span></p>
+          <h3>Small durable messages, 16-vCPU brokers</h3>
+          <p class="stat-note">256 B messages in batches of 64, three fsynced copies of each: <span class="todo" data-n="big-dur-256-gbs">TODO-08</span> GB/s of payload.</p>
         </div>
         <div class="stat reveal" style="--d:.12s">
           <dl class="stat-pcts two" aria-label="Ack latency in milliseconds">
             <div><dt>p50</dt><dd><span data-n="three-lat-p50">1.03</span><span class="unit">ms</span></dd></div>
             <div><dt>p99</dt><dd><span data-n="three-lat-p99">1.15</span><span class="unit">ms</span></dd></div>
           </dl>
-          <h3>One replicated publish, acknowledged</h3>
-          <p class="stat-note">A 256 B durable publish with one in flight, sent to a shard whose leader is in the load generator's zone, and acked once two brokers in different zones have fsynced it.</p>
+          <h3>One replicated publish, 4-vCPU brokers</h3>
+          <p class="stat-note">A 256 B durable publish with one in flight, sent to a shard whose leader is in the load generator's zone, and acked once two brokers in different zones have fsynced it. This is not latency at the throughput above.</p>
         </div>
       </div>
+
+      <figure class="perf-chart reveal" id="cluster-sizes" style="--d:.1s">
+        <figcaption>
+          <h3>The two cluster sizes</h3>
+          <p>The clusters differ in more than vCPUs (zones, VM types, shards and the load generators' send budget), so the difference between them is not down to vCPUs alone.</p>
+        </figcaption>
+        <div class="table-scroll">
+          <table class="perf-table">
+            <thead><tr><th scope="col">Per cluster of three</th><th scope="col">16-vCPU</th><th scope="col">4-vCPU</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Availability zones</th><td>1</td><td>3</td></tr>
+              <tr><th scope="row">VM types</th><td>3</td><td>1</td></tr>
+              <tr><th scope="row">Best <code>fio</code> rate per broker</th><td><span class="todo" data-n="big-fio-gbs">TODO-08</span> GB/s</td><td><span data-n="three-fio-gbs">0.74</span> GB/s</td></tr>
+              <tr><th scope="row">Durable, 4 KiB</th><td><span class="todo" data-n="big-dur-4k-gbs">TODO-08</span> GB/s</td><td><span data-n="three-dur-4k-gbs">0.73</span> GB/s</td></tr>
+              <tr><th scope="row">Share of one disk</th><td><span class="todo" data-n="big-disk-pct">TODO-08</span>%</td><td><span data-n="three-disk-pct">98</span>%</td></tr>
+              <tr><th scope="row">Durable, 256 B</th><td><span class="todo" data-n="big-dur-256-mmsg">TODO-08</span> M/s</td><td><span data-n="three-dur-256-mmsg">2.6</span> M/s</td></tr>
+              <tr><th scope="row">Durable, 256 B payload</th><td><span class="todo" data-n="big-dur-256-gbs">TODO-08</span> GB/s</td><td><span data-n="three-dur-256-gbs">0.68</span> GB/s</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="perf-cond">
+          <li>16-vCPU, 4 KiB: the network was the busiest resource. Two brokers received up to <span class="todo" data-n="big-net-in-pct">TODO-08</span>% of the <span class="todo" data-n="big-net-listed-gbs">TODO-08</span> GB/s Azure lists for them, and a broker sent up to <span class="todo" data-n="big-net-out-pct">TODO-08</span>% of its listed rate. CPU stayed at or under <span class="todo" data-n="big-cpu-pct">TODO-08</span>%, and the disks had room.</li>
+          <li>4-vCPU, 4 KiB: the cluster wrote almost as fast as one broker's disk can. We did not record network or CPU limits for it.</li>
+        </ul>
+      </figure>
     </div>
   </section>
 
@@ -321,8 +348,8 @@
       <div class="section-head reveal">
         <span class="eyebrow">Cluster</span>
         <h2 id="cluster-memory-title">In memory on three brokers</h2>
-        <p>An in-memory stream keeps one copy of each record, on its shard's leader. Nothing is replicated or fsynced, whatever the stream's replication factor, so losing a broker loses the records it held. The shards are spread over the same three brokers, and the publisher gets its ack once the leader has the record.</p>
-        <span class="perf-status">0.8.0 · three brokers · in memory, one copy</span>
+        <p>An in-memory stream keeps one copy of each record, on its shard's leader. Nothing is replicated or fsynced, whatever the stream's replication factor, so losing a broker loses the records it held. These figures are from the 4-vCPU cluster; the 16-vCPU one measured durable streams only. The shards are spread over its three brokers, and the publisher gets its ack once the leader has the record.</p>
+        <span class="perf-status">0.8.0 · three 4-vCPU brokers · in memory, one copy</span>
       </div>
 
       <div class="perf-stats pair">

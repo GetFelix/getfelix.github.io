@@ -5,18 +5,20 @@ every bar an element with a data-bar id. MARKERS below says which cell of the
 run each one comes from.
 
     fill_performance.py --table                     the mapping, as Markdown
-    fill_performance.py <one-broker> <three-brokers>          write the figures
-    fill_performance.py --check <one-broker> <three-brokers>  fail if any differs
+    fill_performance.py <one> <three-small> <three-large>          write the figures
+    fill_performance.py --check <one> <three-small> <three-large>  fail if any differs
 
-The two arguments are the results directories of the benchmark harness
-(scripts/perf/cloud in GetFelix/felix), <session>-final-results and
-<session>-rf3-results. Run summarize.py on each first: it writes the cells.csv
+The arguments are results directories of the benchmark harness
+(scripts/perf/cloud in GetFelix/felix): one 8-vCPU broker
+(<session>-final-results), three 4-vCPU brokers and three 16-vCPU brokers (both
+<session>-rf3-results). Run summarize.py on each first: it writes the cells.csv
 read here.
 
 A Felix rate counts message data only: acked messages a second, summed over the
 load generators' result lines, times the message size. The harness's MB/s
 columns for Felix include headers. A figure is the mean of trials t1 and t2
-unless its id names one, and nothing is written unless both trials are valid.
+unless its id names one, and nothing is written unless both trials are valid
+and had no failed sends.
 """
 
 import csv
@@ -71,6 +73,9 @@ for shape, name in (
 for side in ("felix-v080-inmem-b64-p256-k48", "nats-inmem-b64-p256-s48"):
     who = "felix" if side.startswith("felix") else "nats"
     SOURCES["nats-mem-256-%s-cpu" % who] = cell("one", "ab-" + side, "broker_cpu_busy_max", None)
+# The 16-vCPU cluster measured durable streams only.
+for shape, name in (("dur-4k", "dur-p4096"), ("dur-256", "dur-p256")):
+    SOURCES["big-" + shape] = cell("big", "v080-rf3-q-%s-b64-ack" % name, ACKED, "cluster")
 SOURCES["three-lat-p50"] = cell("three", "v080-rf3-lat-dur-p256", "lat_p50_us", None)
 SOURCES["three-lat-p99"] = cell("three", "v080-rf3-lat-dur-p256", "lat_p99_us", None)
 
@@ -78,7 +83,16 @@ SOURCES["three-lat-p99"] = cell("three", "v080-rf3-lat-dur-p256", "lat_p99_us", 
 # best of 1, 4 and 8 jobs; the figure is the mean over the brokers.
 FIO_FILES = "system/felixperf-broker-*.fio.txt"
 FIO_KEY = r"fio\.seq256k-j[148]\.mb_s"
-FIO = {"one-fio": ("one", 1), "three-fio": ("three", 3)}
+FIO = {"one-fio": ("one", 1), "three-fio": ("three", 3), "big-fio": ("big", 3)}
+
+# The page describes these brokers: run -> vCPUs, zones, number of VM types.
+BROKERS = {"three": (4, {"1", "2", "3"}, 1), "big": (16, {"1"}, 3)}
+
+# limits.py's report of the 16-vCPU 4 KiB trials: what the brokers were using.
+LIMITS = ("big-net-in", "big-net-out", "big-cpu", "big-net-listed")
+LIMIT_LINE = re.compile(
+    r"felixperf-broker-\d: drive \d+ of fio \d+ MB/s \((\d+)%\), CPU (\d+)%, "
+    r"network in \d+ \((\d+)%\) out \d+ \((\d+)%\) of (\d+) MB/s listed")
 
 
 def signed(pct):
@@ -99,6 +113,7 @@ FORMATS = {
     "change": ("first against second", lambda a, b: signed(100 * (a / b - 1))),
     "ahead": ("first against second, percent", lambda a, b: f"{100 * (a / b - 1):.0f}"),
     "whole": ("percent", lambda a: f"{a:.0f}"),
+    "listed": ("MB/s / 1000", lambda a: f"{a / 1000:.2f}"),
     "pct": ("first / second, percent", lambda a, b: f"{100 * a / b:.0f}"),
     "bar": ("percent of the largest of them", lambda a, *rest: f"{100 * a / max(a, *rest):.1f}"),
     "meter": ("first / second, percent, 100 at most", lambda a, b: f"{min(100, 100 * a / b):.1f}"),
@@ -118,11 +133,8 @@ MARKERS = {
     "one-disk-pct": ("pct", "one-dur-4k", "one-fio"),
     "one-disk-bar": ("meter", "one-dur-4k", "one-fio"),
     "three-dur-4k-gbs": ("gbs2", "three-dur-4k"),
-    "three-dur-4k-mbs": ("mbs", "three-dur-4k"),
-    "three-fio-mbs": ("mbs", "three-fio"),
     "three-fio-gbs": ("gbs2", "three-fio"),
     "three-disk-pct": ("pct", "three-dur-4k", "three-fio"),
-    "three-disk-bar": ("meter", "three-dur-4k", "three-fio"),
     "three-dur-256-mmsg": ("mmsg", "three-dur-256"),
     "three-dur-256-gbs": ("gbs2", "three-dur-256"),
     "three-mem-4k-gbs": ("gbs", "three-mem-4k"),
@@ -131,11 +143,23 @@ MARKERS = {
     "three-lat-p50": ("ms", "three-lat-p50"),
     "three-lat-p99": ("ms", "three-lat-p99"),
     "nats-mem-4k-felix-gbs": ("gbs", "nats-mem-4k-felix"),
-    # The in-memory 4 KiB headline is the run the Felix film quotes, on both pages.
-    "home-mem-gbs": ("gbs", "nats-mem-4k-felix"),
-    "home-dur-gbs": ("gbs2", "one-dur-4k"),
-    "home-rf3-mmsg": ("mmsg", "three-dur-256"),
-    "home-disk-gbs": ("gbs2", "one-fio"),
+    "big-dur-4k-gbs": ("gbs2", "big-dur-4k"),
+    "big-dur-4k-mbs": ("mbs", "big-dur-4k"),
+    "big-fio-mbs": ("mbs", "big-fio"),
+    "big-fio-gbs": ("gbs2", "big-fio"),
+    "big-disk-pct": ("pct", "big-dur-4k", "big-fio"),
+    "big-disk-bar": ("meter", "big-dur-4k", "big-fio"),
+    "big-dur-256-mmsg": ("mmsg", "big-dur-256"),
+    "big-dur-256-gbs": ("gbs2", "big-dur-256"),
+    "big-net-in-pct": ("whole", "big-net-in"),
+    "big-net-out-pct": ("whole", "big-net-out"),
+    "big-net-listed-gbs": ("listed", "big-net-listed"),
+    "big-cpu-pct": ("whole", "big-cpu"),
+    # The home page leads with the best result of each kind.
+    "home-mem-gbs": ("gbs", "three-mem-4k"),
+    "home-dur-gbs": ("gbs2", "big-dur-4k"),
+    "home-rf3-mmsg": ("mmsg", "big-dur-256"),
+    "home-disk-gbs": ("gbs2", "big-fio"),
 }
 for shape in ("one-mem-4k", "one-mem-256", "one-mem-256-b1", "one-dur-256"):
     old = shape + "-old"
@@ -173,6 +197,8 @@ BAR = re.compile(r'(data-bar="([^"]+)" style="--v:)([^;"]+)')
 def where(source):
     source, _, trial = source.partition("#")
     trials = " " + trial if trial else ""
+    if source in LIMITS:
+        return "big: `rf3/limits-*.txt` of the 4 KiB trials, highest over the brokers"
     if source in FIO:
         return "%s: `%s`, best of j1, j4, j8" % (FIO[source][0], FIO_FILES)
     s = SOURCES[source]
@@ -182,7 +208,7 @@ def where(source):
 
 def table():
     lines = ["| Marker | Session and cell, measure | Written as |", "|---|---|---|",
-             "| `%s` | one and three: every `v080` cell, `build_sha` | commit |" % BUILD]
+             "| `%s` | every session: every `v080` cell, `build_sha` | commit |" % BUILD]
     for name, (how, *sources) in MARKERS.items():
         lines.append("| `%s` | %s | %s |" % (name, "; ".join(where(s) for s in sources), FORMATS[how][0]))
     return "\n".join(lines)
@@ -195,10 +221,41 @@ def acked_mb_s(folder):
         for line in path.read_text(errors="replace").splitlines():
             if '"acked_throughput_msg_s"' in line:
                 result = json.loads(line[line.index("{"):])
+                if result["failed_sends"]:
+                    raise ValueError("%s: %d failed sends" % (path.name, result["failed_sends"]))
                 found.append(result["acked_throughput_msg_s"] * result["payload_bytes"] / 1e6)
     if len(found) != GENERATORS:
         raise ValueError("%d of %d generators have a result" % (len(found), GENERATORS))
     return sum(found)
+
+
+def read_limits(root, problems):
+    """The 16-vCPU figures behind the page's account of what limited the run."""
+    seen = []
+    for t in TRIALS:
+        path = root / "rf3" / ("limits-%s-%s.txt" % (SOURCES["big-dur-4k"]["cell"], t))
+        rows = [tuple(map(int, m)) for m in LIMIT_LINE.findall(path.read_text())] if path.exists() else []
+        if len(rows) != 3:
+            problems.append("%s: %d of 3 broker lines" % (path, len(rows)))
+            continue
+        drive, cpu, net_in, net_out, listed = zip(*rows)
+        over = [rate for pct, rate in zip(net_in, listed) if pct > 100]
+        # The page says: two brokers took in more than their listed rate and sent
+        # near it, while drives and CPUs had room.
+        if len(over) != 2 or len(set(over)) != 1 or max(net_out) < 75 or max(drive) >= 85 or max(cpu) >= 85:
+            problems.append("%s: does not show what the page says limited the run" % path)
+        else:
+            seen.append((max(net_in), max(net_out), max(cpu), over[0]))
+    return dict(zip(LIMITS, map(max, zip(*seen)))) if len(seen) == len(TRIALS) else {}
+
+
+def check_brokers(run, root, problems):
+    vcpus, zones, types = BROKERS[run]
+    systems = json.loads((root / "session.json").read_text())["systems"]
+    brokers = [v for name, v in systems.items() if name.startswith("felixperf-broker-")]
+    if (len(brokers) != 3 or {int(b["sys.nproc"]) for b in brokers} != {vcpus}
+            or {b["sys.zone"] for b in brokers} != zones or len({b["sys.vm_size"] for b in brokers}) != types):
+        problems.append("%s: not the %d-vCPU brokers the page describes" % (root, vcpus))
 
 
 def read_values(roots):
@@ -211,6 +268,9 @@ def read_values(roots):
             sys.exit("%s is missing; run summarize.py on %s first" % (path, root))
         with open(path, newline="") as f:
             rows[run] = {r["cell"]: r for r in csv.DictReader(f)}
+    for run in BROKERS:
+        check_brokers(run, roots[run], problems)
+    values.update(read_limits(roots["big"], problems))
     for name, s in SOURCES.items():
         trials = []
         for t in TRIALS:
@@ -250,6 +310,11 @@ def read_values(roots):
             problems.append("%s: %d of %d brokers have all three fio rates" % (roots[run], len(found), brokers))
         else:
             values[name] = sum(found) / len(found)
+    # The page leads with these; a slower result would make that untrue.
+    for lead, other in (("big-dur-4k", "three-dur-4k"), ("big-dur-256", "three-dur-256"),
+                        ("three-mem-4k", "nats-mem-4k-felix")):
+        if lead in values and other in values and values[lead] <= values[other]:
+            problems.append("%s is not above %s, so it cannot lead" % (lead, other))
     if len(builds) != 1:
         problems.append("the v080 cells ran more than one build: %s" % ", ".join(sorted(builds)))
     for note in notes:
@@ -273,9 +338,9 @@ def main():
         return
     check = args[:1] == ["--check"]
     args = args[check:]
-    if len(args) != 2 or args[0].startswith("-"):
+    if len(args) != 3 or args[0].startswith("-"):
         sys.exit(__doc__)
-    values, build = read_values(dict(zip(("one", "three"), map(Path, args))))
+    values, build = read_values(dict(zip(("one", "three", "big"), map(Path, args))))
     figures = {BUILD: build}
     for name, (how, *sources) in MARKERS.items():
         figures[name] = FORMATS[how][1](*(values[s] for s in sources))
