@@ -91,25 +91,125 @@
 
 <main id="main">
 
-  <section class="section page-intro" aria-labelledby="perf-page-title">
+  <section class="section page-intro hero" aria-labelledby="perf-page-title">
     <div class="wrap">
-      <div>
         <div class="section-head">
           <span class="eyebrow"><picture><source srcset="/assets/img/felix-mark-96.webp" type="image/webp"><img src="/assets/img/felix-mark-96.png" alt="" width="22" height="22"></picture>Performance</span>
-          <h1 id="perf-page-title">Throughput and latency</h1>
-          <p>One Felix 0.8.0 broker on an 8-vCPU VM accepts <span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s with every message acknowledged and writes <span data-n="one-dur-4k-gbs">1.35</span> GB/s fsynced to a disk that <code>fio</code> measures at <span data-n="one-fio-gbs">1.48</span> GB/s. Three 16-vCPU brokers in one availability zone keep three fsynced copies of every durable record at <span class="todo" data-n="big-dur-4k-gbs">TODO-08</span> GB/s, and three 4-vCPU brokers in three zones at <span data-n="three-dur-4k-gbs">0.73</span> GB/s. Felix 0.6.2 and NATS JetStream were measured on one broker only, on the same VMs. The latency of a single broker was last measured on 0.6.0 and is marked that way.</p>
+          <h1 id="perf-page-title">Durable throughput, Felix 0.8.0</h1>
+          <p class="hx-num"><span class="todo" data-n="big-dur-4k-gbs">TODO-08</span><span class="unit">GB/s</span></p>
+          <p class="hx-lead">4 KiB messages, each fsynced on three brokers before the ack. <span class="todo" data-n="big-disk-pct">TODO-08</span>% of the most one of those disks can take.</p>
         </div>
-        <nav class="page-toc" aria-label="On this page">
-        <a href="#performance"><span class="n" aria-hidden="true">1</span>Measured on one broker</a>
-        <a href="#against-nats"><span class="n" aria-hidden="true">2</span>Against NATS JetStream</a>
-        <a href="#cluster"><span class="n" aria-hidden="true">3</span>Three brokers, three copies</a>
-        <a href="#cluster-memory"><span class="n" aria-hidden="true">4</span>In memory on three brokers</a>
-        <a href="#latency-regimes"><span class="n" aria-hidden="true">5</span>One-broker latency (0.6.0)</a>
-        </nav>
-      </div>
-      <figure class="intro-fig">
-        <div class="stage glow"><svg class="tz-svg" viewBox="0 0 320 184" role="img" aria-labelledby="pf-setup-t"><title id="pf-setup-t">The setup behind the single-broker numbers: four load generators in the same region drive one broker on an 8 vCPU VM with local NVMe. In durable runs the broker fsyncs before it acks.</title><text class="tz-h" x="0" y="10">same region</text><rect class="tz-fol" x="0" y="20" width="100" height="32" rx="8"/><text class="tz-ft" x="50" y="40.5" text-anchor="middle">load gen 1</text><path class="tz-wire" d="M100 36C128 36 124 102 150 102"/><rect class="tz-fol" x="0" y="62" width="100" height="32" rx="8"/><text class="tz-ft" x="50" y="82.5" text-anchor="middle">load gen 2</text><path class="tz-wire" d="M100 78C128 78 124 102 150 102"/><rect class="tz-fol" x="0" y="104" width="100" height="32" rx="8"/><text class="tz-ft" x="50" y="124.5" text-anchor="middle">load gen 3</text><path class="tz-wire" d="M100 120C128 120 124 102 150 102"/><rect class="tz-fol" x="0" y="146" width="100" height="32" rx="8"/><text class="tz-ft" x="50" y="166.5" text-anchor="middle">load gen 4</text><path class="tz-wire" d="M100 162C128 162 124 102 150 102"/><rect class="tz-lead" x="150" y="38" width="169" height="128" rx="12"/><text class="tz-lt" x="164" y="62">felix-broker</text><text class="tz-ft" x="164" y="82">8 vCPU cloud VM</text><rect class="tz-fol" x="162" y="96" width="145" height="56" rx="8"/><text class="tz-ft" x="174" y="119">local NVMe</text><text class="tz-h" x="174" y="139">fsync before ack</text></svg></div>
-      </figure>
+        <figure class="hx-chart reveal" aria-labelledby="hx-cap">
+          <div class="hx-grid">
+            <div class="hx-axis" aria-hidden="true"><b style="--t:0">0</b><b style="--t:1">1</b><b style="--t:2">2</b><b style="--t:3">3 GB/s</b></div>
+            <div class="hx-col" tabindex="0">
+              <div class="hx-plot" aria-hidden="true">
+                <div class="hx-bar" data-bar="three-hero-bar" style="--v:20.83"></div>
+                <div class="hx-limit" data-bar="three-limit-bar" style="--v:21.15"><span>disk limit <span data-n="three-fio-gbs">0.74</span></span></div>
+              </div>
+              <p class="hx-val"><span data-n="three-dur-4k-gbs">0.73</span><span class="unit">GB/s</span></p>
+              <p class="hx-name">4-vCPU brokers</p>
+              <p class="hx-sub"><span data-n="three-disk-pct">98</span>% of the disk limit</p>
+              <div class="tip"><b>4-vCPU brokers</b> <span data-n="three-dur-4k-gbs">0.73</span> GB/s, <span data-n="three-dur-4k-kmsg">178</span>k msg/s of 4 KiB. One disk: <span data-n="three-fio-gbs">0.74</span> GB/s. Three zones, one VM type. Mean of two trials.</div>
+            </div>
+            <div class="hx-col" tabindex="0">
+              <div class="hx-plot" aria-hidden="true">
+                <div class="hx-bar" data-bar="big-hero-bar" style="--v:0"></div>
+                <div class="hx-limit" data-bar="big-limit-bar" style="--v:0"><span>disk limit <span class="todo" data-n="big-fio-gbs">TODO-08</span></span></div>
+              </div>
+              <p class="hx-val"><span class="todo" data-n="big-dur-4k-gbs">TODO-08</span><span class="unit">GB/s</span></p>
+              <p class="hx-name">16-vCPU brokers</p>
+              <p class="hx-sub"><span class="todo" data-n="big-disk-pct">TODO-08</span>% of the disk limit</p>
+              <div class="tip"><b>16-vCPU brokers</b> <span class="todo" data-n="big-dur-4k-gbs">TODO-08</span> GB/s, <span class="todo" data-n="big-dur-4k-kmsg">TODO-08</span>k msg/s of 4 KiB. One disk: <span class="todo" data-n="big-fio-gbs">TODO-08</span> GB/s. One zone, three VM types. Mean of two trials.</div>
+            </div>
+          </div>
+          <figcaption id="hx-cap">Durable throughput, 4 KiB, three fsynced copies. The line is the fastest fio measured the disk, writing and syncing 256 KiB blocks. The two clusters differ in zones and VM types as well as size.</figcaption>
+        </figure>
+          <nav class="page-toc" aria-label="On this page">
+            <a href="#since-07"><span class="n" aria-hidden="true">1</span>Since 0.7</a>
+            <a href="#cluster"><span class="n" aria-hidden="true">2</span>Three brokers</a>
+            <a href="#performance"><span class="n" aria-hidden="true">3</span>One broker</a>
+            <a href="#latency-regimes"><span class="n" aria-hidden="true">4</span>Latency</a>
+            <a href="#against-nats"><span class="n" aria-hidden="true">5</span>Against NATS</a>
+            <a href="#cluster-memory"><span class="n" aria-hidden="true">6</span>In memory</a>
+          </nav>
+    </div>
+  </section>
+
+  <section id="since-07" class="section" aria-labelledby="since-title">
+    <div class="wrap">
+        <header class="section-head">
+          <p class="eyebrow">Same machines</p>
+          <h2 id="since-title">Since 0.7</h2>
+        </header>
+        <figure class="db reveal">
+          <p class="db-key" aria-hidden="true"><span class="old">0.7.3</span><span class="new">0.8.0</span></p>
+          <div class="db-row" tabindex="0">
+            <div class="db-text">
+              <h3>p99 latency at a steady 100,000 msg/s</h3>
+              <p class="db-nums"><span class="old"><span class="visually-hidden">0.7.3: </span><span data-n="g-paced-old">11.0</span></span><span class="arrow" aria-hidden="true">&rarr;</span><span class="new"><span class="visually-hidden">0.8.0: </span><span data-n="g-paced-new">2.0</span><span class="unit"> ms</span></span></p>
+              <p class="db-delta"><b><span data-n="g-paced-change">−82%</span></b> lower is better</p>
+            </div>
+            <div class="db-graph" aria-hidden="true">
+              <div class="db-track"><s style="--t:0.0"></s><s style="--t:33.33333333333333"></s><s style="--t:66.66666666666666"></s><s style="--t:100.0"></s>
+                <div class="db-span"><i class="db-link" data-bar="g-paced-link-to" style="--v:73.41"><i data-bar="g-paced-link-from" style="--v:13.46"></i></i><i class="db-end old" data-bar="g-paced-old-at" style="--v:73.41"></i><i class="db-end new" data-bar="g-paced-new-at" style="--v:13.46"></i></div>
+                <i class="db-cap" data-bar="g-paced-lo-at" style="--v:11.90"></i><i class="db-cap" data-bar="g-paced-hi-at" style="--v:13.73"></i>
+                <i class="db-run old" data-bar="g-paced-old-r1-at" style="--v:83.86"></i><i class="db-run old" data-bar="g-paced-old-r2-at" style="--v:78.05"></i><i class="db-run old" data-bar="g-paced-old-r3-at" style="--v:72.34"></i><i class="db-run old" data-bar="g-paced-old-r4-at" style="--v:74.45"></i><i class="db-run old" data-bar="g-paced-old-r5-at" style="--v:72.37"></i><i class="db-run old" data-bar="g-paced-old-r6-at" style="--v:66.61"></i><i class="db-run new" data-bar="g-paced-new-r1-at" style="--v:15.69"></i><i class="db-run new" data-bar="g-paced-new-r2-at" style="--v:13.95"></i><i class="db-run new" data-bar="g-paced-new-r3-at" style="--v:12.20"></i><i class="db-run new" data-bar="g-paced-new-r4-at" style="--v:13.41"></i><i class="db-run new" data-bar="g-paced-new-r5-at" style="--v:13.51"></i><i class="db-run new" data-bar="g-paced-new-r6-at" style="--v:10.80"></i>
+              </div>
+              <div class="db-ticks"><b style="--t:0.0">0</b><b style="--t:33.33333333333333">5</b><b style="--t:66.66666666666666">10</b><b style="--t:100.0">15 ms</b></div>
+            </div>
+            <div class="tip"><b>0.7.3</b> <span data-n="g-paced-old">11.0</span> ms, <b>0.8.0</b> <span data-n="g-paced-new">2.0</span> ms. Change <span data-n="g-paced-change">−82%</span>, interval <span data-n="g-paced-lo">−84%</span> to <span data-n="g-paced-hi">−81%</span>. Medians of 6 rounds, batches of 64; the small marks are the rounds.</div>
+          </div>
+          <div class="db-row" tabindex="0">
+            <div class="db-text">
+              <h3>Throughput</h3>
+              <p class="db-nums"><span class="old"><span class="visually-hidden">0.7.3: </span><span data-n="g-tput-old">213k</span></span><span class="arrow" aria-hidden="true">&rarr;</span><span class="new"><span class="visually-hidden">0.8.0: </span><span data-n="g-tput-new">352k</span><span class="unit">msg/s</span></span></p>
+              <p class="db-delta"><b><span data-n="g-tput-change">+65%</span></b> higher is better</p>
+            </div>
+            <div class="db-graph" aria-hidden="true">
+              <div class="db-track"><s style="--t:0.0"></s><s style="--t:25.0"></s><s style="--t:50.0"></s><s style="--t:75.0"></s><s style="--t:100.0"></s>
+                <div class="db-span"><i class="db-link" data-bar="g-tput-link-to" style="--v:87.97"><i data-bar="g-tput-link-from" style="--v:53.35"></i></i><i class="db-end old" data-bar="g-tput-old-at" style="--v:53.35"></i><i class="db-end new" data-bar="g-tput-new-at" style="--v:87.97"></i></div>
+                <i class="db-cap" data-bar="g-tput-lo-at" style="--v:85.55"></i><i class="db-cap" data-bar="g-tput-hi-at" style="--v:91.34"></i>
+                <i class="db-run old" data-bar="g-tput-old-r1-at" style="--v:49.22"></i><i class="db-run old" data-bar="g-tput-old-r2-at" style="--v:54.07"></i><i class="db-run old" data-bar="g-tput-old-r3-at" style="--v:50.79"></i><i class="db-run old" data-bar="g-tput-old-r4-at" style="--v:53.37"></i><i class="db-run old" data-bar="g-tput-old-r5-at" style="--v:53.34"></i><i class="db-run old" data-bar="g-tput-old-r6-at" style="--v:54.54"></i><i class="db-run new" data-bar="g-tput-new-r1-at" style="--v:80.47"></i><i class="db-run new" data-bar="g-tput-new-r2-at" style="--v:92.56"></i><i class="db-run new" data-bar="g-tput-new-r3-at" style="--v:86.65"></i><i class="db-run new" data-bar="g-tput-new-r4-at" style="--v:89.44"></i><i class="db-run new" data-bar="g-tput-new-r5-at" style="--v:88.48"></i><i class="db-run new" data-bar="g-tput-new-r6-at" style="--v:87.46"></i>
+              </div>
+              <div class="db-ticks"><b style="--t:0.0">0</b><b style="--t:25.0">100k</b><b style="--t:50.0">200k</b><b style="--t:75.0">300k</b><b style="--t:100.0">400k</b></div>
+            </div>
+            <div class="tip"><b>0.7.3</b> <span data-n="g-tput-old">213k</span>k msg/s, <b>0.8.0</b> <span data-n="g-tput-new">352k</span>k msg/s. Change <span data-n="g-tput-change">+65%</span>, interval <span data-n="g-tput-lo">+60%</span> to <span data-n="g-tput-hi">+71%</span>. Medians of 6 rounds, batches of 64; the small marks are the rounds.</div>
+          </div>
+          <div class="db-row" tabindex="0">
+            <div class="db-text">
+              <h3>Latency of a one-record publish, p50</h3>
+              <p class="db-nums"><span class="old"><span class="visually-hidden">0.7.3: </span><span data-n="g-p50-old">1.00</span></span><span class="arrow" aria-hidden="true">&rarr;</span><span class="new"><span class="visually-hidden">0.8.0: </span><span data-n="g-p50-new">0.60</span><span class="unit"> ms</span></span></p>
+              <p class="db-delta"><b><span data-n="g-p50-change">−40%</span></b> lower is better</p>
+            </div>
+            <div class="db-graph" aria-hidden="true">
+              <div class="db-track"><s style="--t:0.0"></s><s style="--t:25.0"></s><s style="--t:50.0"></s><s style="--t:74.99999999999999"></s><s style="--t:100.0"></s>
+                <div class="db-span"><i class="db-link" data-bar="g-p50-link-to" style="--v:62.78"><i data-bar="g-p50-link-from" style="--v:37.66"></i></i><i class="db-end old" data-bar="g-p50-old-at" style="--v:62.78"></i><i class="db-end new" data-bar="g-p50-new-at" style="--v:37.66"></i></div>
+                <i class="db-cap" data-bar="g-p50-lo-at" style="--v:36.97"></i><i class="db-cap" data-bar="g-p50-hi-at" style="--v:38.38"></i>
+                <i class="db-run old" data-bar="g-p50-old-r1-at" style="--v:65.25"></i><i class="db-run old" data-bar="g-p50-old-r2-at" style="--v:63.31"></i><i class="db-run old" data-bar="g-p50-old-r3-at" style="--v:66.12"></i><i class="db-run old" data-bar="g-p50-old-r4-at" style="--v:59.75"></i><i class="db-run old" data-bar="g-p50-old-r5-at" style="--v:59.50"></i><i class="db-run old" data-bar="g-p50-old-r6-at" style="--v:62.25"></i><i class="db-run new" data-bar="g-p50-new-r1-at" style="--v:39.12"></i><i class="db-run new" data-bar="g-p50-new-r2-at" style="--v:38.12"></i><i class="db-run new" data-bar="g-p50-new-r3-at" style="--v:38.94"></i><i class="db-run new" data-bar="g-p50-new-r4-at" style="--v:36.31"></i><i class="db-run new" data-bar="g-p50-new-r5-at" style="--v:36.38"></i><i class="db-run new" data-bar="g-p50-new-r6-at" style="--v:37.19"></i>
+              </div>
+              <div class="db-ticks"><b style="--t:0.0">0</b><b style="--t:25.0">0.4</b><b style="--t:50.0">0.8</b><b style="--t:74.99999999999999">1.2</b><b style="--t:100.0">1.6 ms</b></div>
+            </div>
+            <div class="tip"><b>0.7.3</b> <span data-n="g-p50-old">1.00</span> ms, <b>0.8.0</b> <span data-n="g-p50-new">0.60</span> ms. Change <span data-n="g-p50-change">−40%</span>, interval <span data-n="g-p50-lo">−41%</span> to <span data-n="g-p50-hi">−39%</span>. Medians of 6 rounds, one record a publish; the small marks are the rounds.</div>
+          </div>
+          <div class="db-row" tabindex="0">
+            <div class="db-text">
+              <h3>The same publish, p99</h3>
+              <p class="db-nums"><span class="old"><span class="visually-hidden">0.7.3: </span><span data-n="g-p99-old">1.41</span></span><span class="arrow" aria-hidden="true">&rarr;</span><span class="new"><span class="visually-hidden">0.8.0: </span><span data-n="g-p99-new">0.81</span><span class="unit"> ms</span></span></p>
+              <p class="db-delta"><b><span data-n="g-p99-change">−42%</span></b> lower is better</p>
+            </div>
+            <div class="db-graph" aria-hidden="true">
+              <div class="db-track"><s style="--t:0.0"></s><s style="--t:25.0"></s><s style="--t:50.0"></s><s style="--t:74.99999999999999"></s><s style="--t:100.0"></s>
+                <div class="db-span"><i class="db-link" data-bar="g-p99-link-to" style="--v:88.34"><i data-bar="g-p99-link-from" style="--v:50.81"></i></i><i class="db-end old" data-bar="g-p99-old-at" style="--v:88.34"></i><i class="db-end new" data-bar="g-p99-new-at" style="--v:50.81"></i></div>
+                <i class="db-cap" data-bar="g-p99-lo-at" style="--v:48.99"></i><i class="db-cap" data-bar="g-p99-hi-at" style="--v:51.95"></i>
+                <i class="db-run old" data-bar="g-p99-old-r1-at" style="--v:94.88"></i><i class="db-run old" data-bar="g-p99-old-r2-at" style="--v:92.75"></i><i class="db-run old" data-bar="g-p99-old-r3-at" style="--v:90.88"></i><i class="db-run old" data-bar="g-p99-old-r4-at" style="--v:83.50"></i><i class="db-run old" data-bar="g-p99-old-r5-at" style="--v:84.06"></i><i class="db-run old" data-bar="g-p99-old-r6-at" style="--v:85.81"></i><i class="db-run new" data-bar="g-p99-new-r1-at" style="--v:52.81"></i><i class="db-run new" data-bar="g-p99-new-r2-at" style="--v:51.44"></i><i class="db-run new" data-bar="g-p99-new-r3-at" style="--v:53.44"></i><i class="db-run new" data-bar="g-p99-new-r4-at" style="--v:48.50"></i><i class="db-run new" data-bar="g-p99-new-r5-at" style="--v:48.88"></i><i class="db-run new" data-bar="g-p99-new-r6-at" style="--v:50.19"></i>
+              </div>
+              <div class="db-ticks"><b style="--t:0.0">0</b><b style="--t:25.0">0.4</b><b style="--t:50.0">0.8</b><b style="--t:74.99999999999999">1.2</b><b style="--t:100.0">1.6 ms</b></div>
+            </div>
+            <div class="tip"><b>0.7.3</b> <span data-n="g-p99-old">1.41</span> ms, <b>0.8.0</b> <span data-n="g-p99-new">0.81</span> ms. Change <span data-n="g-p99-change">−42%</span>, interval <span data-n="g-p99-lo">−45%</span> to <span data-n="g-p99-hi">−41%</span>. Medians of 6 rounds, one record a publish; the small marks are the rounds.</div>
+          </div>
+          <figcaption>Three 16-vCPU brokers. One stream, one shard, three copies, 1 KiB records, 4 publishers with 8 publishes each in flight. Disks are synced every 250 ms, not on every write, so these are not the conditions of the GB/s figures above. 6 rounds of 30 s, the versions taking turns, the load generator on one of the three VMs. The caps on each 0.8.0 point mark the interval of the change.</figcaption>
+        </figure>
     </div>
   </section>
 

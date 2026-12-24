@@ -434,3 +434,387 @@ a.stat:focus-visible {
   }
 }
 
+
+/* Opening: the headline rate beside each cluster's bar against its disk limit. */
+.page-intro.hero .wrap {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: center;
+}
+.page-intro.hero h1 {
+  font-size: clamp(22px, 2.4vw, 30px);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.page-intro.hero .hx-num {
+  max-width: none;
+  color: var(--text);
+  margin: 20px 0 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: clamp(104px, 13vw, 176px);
+  font-weight: 750;
+  letter-spacing: -0.06em;
+  line-height: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+.page-intro.hero .hx-num .unit {
+  font-size: 0.24em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--accent-text);
+}
+.page-intro.hero .hx-num .todo {
+  font-size: 0.4em;
+}
+.page-intro.hero .hx-lead {
+  margin-top: 18px;
+  max-width: 34ch;
+  font-size: 20px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.page-intro.hero .page-toc {
+  grid-column: 1 / -1;
+  justify-content: center;
+  margin-top: 8px;
+}
+.hx-chart,
+.db {
+  margin: 0;
+}
+.hx-grid {
+  --plot: 340px;
+  --head: 26px;
+  display: grid;
+  grid-template-columns: 44px repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+}
+.hx-axis {
+  position: relative;
+  height: var(--plot);
+  margin-top: var(--head);
+}
+.hx-axis b,
+.db-ticks b {
+  position: absolute;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.hx-axis b {
+  right: -6px;
+  bottom: calc(var(--t) / 3.5 * 100%);
+  transform: translateY(50%);
+}
+.hx-col,
+.db-row {
+  position: relative;
+  border-radius: var(--radius-sm);
+  outline-offset: 2px;
+}
+.hx-plot {
+  position: relative;
+  height: var(--plot);
+  margin-top: var(--head);
+  border-bottom: 2px solid var(--line-strong);
+}
+.hx-bar {
+  position: absolute;
+  z-index: 1;
+  bottom: 0;
+  left: 14%;
+  right: 14%;
+  height: calc(var(--v) * 1%);
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+  transform-origin: bottom;
+  transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s;
+}
+.js .hx-chart:not(.in) .hx-bar {
+  transform: scaleY(0);
+}
+.hx-limit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--v) * 1%);
+  border-top: 2px dashed var(--text);
+}
+/* The room under the limit, so how far each bar climbs reads before any label. */
+.hx-limit::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14%;
+  right: 14%;
+  height: calc(var(--plot) * var(--v) / 100 - 2px);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.hx-limit > span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.hx-limit > span::after {
+  content: " GB/s";
+}
+.hx-val {
+  margin-top: 12px;
+  text-align: center;
+  font-size: clamp(28px, 3.4vw, 40px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.hx-val .unit,
+.db-nums .unit {
+  margin-left: 5px;
+  font-size: 0.45em;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--accent-text);
+}
+.hx-name,
+.hx-sub {
+  text-align: center;
+  font-size: 14px;
+}
+.hx-name {
+  font-weight: 600;
+}
+.hx-sub {
+  color: var(--muted);
+}
+.hx-chart figcaption,
+.db figcaption {
+  margin-top: 20px;
+  max-width: 70ch;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* Exact values, on hover, tap or keyboard focus. */
+.tip {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  top: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  line-height: 1.55;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.hx-col:hover .tip,
+.hx-col:focus .tip,
+.db-row:hover .tip,
+.db-row:focus .tip {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* Since 0.7: one dumbbell a measure, each on its own zero-based axis. */
+.db-key {
+  display: flex;
+  gap: 22px;
+  justify-content: flex-end;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.db-key span::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  vertical-align: -1px;
+}
+.db-key .old::before {
+  border: 3px solid var(--faint);
+}
+.db-key .new::before {
+  background: var(--accent);
+}
+.db-row {
+  border-radius: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 16px 40px;
+  align-items: center;
+  padding: 28px 0;
+  border-bottom: 1px solid var(--line);
+}
+.db-text h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.db-nums {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  margin-top: 6px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.db-nums .old {
+  font-size: 30px;
+  font-weight: 500;
+  color: var(--faint);
+}
+.db-nums .arrow {
+  font-size: 22px;
+  font-weight: 400;
+  color: var(--faint);
+}
+.db-nums .new {
+  font-size: clamp(44px, 4.6vw, 60px);
+}
+.db-delta {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.db-delta b {
+  margin-right: 6px;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  color: var(--accent-text);
+}
+.db-track {
+  position: relative;
+  height: 58px;
+  margin: 0 10px;
+}
+.db-track > s {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--t) * 1%);
+  border-left: 1px solid var(--line-strong);
+}
+.db-track i {
+  position: absolute;
+  display: block;
+  left: calc(var(--v) * 1%);
+}
+.db-span {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+}
+/* The strand between the two versions: clipped at the far end (--v), pushed in
+   from the near one. */
+.db-track .db-link {
+  top: 17px;
+  left: 0;
+  width: calc(var(--v) * 1%);
+  height: 4px;
+  overflow: hidden;
+}
+.db-track .db-link i {
+  left: 0;
+  width: 100cqw;
+  height: 4px;
+  margin-left: calc(var(--v) * 1cqw);
+  background: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.db-end {
+  top: 10px;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.db-end.old {
+  border: 4px solid var(--faint);
+  background: var(--bg);
+}
+.db-end.new {
+  background: var(--accent);
+}
+.db-cap {
+  top: 6px;
+  height: 26px;
+  width: 1px;
+  background: var(--accent);
+}
+.db-run {
+  top: 40px;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+}
+.db-run.old {
+  background: var(--faint);
+}
+.db-run.new {
+  background: var(--accent);
+}
+.db-ticks {
+  position: relative;
+  height: 18px;
+  margin: 2px 10px 0;
+}
+.db-ticks b {
+  left: calc(var(--t) * 1%);
+  transform: translateX(-50%);
+}
+.db-ticks b:last-child {
+  transform: translateX(calc(-100% + 10px));
+}
+.db-span {
+  transition: clip-path 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s;
+  clip-path: inset(-10px);
+}
+.js .db:not(.in) .db-span {
+  clip-path: inset(-10px 100% -10px -10px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-bar,
+  .db-span {
+    transition: none;
+  }
+}
+@media (max-width: 960px) {
+  .page-intro.hero .wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .db-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 24px 0;
+  }
+  .hx-grid {
+    --plot: 260px;
+    grid-template-columns: 40px repeat(2, minmax(0, 1fr));
+    column-gap: 10px;
+  }
+}
+#since-07 .db-key {
+  margin-bottom: 0;
+}

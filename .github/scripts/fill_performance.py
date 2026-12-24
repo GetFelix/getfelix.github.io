@@ -5,14 +5,15 @@ every bar an element with a data-bar id. MARKERS below says which cell of the
 run each one comes from.
 
     fill_performance.py --table                     the mapping, as Markdown
-    fill_performance.py <one> <three-small> <three-large>          write the figures
-    fill_performance.py --check <one> <three-small> <three-large>  fail if any differs
+    fill_performance.py <one> <three-small> <three-large> <gate>          write the figures
+    fill_performance.py --check <one> <three-small> <three-large> <gate>  fail if any differs
 
 The arguments are results directories of the benchmark harness
 (scripts/perf/cloud in GetFelix/felix): one 8-vCPU broker
 (<session>-final-results), three 4-vCPU brokers and three 16-vCPU brokers (both
 <session>-rf3-results). Run summarize.py on each first: it writes the cells.csv
-read here.
+read here. <gate> is the release gate's run directory (run.env, verdict.json,
+results.jsonl), where 0.7.3 and 0.8.0 took turns on the same VMs.
 
 A Felix rate counts message data only: acked messages a second, summed over the
 load generators' result lines, times the message size. The harness's MB/s
@@ -95,6 +96,20 @@ LIMIT_LINE = re.compile(
     r"network in \d+ \((\d+)%\) out \d+ \((\d+)%\) of (\d+) MB/s listed")
 
 
+# The hero chart's fixed scale, 3.5 GB/s, matching its axis in the page.
+HERO_SCALE_MB_S = 3500
+
+# The 0.7.3 comparison: gate cell, metric, end of its axis in the metric's unit,
+# and whether verdict.json's ratios are baseline over head for it.
+GATE = {
+    "g-paced": ("rf3-1k-paced", "p99_us", 15000, False),
+    "g-tput": ("rf3-1k", "msg_s", 400000, False),
+    "g-p50": ("rf3-1k-b1", "p50_us", 1600, True),
+    "g-p99": ("rf3-1k-b1", "p99_us", 1600, False),
+}
+GATE_ROUNDS = 6
+
+
 def signed(pct):
     return "0%" if round(pct) == 0 else f"{pct:+.0f}%".replace("-", "\u2212")
 
@@ -116,6 +131,12 @@ FORMATS = {
     "listed": ("MB/s / 1000", lambda a: f"{a / 1000:.2f}"),
     "pct": ("first / second, percent", lambda a, b: f"{100 * a / b:.0f}"),
     "bar": ("percent of the largest of them", lambda a, *rest: f"{100 * a / max(a, *rest):.1f}"),
+    "kmsg4k": ("MB/s / 4096 B, thousands a second", lambda a: f"{a / 4096 * 1000:,.0f}"),
+    "hero": ("MB/s on the chart's 3.5 GB/s scale", lambda a: f"{100 * a / HERO_SCALE_MB_S:.2f}"),
+    "gms": ("us / 1000", lambda a: f"{a / 1000:.1f}"),
+    "gms2": ("us / 1000", lambda a: f"{a / 1000:.2f}"),
+    "gk": ("msg/s / 1000", lambda a: f"{a / 1000:.0f}k"),
+    "at": ("percent of the axis", lambda a, top: f"{100 * a / top:.2f}"),
     "meter": ("first / second, percent, 100 at most", lambda a, b: f"{min(100, 100 * a / b):.1f}"),
 }
 
@@ -129,7 +150,6 @@ MARKERS = {
     "one-batching-x": ("times", "one-mem-256", "one-mem-256-b1"),
     "one-dur-4k-gbs": ("gbs2", "one-dur-4k"),
     "one-fio-mbs": ("mbs", "one-fio"),
-    "one-fio-gbs": ("gbs2", "one-fio"),
     "one-disk-pct": ("pct", "one-dur-4k", "one-fio"),
     "one-disk-bar": ("meter", "one-dur-4k", "one-fio"),
     "three-dur-4k-gbs": ("gbs2", "three-dur-4k"),
@@ -188,6 +208,22 @@ for pair in ("nats-dur-4k", "nats-dur-256", "nats-mem-4k", "nats-mem-256"):
     MARKERS[felix + "-bar"] = ("bar", felix, nats)
     MARKERS[nats + "-bar"] = ("bar", nats, felix)
     MARKERS[pair + "-x"] = ("times", felix, nats)
+for run in ("three", "big"):
+    MARKERS[run + "-hero-bar"] = ("hero", run + "-dur-4k")
+    MARKERS[run + "-limit-bar"] = ("hero", run + "-fio")
+    MARKERS[run + "-dur-4k-kmsg"] = ("kmsg4k", run + "-dur-4k")
+for key, (_, metric, _, _) in GATE.items():
+    how = "gk" if metric == "msg_s" else "gms" if key == "g-paced" else "gms2"
+    MARKERS[key + "-old"] = (how, key + "-old")
+    MARKERS[key + "-new"] = (how, key + "-new")
+    MARKERS[key + "-change"] = ("change", key + "-new", key + "-old")
+    for end in ("lo", "hi"):
+        MARKERS["%s-%s" % (key, end)] = ("change", "%s-%s" % (key, end), key + "-old")
+    places = ["old", "new", "lo", "hi"] + ["%s-r%d" % (s, r) for s in ("old", "new") for r in range(1, GATE_ROUNDS + 1)]
+    for place in places:
+        MARKERS["%s-%s-at" % (key, place)] = ("at", "%s-%s" % (key, place), key + "-top")
+    MARKERS[key + "-link-from"] = ("at", key + "-from", key + "-top")
+    MARKERS[key + "-link-to"] = ("at", key + "-to", key + "-top")
 BUILD = "build-080"  # the commit, from build_sha of every v080 cell
 
 SPAN = re.compile(r'<span (?:class="todo" )?data-n="([^"]+)">([^<]*)</span>')
@@ -195,6 +231,9 @@ BAR = re.compile(r'(data-bar="([^"]+)" style="--v:)([^;"]+)')
 
 
 def where(source):
+    if source.startswith("g-"):
+        cell_id, metric, _, _ = GATE[source[:source.index("-", 2)]]
+        return "gate: `%s` %s, 0.7.3 and 0.8.0" % (cell_id, metric)
     source, _, trial = source.partition("#")
     trials = " " + trial if trial else ""
     if source in LIMITS:
@@ -249,6 +288,42 @@ def read_limits(root, problems):
     return dict(zip(LIMITS, map(max, zip(*seen)))) if len(seen) == len(TRIALS) else {}
 
 
+def read_gate(root, problems):
+    """Medians, interval and rounds of each cell the 0.7.3 comparison shows."""
+    values = {}
+    env = (root / "run.env").read_text()
+    if not re.search(r"^baseline v0\.7\.3$", env, re.M) or "Standard_D16ls_v6 x3" not in env:
+        problems.append("%s: not v0.7.3 on three 16-vCPU VMs" % root)
+    head = re.search(r"^head ([0-9a-f]+)$", env, re.M)
+    verdicts = {(v["cell"], v["metric"]): v for v in json.loads((root / "verdict.json").read_text())["verdicts"]}
+    rows = [json.loads(line) for line in (root / "results.jsonl").read_text().splitlines()]
+    for key, (cell_id, metric, top, inverted) in GATE.items():
+        v = verdicts.get((cell_id, metric))
+        if not v or v["status"] != "pass" or v.get("informational") or v["rounds"] != GATE_ROUNDS:
+            problems.append("%s %s: not a passing %d-round result" % (cell_id, metric, GATE_ROUNDS))
+            continue
+        for side, name in (("baseline", "old"), ("head", "new")):
+            found = sorted((r["round"], r[metric], r["failed_sends"]) for r in rows
+                           if r["cell"] == cell_id and r["side"] == side)
+            if len(found) != GATE_ROUNDS or any(f[2] for f in found):
+                problems.append("%s %s: not %d clean rounds" % (cell_id, side, GATE_ROUNDS))
+                continue
+            for r, value, _ in found:
+                values["%s-%s-r%d" % (key, name, r)] = value
+        old = values["%s-old" % key] = v["baseline"]
+        values[key + "-new"] = v["head"]
+        ratios = [v["lo"], v["hi"]]
+        if inverted:
+            ratios = [1 / v["hi"], 1 / v["lo"]]
+        values[key + "-lo"], values[key + "-hi"] = (old * r for r in ratios)
+        values[key + "-from"] = min(old, v["head"])
+        values[key + "-to"] = max(old, v["head"])
+        values[key + "-top"] = top
+        if max(x for k, x in values.items() if k.startswith(key + "-") and k != key + "-top") > top:
+            problems.append("%s %s: a value is off the chart's axis" % (cell_id, metric))
+    return values, head[1] if head else ""
+
+
 def check_brokers(run, root, problems):
     vcpus, zones, types = BROKERS[run]
     systems = json.loads((root / "session.json").read_text())["systems"]
@@ -258,7 +333,7 @@ def check_brokers(run, root, problems):
         problems.append("%s: not the %d-vCPU brokers the page describes" % (root, vcpus))
 
 
-def read_values(roots):
+def read_values(roots, gate):
     """Every measured value, or exit with all the reasons there are none."""
     problems, notes, values, builds = [], [], {}, set()
     rows = {}
@@ -271,6 +346,8 @@ def read_values(roots):
     for run in BROKERS:
         check_brokers(run, roots[run], problems)
     values.update(read_limits(roots["big"], problems))
+    gate_values, gate_head = read_gate(gate, problems)
+    values.update(gate_values)
     for name, s in SOURCES.items():
         trials = []
         for t in TRIALS:
@@ -315,6 +392,13 @@ def read_values(roots):
                         ("three-mem-4k", "nats-mem-4k-felix")):
         if lead in values and other in values and values[lead] <= values[other]:
             problems.append("%s is not above %s, so it cannot lead" % (lead, other))
+    for build in builds:
+        if not gate_head.startswith(build):
+            problems.append("the gate ran %s, not the page's build %s" % (gate_head[:12], build))
+    for run in ("three", "big"):
+        for name in (run + "-dur-4k", run + "-fio"):
+            if values.get(name, 0) > HERO_SCALE_MB_S:
+                problems.append("%s is off the hero chart's scale" % name)
     if len(builds) != 1:
         problems.append("the v080 cells ran more than one build: %s" % ", ".join(sorted(builds)))
     for note in notes:
@@ -338,9 +422,9 @@ def main():
         return
     check = args[:1] == ["--check"]
     args = args[check:]
-    if len(args) != 3 or args[0].startswith("-"):
+    if len(args) != 4 or args[0].startswith("-"):
         sys.exit(__doc__)
-    values, build = read_values(dict(zip(("one", "three", "big"), map(Path, args))))
+    values, build = read_values(dict(zip(("one", "three", "big"), map(Path, args))), Path(args[3]))
     figures = {BUILD: build}
     for name, (how, *sources) in MARKERS.items():
         figures[name] = FORMATS[how][1](*(values[s] for s in sources))
