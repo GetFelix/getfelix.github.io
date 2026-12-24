@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Felix performance: measured throughput and latency</title>
-<meta name="description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every record on three brokers.">
+<meta name="description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every durable record on three brokers.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#dde1e0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#050a12" media="(prefers-color-scheme: dark)">
@@ -16,7 +16,7 @@
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Felix">
 <meta property="og:title" content="Felix performance: measured throughput and latency">
-<meta property="og:description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every record on three brokers.">
+<meta property="og:description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every durable record on three brokers.">
 <meta property="og:url" content="https://getfelix.dev/performance.html">
 <meta property="og:image" content="https://getfelix.dev/assets/img/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -97,7 +97,7 @@
         <div class="section-head">
           <span class="eyebrow"><picture><source srcset="/assets/img/felix-mark-96.webp" type="image/webp"><img src="/assets/img/felix-mark-96.png" alt="" width="22" height="22"></picture>Performance</span>
           <h1 id="perf-page-title">Throughput and latency</h1>
-          <p>One Felix 0.8.0 broker on an 8-vCPU VM accepts <span data-n="one-mem-4k-gbs">4.9</span> GB/s with every message acknowledged and writes <span data-n="one-dur-4k-gbs">1.35</span> GB/s fsynced to a disk that <code>fio</code> measures at <span data-n="one-fio-gbs">1.48</span> GB/s. Three 4-vCPU brokers keep three fsynced copies of every durable record at <span data-n="three-dur-4k-gbs">0.73</span> GB/s. Felix 0.6.2 and NATS JetStream were measured on one broker only, on the same VMs. The latency of a single broker was last measured on 0.6.0 and is marked that way.</p>
+          <p>One Felix 0.8.0 broker on an 8-vCPU VM accepts <span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s with every message acknowledged and writes <span data-n="one-dur-4k-gbs">1.35</span> GB/s fsynced to a disk that <code>fio</code> measures at <span data-n="one-fio-gbs">1.48</span> GB/s. Three 4-vCPU brokers keep three fsynced copies of every durable record at <span data-n="three-dur-4k-gbs">0.73</span> GB/s. Felix 0.6.2 and NATS JetStream were measured on one broker only, on the same VMs. The latency of a single broker was last measured on 0.6.0 and is marked that way.</p>
         </div>
         <nav class="page-toc" aria-label="On this page">
         <a href="#performance"><span class="n" aria-hidden="true">1</span>Measured on one broker</a>
@@ -124,9 +124,9 @@
 
       <div class="perf-stats">
         <a class="stat reveal" href="#one-broker-versions">
-          <p class="stat-value"><span data-n="one-mem-4k-gbs">4.9</span><span class="unit">GB/s</span></p>
+          <p class="stat-value"><span data-n="nats-mem-4k-felix-gbs">4.8</span><span class="unit">GB/s</span></p>
           <h3>Acked, in memory</h3>
-          <p class="stat-note">4 KiB messages in batches of 64. The broker acknowledged every publish: <span data-n="one-mem-4k-mmsg">1.2</span> million messages a second. The same shape, run again beside NATS, gave <span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s.</p>
+          <p class="stat-note">4 KiB messages in batches of 64. The broker acknowledged every publish: <span data-n="one-mem-4k-mmsg">1.2</span> million messages a second.</p>
           <span class="stat-src">Beside 0.6.2</span>
         </a>
         <a class="stat reveal" style="--d:.06s" href="#one-broker-versions">
@@ -158,7 +158,7 @@
         <a class="stat reveal" style="--d:.12s" href="#against-nats">
           <p class="stat-value"><span data-n="nats-dur-4k-x">3.1</span><span class="unit">× JetStream</span></p>
           <h3>Durable batches, against NATS</h3>
-          <p class="stat-note">Felix's rate divided by NATS JetStream's on the same VMs, 4 KiB messages in batches of 64, both fsyncing before the ack. NATS's benchmark tool keeps one batch in flight per publisher and Felix's keeps 64. For 256 B messages it is <span data-n="nats-dur-256-x">16.1</span>×.</p>
+          <p class="stat-note">Felix's rate divided by NATS JetStream's on the same VMs, 4 KiB messages in batches of 64, both fsyncing before the ack. NATS's benchmark tool keeps one atomic batch in flight per publisher in these durable runs, and Felix's keeps 64.</p>
           <span class="stat-src">Against NATS JetStream</span>
         </a>
       </div>
@@ -195,8 +195,9 @@
           <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-dur-256-old-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="one-dur-256-old-mbs">640</span> MB/s</span></div>
         </div>
         <ul class="perf-cond">
+          <li>The in-memory 4 KiB pair, <span data-n="one-mem-4k-mbs">4,871</span> against <span data-n="one-mem-4k-old-mbs">4,481</span> MB/s, is a separate pair of runs from the <span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s above.</li>
           <li>0.8.0 is slower in memory at 256 B in batches: <span data-n="one-mem-256-mbs">1,833</span> against <span data-n="one-mem-256-old-mbs">2,201</span> MB/s.</li>
-          <li>Durable 4 KiB has no percentage. The two 0.6.2 runs were <span data-n="one-dur-4k-old-t1-mbs">1,071</span> and <span data-n="one-dur-4k-old-t2-mbs">1,424</span> MB/s, because the first spent part of the run at a fraction of full speed. These runs do not show that 0.8.0 is faster at durable writes.</li>
+          <li>Durable 4 KiB has no percentage. The two 0.6.2 runs were <span data-n="one-dur-4k-old-t1-mbs">1,071</span> and <span data-n="one-dur-4k-old-t2-mbs">1,424</span> MB/s, because the first spent part of the run at a fraction of full speed. The full-speed 0.6.2 run, <span data-n="one-dur-4k-old-t2-mbs">1,424</span> MB/s, was <span data-n="one-dur-4k-old-t2-ahead">5</span>% ahead of 0.8.0. These runs do not show that 0.8.0 is faster at durable writes.</li>
           <li>The two durable 256 B runs of 0.8.0 were <span data-n="one-dur-256-t1-mbs">565</span> and <span data-n="one-dur-256-t2-mbs">640</span> MB/s; the slower one had dips. The bar and the percentage use their mean.</li>
           <li>The durable figures are written to a disk that <code>fio</code> measures at <span data-n="one-fio-mbs">1,484</span> MB/s.</li>
         </ul>
@@ -213,7 +214,17 @@
           <li>64 publishers on 4 generators kept 64 requests in flight each for 90 seconds, with keys spread over every shard: 48 shards on one broker, 12 on three.</li>
           <li>A Felix rate counts message data only: the messages per second the load generators had acknowledged over the whole run, times the message size, summed over the four generators.</li>
           <li>A NATS rate is the message data its streams stored in the median second of a run, leaving out its start and end.</li>
-          <li>Three broker settings differ from the defaults, the same in both versions: in-memory publishes are also acked only after the write, a publish waits for room in a full queue instead of being dropped, and storage uses io_uring.</li>
+          <li>These settings differ from the defaults, on every broker, in 0.8.0 and in 0.6.2:
+            <ul>
+              <li>Durable streams fsync before the ack (<code>on_commit</code>). The default fsyncs every 250 ms.</li>
+              <li>In-memory publishes are acked after the write. The default acks them when they are queued.</li>
+              <li>A publish waits for room in a full queue. The default drops it.</li>
+              <li>Storage flushes through io_uring, which is off by default.</li>
+              <li>UDP send and receive buffers are 24 MiB, on brokers and load generators. The default is 8 MiB.</li>
+              <li>The MTU discovery bound is 3872 bytes, on brokers and load generators. The default on Linux is 4096.</li>
+            </ul>
+          </li>
+          <li>The harness also sets the number of QUIC listeners (4 on the 8-vCPU broker, 2 on each 4-vCPU broker) and of extra I/O threads (none). Both match the defaults on those VMs.</li>
         </ul>
         <p class="perf-foot">The <a href="https://github.com/GetFelix/felix/blob/main/scripts/perf/cloud/README.md">benchmark harness</a> has the VM sizes, every setting and the commands to repeat the run.</p>
       </figure>
@@ -225,7 +236,7 @@
       <div class="section-head reveal">
         <span class="eyebrow">Comparison</span>
         <h2 id="nats-title">Against NATS JetStream</h2>
-        <p>NATS server 2.15.0 ran on the same single-broker VMs with TLS, 64 publishers, the same payloads and one unreplicated copy, alternating with Felix 0.8.0 and its cluster client, one per generator. NATS used 48 streams, as many as Felix has shards. In the 0.6.0 comparison, NATS's rate at 48, 96 and 192 streams was within 2%.</p>
+        <p>NATS server 2.15.0 ran on the same single-broker VMs with TLS, 64 publishers, the same payloads and one unreplicated copy, alternating with Felix 0.8.0 and its cluster client, one per generator. NATS used 48 streams, as many as Felix has shards. When the comparison was tuned on 0.6.0, not in these runs, NATS's rate at 48, 96 and 192 streams was within 2%.</p>
         <p>The two systems are built differently, so no pair is an exact match. The notes under the chart say where each one still differs.</p>
         <span class="perf-status">0.8.0 · NATS 2.15.0 · one broker each</span>
       </div>
@@ -256,10 +267,10 @@
         </div>
         <ul class="perf-cond">
           <li>The two NATS runs for durable 256 B were <span data-n="nats-dur-256-nats-t1-mbs">42</span> and <span data-n="nats-dur-256-nats-t2-mbs">38</span> MB/s; the figures use their mean.</li>
-          <li>Durable: both fsync before the ack (<code>sync_interval: always</code> on NATS). <code>nats bench</code> keeps one atomic batch in flight per publisher, while Felix keeps 64 and shares an fsync among the writes that are waiting. Part of the ratio is that difference in the benchmark tools.</li>
-          <li>In memory: neither touches the disk, and both keep only the newest 1,024 records of a shard or stream. NATS had 16 batches in flight per publisher and Felix 64. The NATS rate is what its streams stored; the Felix rate is what its publishers had acknowledged.</li>
+          <li>Durable: both fsync before the ack (<code>sync_interval: always</code> on NATS). <code>nats bench</code> keeps one atomic batch in flight per publisher, while Felix keeps 64 and shares an fsync among the writes that are waiting. Part of the ratio is that difference in the benchmark tools. NATS ran with 64 clients. We did not try other client counts for the atomic batches, so it may have more to give.</li>
+          <li>In memory: neither touches the disk, and both keep only the newest 1,024 records of a shard or stream. NATS kept 16 batches in flight per publisher to Felix's 64, which accounts for part of the <span data-n="nats-mem-4k-x">4.0</span>× and <span data-n="nats-mem-256-x">12.9</span>×. At 256 B, NATS's broker used <span data-n="nats-mem-256-nats-cpu">41</span>% of its CPU and Felix's <span data-n="nats-mem-256-felix-cpu">94</span>%. The NATS rate is what its streams stored; the Felix rate is what its publishers had acknowledged.</li>
         </ul>
-        <p class="perf-foot">Other pairs were measured only on Felix 0.6.0. Core NATS was 1.34 to 1.39 times faster than Felix at fire-and-forget, where it discards messages nobody is subscribed to. Felix was 1.8 to 3.3 times faster for durable messages sent one per request and 1.2 times for the same in memory. With periodic fsync, every 250 ms on Felix and every 2 minutes on NATS, Felix was 1.25 times faster at 4 KiB and 9.5 times at 256 B. The <a href="https://docs.getfelix.dev/features/v060-performance/#how-each-comparison-is-matched-and-where-it-still-differs">0.6.0 write-up</a> says how each pair was matched.</p>
+        <p class="perf-foot">Other pairs were measured only on Felix 0.6.0. Core NATS was 1.34 to 1.39 times faster than Felix at fire-and-forget, where it discards messages nobody is subscribed to. Felix was 1.8 to 3.3 times faster for durable messages sent one per request and 1.2 times for the same in memory. With periodic fsync, every 250 ms on Felix and every 2 minutes on NATS, Felix was 1.25 times faster at 4 KiB and 9.5 times at 256 B. In the 256 B run each Felix client had 4,096 messages outstanding and each NATS client 1,024, so part of the 9.5 is that. The <a href="https://docs.getfelix.dev/features/v060-performance/#how-each-comparison-is-matched-and-where-it-still-differs">0.6.0 write-up</a> says how each pair was matched.</p>
       </figure>
     </div>
   </section>

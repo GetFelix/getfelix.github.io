@@ -68,6 +68,9 @@ for shape, name in (
     ("mem-256", "mem-p256"),
 ):
     SOURCES["three-" + shape] = cell("three", "v080-rf3-q-%s-b64-ack" % name, ACKED, "cluster")
+for side in ("felix-v080-inmem-b64-p256-k48", "nats-inmem-b64-p256-s48"):
+    who = "felix" if side.startswith("felix") else "nats"
+    SOURCES["nats-mem-256-%s-cpu" % who] = cell("one", "ab-" + side, "broker_cpu_busy_max", None)
 SOURCES["three-lat-p50"] = cell("three", "v080-rf3-lat-dur-p256", "lat_p50_us", None)
 SOURCES["three-lat-p99"] = cell("three", "v080-rf3-lat-dur-p256", "lat_p99_us", None)
 
@@ -94,6 +97,8 @@ FORMATS = {
     "ms": ("us / 1000", lambda a: f"{a / 1000:.2f}"),
     "times": ("first / second", lambda a, b: f"{a / b:.1f}"),
     "change": ("first against second", lambda a, b: signed(100 * (a / b - 1))),
+    "ahead": ("first against second, percent", lambda a, b: f"{100 * (a / b - 1):.0f}"),
+    "whole": ("percent", lambda a: f"{a:.0f}"),
     "pct": ("first / second, percent", lambda a, b: f"{100 * a / b:.0f}"),
     "bar": ("percent of the largest of them", lambda a, *rest: f"{100 * a / max(a, *rest):.1f}"),
     "meter": ("first / second, percent, 100 at most", lambda a, b: f"{min(100, 100 * a / b):.1f}"),
@@ -101,8 +106,7 @@ FORMATS = {
 
 # Marker on a page -> how it is written, and from which measurements.
 MARKERS = {
-    "one-mem-4k-gbs": ("gbs", "one-mem-4k"),
-    "one-mem-4k-mmsg": ("mmsg4k", "one-mem-4k"),
+    "one-mem-4k-mmsg": ("mmsg4k", "nats-mem-4k-felix"),
     "one-mem-256-mmsg": ("mmsg", "one-mem-256"),
     "one-mem-256-gbs": ("gbs", "one-mem-256"),
     "one-mem-256-old-gbs": ("gbs", "one-mem-256-old"),
@@ -127,7 +131,7 @@ MARKERS = {
     "three-lat-p50": ("ms", "three-lat-p50"),
     "three-lat-p99": ("ms", "three-lat-p99"),
     "nats-mem-4k-felix-gbs": ("gbs", "nats-mem-4k-felix"),
-    # The home page. The in-memory figure is the run the Felix film quotes.
+    # The in-memory 4 KiB headline is the run the Felix film quotes, on both pages.
     "home-mem-gbs": ("gbs", "nats-mem-4k-felix"),
     "home-dur-gbs": ("gbs2", "one-dur-4k"),
     "home-rf3-mmsg": ("mmsg", "three-dur-256"),
@@ -150,6 +154,9 @@ for i, t in ((1, "t1"), (2, "t2")):
     MARKERS[old + "-bar"] = ("bar", runs[i], *(r for r in runs if r != runs[i]))
     MARKERS["one-dur-256-%s-mbs" % t] = ("mbs", "one-dur-256#" + t)
     MARKERS["nats-dur-256-nats-%s-mbs" % t] = ("mbs", "nats-dur-256-nats#" + t)
+MARKERS["one-dur-4k-old-t2-ahead"] = ("ahead", runs[2], runs[0])
+for who in ("felix", "nats"):
+    MARKERS["nats-mem-256-%s-cpu" % who] = ("whole", "nats-mem-256-%s-cpu" % who)
 for pair in ("nats-dur-4k", "nats-dur-256", "nats-mem-4k", "nats-mem-256"):
     felix, nats = pair + "-felix", pair + "-nats"
     MARKERS[felix + "-mbs"] = ("mbs", felix)
