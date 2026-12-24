@@ -123,7 +123,6 @@ FORMATS = {
     "gbs2": ("MB/s / 1000", lambda a: f"{a / 1000:.2f}"),
     "mmsg": ("MB/s / 256 B, millions a second", lambda a: f"{a / 256:.1f}"),
     "mmsg4k": ("MB/s / 4096 B, millions a second", lambda a: f"{a / 4096:.1f}"),
-    "kmsg256": ("MB/s / 256 B, thousands a second", lambda a: f"{a / 256 * 1000:,.0f}"),
     "ms": ("us / 1000", lambda a: f"{a / 1000:.2f}"),
     "times": ("first / second", lambda a, b: f"{a / b:.1f}"),
     "change": ("first against second", lambda a, b: signed(100 * (a / b - 1))),
@@ -136,11 +135,12 @@ FORMATS = {
     "gms2": ("us / 1000", lambda a: f"{a / 1000:.2f}"),
     "gk": ("msg/s / 1000", lambda a: f"{a / 1000:.0f}k"),
     "at": ("percent of the axis", lambda a, top: f"{100 * a / top:.2f}"),
+    "behind": ("how far the first is behind the second, percent", lambda a, b: f"{100 * (1 - a / b):.0f}"),
     "floor": ("first / second, rounded down", lambda a, b: f"{int(a / b)}"),
 }
 # Where a value sits on a graph's axis, as a percentage. The number is the far
 # end of the axis, in the measurement's own unit, and matches the page's ticks.
-AXES = {"x3200": 3200, "x6000": 6000, "x2560": 2560, "x5000": 5000, "x200": 200, "x1400": 1400}
+AXES = {"x3200": 3200, "x6000": 6000, "x2560": 2560, "x5000": 5000, "x200": 200, "x1500": 1500}
 for axis, top in AXES.items():
     FORMATS[axis] = ("percent of an axis ending at %d" % top, lambda a, top=top: f"{100 * a / top:.2f}")
 
@@ -150,7 +150,6 @@ MARKERS = {
     "one-fio-mbs": ("mbs", "one-fio"),
     "one-fio-at": ("x5000", "one-fio"),
     "one-disk-pct": ("pct", "one-dur-4k", "one-fio"),
-    "one-mem-256-b1-kmsg": ("kmsg256", "one-mem-256-b1"),
     "nats-mem-4k-felix-gbs": ("gbs", "nats-mem-4k-felix"),
     "big-net-in-pct": ("whole", "big-net-in"),
     "big-net-out-pct": ("whole", "big-net-out"),
@@ -165,12 +164,12 @@ MARKERS = {
     "three-mem-256-at": ("x2560", "three-mem-256"),
     "g-paced-times": ("floor", "g-paced-old", "g-paced-new"),
     "g-tput-ahead": ("ahead", "g-tput-new", "g-tput-old"),
-    "lat-one50-at": ("x1400", "g-one50-new"),
-    "lat-one99-at": ("x1400", "g-one99-new"),
-    "lat-rf3-50-at": ("x1400", "g-p50-new"),
-    "lat-rf3-99-at": ("x1400", "g-p99-new"),
-    "lat-zone50-at": ("x1400", "three-lat-p50"),
-    "lat-zone99-at": ("x1400", "three-lat-p99"),
+    "lat-one50-at": ("x1500", "g-one50-new"),
+    "lat-one99-at": ("x1500", "g-one99-new"),
+    "lat-rf3-50-at": ("x1500", "g-p50-new"),
+    "lat-rf3-99-at": ("x1500", "g-p99-new"),
+    "lat-zone50-at": ("x1500", "three-lat-p50"),
+    "lat-zone99-at": ("x1500", "three-lat-p99"),
     # The home page leads with the best result of each kind.
     "home-mem-gbs": ("gbs", "three-mem-4k"),
     "home-dur-gbs": ("gbs2", "big-dur-4k"),
@@ -199,7 +198,10 @@ for shape in ("one-mem-4k", "one-mem-256", "one-mem-256-b1", "one-dur-256"):
     for name in (shape, old):
         MARKERS[name + "-mbs"] = ("mbs", name)
         MARKERS[name + "-at"] = (axis, name)
-    MARKERS[shape + "-change"] = ("change", shape, old)
+    if shape in ("one-mem-256", "one-dur-256"):
+        MARKERS[shape + "-behind"] = ("behind", shape, old)
+    else:
+        MARKERS[shape + "-change"] = ("change", shape, old)
 # 0.6.2's durable 4 KiB runs are too far apart to average, so both are shown.
 for name, source in (("one-dur-4k", "one-dur-4k"), ("one-dur-4k-old-t1", "one-dur-4k-old#t1"),
                      ("one-dur-4k-old-t2", "one-dur-4k-old#t2")):
@@ -474,7 +476,12 @@ def read_values(roots, gate):
     for name, (_, source) in PATHS.items():
         if max(values.get(source, [0])) > AXES["x3200"]:
             problems.append("%s is off the opening graph's axis" % name)
-    # The one-broker heading counts two shapes faster than 0.6.2 and two slower.
+    # The NATS heading says Felix is ahead in all four tests.
+    for test in ("dur-4k", "dur-256", "mem-4k", "mem-256"):
+        felix, nats = values.get("nats-%s-felix" % test), values.get("nats-%s-nats" % test)
+        if felix and nats and felix <= nats:
+            problems.append("nats-%s: Felix is not ahead, as the heading says" % test)
+    # The one-broker text counts two shapes faster than 0.6.2 and two slower.
     for shape, faster in (("mem-4k", True), ("mem-256-b1", True), ("mem-256", False), ("dur-256", False)):
         new, old = values.get("one-" + shape), values.get("one-%s-old" % shape)
         if new and old and (new > old) != faster:

@@ -181,8 +181,8 @@
     <div class="wrap">
       <header class="section-head reveal">
         <span class="eyebrow">Three brokers</span>
-        <h2 id="cluster-title">Three brokers, three copies</h2>
-        <p>Every broker writes every durable record. In memory there is one copy, on the leader.</p>
+        <h2 id="cluster-title"><span class="todo" data-n="big-dur-256-mmsg">TODO-08</span> million small messages a second, three copies</h2>
+        <p>256 B in batches of 64 on three 16-vCPU brokers. Every broker writes every durable record. In memory there is one copy, on the leader.</p>
       </header>
       <figure class="hbs reveal">
         <div class="hb-panel">
@@ -212,10 +212,10 @@
         <p>p50 to p99 on one scale. Lower is better. The three rows are three different setups.</p>
       </header>
       <figure class="lrs reveal">
-        <div class="lr" tabindex="0"><span class="lr-label"><b>One broker</b>32 publishes in flight, synced every 250 ms</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-one99-at" style="--v:34.71"><i class="" data-bar="lat-one50-at" style="--v:23.71"></i></i><i class="lr-p50" data-bar="lat-one50-at" style="--v:23.71"></i><i class="lr-p99" data-bar="lat-one99-at" style="--v:34.71"></i></span><span class="lr-val"><span data-n="g-one50-new">0.33</span> / <span data-n="g-one99-new">0.49</span> ms</span><div class="tip">1 KiB records, one a publish. 0.7.3 measured <span data-n="g-one50-old">0.36</span> / <span data-n="g-one99-old">0.59</span> ms.</div></div>
-        <div class="lr" tabindex="0"><span class="lr-label"><b>Three brokers</b>32 publishes in flight, synced every 250 ms</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-rf3-99-at" style="--v:58.07"><i class="" data-bar="lat-rf3-50-at" style="--v:43.04"></i></i><i class="lr-p50" data-bar="lat-rf3-50-at" style="--v:43.04"></i><i class="lr-p99" data-bar="lat-rf3-99-at" style="--v:58.07"></i></span><span class="lr-val"><span data-n="g-p50-new">0.60</span> / <span data-n="g-p99-new">0.81</span> ms</span><div class="tip">1 KiB records, one a publish, three copies.</div></div>
-        <div class="lr" tabindex="0"><span class="lr-label"><b>Three brokers in three zones</b>one publish in flight, fsynced on a majority before the ack</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-zone99-at" style="--v:82.14"><i class="" data-bar="lat-zone50-at" style="--v:73.71"></i></i><i class="lr-p50" data-bar="lat-zone50-at" style="--v:73.71"></i><i class="lr-p99" data-bar="lat-zone99-at" style="--v:82.14"></i></span><span class="lr-val"><span data-n="three-lat-p50">1.03</span> / <span data-n="three-lat-p99">1.15</span> ms</span><div class="tip">256 B, 4-vCPU brokers. The publisher is in the leader's zone and two brokers in different zones have fsynced before the ack. Not latency at full throughput.</div></div>
-        <div class="lr-axis" aria-hidden="true"><span></span><span class="hb-ticks"><b style="--t:0">0</b><b style="--t:25">0.35</b><b style="--t:50">0.7</b><b style="--t:75">1.05</b><b style="--t:100">1.4 ms</b></span><span></span></div>
+        <div class="lr" tabindex="0"><span class="lr-label"><b>One broker</b>32 publishes in flight, synced every 250 ms</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-one99-at" style="--v:32.40"><i class="" data-bar="lat-one50-at" style="--v:22.13"></i></i><i class="lr-p50" data-bar="lat-one50-at" style="--v:22.13"></i><i class="lr-p99" data-bar="lat-one99-at" style="--v:32.40"></i></span><span class="lr-val"><span data-n="g-one50-new">0.33</span> / <span data-n="g-one99-new">0.49</span> ms</span><div class="tip">1 KiB records, one a publish. 0.7.3 measured <span data-n="g-one50-old">0.36</span> / <span data-n="g-one99-old">0.59</span> ms.</div></div>
+        <div class="lr" tabindex="0"><span class="lr-label"><b>Three brokers</b>32 publishes in flight, synced every 250 ms</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-rf3-99-at" style="--v:54.20"><i class="" data-bar="lat-rf3-50-at" style="--v:40.17"></i></i><i class="lr-p50" data-bar="lat-rf3-50-at" style="--v:40.17"></i><i class="lr-p99" data-bar="lat-rf3-99-at" style="--v:54.20"></i></span><span class="lr-val"><span data-n="g-p50-new">0.60</span> / <span data-n="g-p99-new">0.81</span> ms</span><div class="tip">1 KiB records, one a publish, three copies.</div></div>
+        <div class="lr apart" tabindex="0"><span class="lr-label"><b>Three brokers in three zones</b>one publish in flight, fsynced on a majority before the ack</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-zone99-at" style="--v:76.67"><i class="" data-bar="lat-zone50-at" style="--v:68.80"></i></i><i class="lr-p50" data-bar="lat-zone50-at" style="--v:68.80"></i><i class="lr-p99" data-bar="lat-zone99-at" style="--v:76.67"></i></span><span class="lr-val"><span data-n="three-lat-p50">1.03</span> / <span data-n="three-lat-p99">1.15</span> ms</span><div class="tip">256 B, 4-vCPU brokers. The publisher is in the leader's zone and two brokers in different zones have fsynced before the ack. Not latency at full throughput.</div></div>
+        <div class="lr-axis" aria-hidden="true"><span></span><span class="hb-ticks"><b style="--t:0">0</b><b style="--t:33.33">0.5</b><b style="--t:66.67">1.0</b><b style="--t:100">1.5 ms</b></span><span></span></div>
         <figcaption>The dot is p50 and the bar runs to p99. The first two rows are under load and do not sync before the ack, so do not compare them with the third.</figcaption>
       </figure>
       <details class="pf-more">
@@ -238,13 +238,9 @@
     <div class="wrap">
       <header class="section-head reveal">
         <span class="eyebrow">One broker, 8 vCPUs</span>
-        <h2 id="perf-title">Beside 0.6.2: two shapes faster, two slower</h2>
+        <h2 id="perf-title"><span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s in memory, <span data-n="one-dur-4k-gbs">1.35</span> GB/s to disk</h2>
+        <p>One 8-vCPU broker, 4 KiB messages in batches of 64. The disk figure is fsynced before the ack, at <span data-n="one-disk-pct">91</span>% of what the disk can take. Against 0.6.2 it is faster in two of five tests, slower in two and unclear in one.</p>
       </header>
-      <div class="pf-strip reveal">
-        <p><b><span data-n="nats-mem-4k-felix-gbs">4.8</span><small>GB/s</small></b>acked in memory, 4 KiB</p>
-        <p><b><span data-n="one-dur-4k-gbs">1.35</span><small>GB/s</small></b>fsynced before the ack, <span data-n="one-disk-pct">91</span>% of the disk</p>
-        <p><b><span data-n="one-mem-256-b1-kmsg">609</span><small>K msg/s</small></b>one 256 B message a request, in memory</p>
-      </div>
       <figure class="hbs multi reveal" id="one-broker-versions">
         <div class="hb-panel">
           <h3>In memory, 4 KiB <em><span data-n="one-mem-4k-change">+9%</span></em></h3>
@@ -253,20 +249,21 @@
           <p class="hb-note">0 to 5,000 MB/s</p>
         </div>
         <div class="hb-panel">
-          <h3>In memory, 256 B <em><span data-n="one-mem-256-change">−17%</span> slower</em></h3>
+          <h3>In memory, 256 B <em class="flat"><span data-n="one-mem-256-behind">17</span>% slower</em></h3>
           <div class="hb"><span class="hb-label">0.8.0</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-256-at" style="--v:36.66"></i></span><span class="hb-val"><span data-n="one-mem-256-mbs">1,833</span></span></div>
           <div class="hb old"><span class="hb-label">0.6.2</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-256-old-at" style="--v:44.03"></i></span><span class="hb-val"><span data-n="one-mem-256-old-mbs">2,201</span></span></div>
           <p class="hb-note">0 to 5,000 MB/s</p>
         </div>
         <div class="hb-panel">
-          <h3>Durable, 4 KiB <em>runs too far apart</em></h3>
+          <h3>Durable, 4 KiB <em class="flat">unclear</em></h3>
           <div class="hb"><span class="hb-label">0.8.0</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-4k-at" style="--v:27.02"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-4k-mbs">1,351</span></span></div>
           <div class="hb old"><span class="hb-label">0.6.2 run 1</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-4k-old-t1-at" style="--v:21.41"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-4k-old-t1-mbs">1,071</span></span></div>
           <div class="hb old"><span class="hb-label">0.6.2 run 2</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-4k-old-t2-at" style="--v:28.49"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-4k-old-t2-mbs">1,424</span></span></div>
           <p class="hb-note">0 to 5,000 MB/s, dashed line: the disk</p>
+          <p class="hb-why">Unclear: the two 0.6.2 runs are far apart, and the faster one was <span data-n="one-dur-4k-old-t2-ahead">5</span>% ahead of 0.8.0.</p>
         </div>
         <div class="hb-panel">
-          <h3>Durable, 256 B <em><span data-n="one-dur-256-change">−6%</span> slower</em></h3>
+          <h3>Durable, 256 B <em class="flat"><span data-n="one-dur-256-behind">6</span>% slower</em></h3>
           <div class="hb"><span class="hb-label">0.8.0</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-256-at" style="--v:12.05"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-256-mbs">603</span></span></div>
           <div class="hb old"><span class="hb-label">0.6.2</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-256-old-at" style="--v:12.80"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-256-old-mbs">640</span></span></div>
           <p class="hb-note">0 to 5,000 MB/s, dashed line: the disk</p>
@@ -277,7 +274,7 @@
           <div class="hb old"><span class="hb-label">0.6.2</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-256-b1-old-at" style="--v:48.85"></i></span><span class="hb-val"><span data-n="one-mem-256-b1-old-mbs">98</span></span></div>
           <p class="hb-note">0 to 200 MB/s, its own scale</p>
         </div>
-        <figcaption>Batches of 64 except the last. The faster 0.6.2 run at durable 4 KiB was <span data-n="one-dur-4k-old-t2-ahead">5</span>% ahead of 0.8.0, and the other run slowed partway, so these runs do not show 0.8.0 faster there. Each version used its own load generator and client, so a change includes the client's.</figcaption>
+        <figcaption>Batches of 64 except the last. Each version used its own load generator and client, so a change includes the client's.</figcaption>
       </figure>
     </div>
   </section>
@@ -286,7 +283,7 @@
     <div class="wrap">
       <header class="section-head reveal">
         <span class="eyebrow">Same VM, one broker each</span>
-        <h2 id="nats-title">Against NATS JetStream</h2>
+        <h2 id="nats-title">Ahead of NATS JetStream in all four tests</h2>
       </header>
       <figure class="hbs multi reveal">
         <div class="hb-panel">
