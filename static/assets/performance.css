@@ -254,6 +254,29 @@
   opacity: 1;
 }
 
+/* A tap has nowhere to float a note without hiding the text below it, so on
+   phones and tablets the note opens inside its own row. */
+@media (max-width: 760px), (hover: none) {
+  .tip,
+  .tr-stat .tip {
+    position: static;
+    display: none;
+    grid-column: 1 / -1;
+    width: auto;
+    max-width: none;
+    margin-top: 10px;
+    box-shadow: none;
+  }
+  .tr-stats .tr-stat {
+    flex: 1 1 100%;
+  }
+  :is(.tr-stat, .db-row, .hb, .lr):is(.open, :focus-visible) .tip {
+    display: block;
+    visibility: visible;
+    opacity: 1;
+  }
+}
+
 /* Since 0.7: dumbbells, each on its own zero-based axis. */
 .db-key {
   display: flex;
