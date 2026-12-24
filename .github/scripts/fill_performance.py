@@ -1,7 +1,8 @@
 """Fill in the measured figures of static/performance.html and static/index.html.
 
-Every figure from the 0.8.0 measurement run is a span with a data-n id, and
-every bar an element with a data-bar id. MARKERS below says which cell of the
+Every figure from the 0.8.0 measurement run is a span with a data-n id, every
+graph position an element with a data-bar id, and every line a path with a
+data-path id. MARKERS below says which cell of the
 run each one comes from.
 
     fill_performance.py --table                     the mapping, as Markdown
@@ -22,6 +23,7 @@ unless its id names one, and nothing is written unless both trials are valid
 and had no failed sends.
 """
 
+import bisect
 import csv
 import json
 import re
@@ -96,9 +98,6 @@ LIMIT_LINE = re.compile(
     r"network in \d+ \((\d+)%\) out \d+ \((\d+)%\) of (\d+) MB/s listed")
 
 
-# The hero chart's fixed scale, 3.5 GB/s, matching its axis in the page.
-HERO_SCALE_MB_S = 3500
-
 # The 0.7.3 comparison: gate cell, metric, end of its axis in the metric's unit,
 # and whether verdict.json's ratios are baseline over head for it.
 GATE = {
@@ -106,6 +105,8 @@ GATE = {
     "g-tput": ("rf3-1k", "msg_s", 400000, False),
     "g-p50": ("rf3-1k-b1", "p50_us", 1600, True),
     "g-p99": ("rf3-1k-b1", "p99_us", 1600, False),
+    "g-one50": ("rf1-1k-b1", "p50_us", 1600, True),
+    "g-one99": ("rf1-1k-b1", "p99_us", 1600, False),
 }
 GATE_ROUNDS = 6
 
@@ -130,96 +131,108 @@ FORMATS = {
     "whole": ("percent", lambda a: f"{a:.0f}"),
     "listed": ("MB/s / 1000", lambda a: f"{a / 1000:.2f}"),
     "pct": ("first / second, percent", lambda a, b: f"{100 * a / b:.0f}"),
-    "bar": ("percent of the largest of them", lambda a, *rest: f"{100 * a / max(a, *rest):.1f}"),
     "kmsg4k": ("MB/s / 4096 B, thousands a second", lambda a: f"{a / 4096 * 1000:,.0f}"),
-    "hero": ("MB/s on the chart's 3.5 GB/s scale", lambda a: f"{100 * a / HERO_SCALE_MB_S:.2f}"),
     "gms": ("us / 1000", lambda a: f"{a / 1000:.1f}"),
     "gms2": ("us / 1000", lambda a: f"{a / 1000:.2f}"),
     "gk": ("msg/s / 1000", lambda a: f"{a / 1000:.0f}k"),
     "at": ("percent of the axis", lambda a, top: f"{100 * a / top:.2f}"),
-    "meter": ("first / second, percent, 100 at most", lambda a, b: f"{min(100, 100 * a / b):.1f}"),
+    "floor": ("first / second, rounded down", lambda a, b: f"{int(a / b)}"),
 }
+# Where a value sits on a graph's axis, as a percentage. The number is the far
+# end of the axis, in the measurement's own unit, and matches the page's ticks.
+AXES = {"x3200": 3200, "x6000": 6000, "x2560": 2560, "x5000": 5000, "x200": 200, "x1400": 1400}
+for axis, top in AXES.items():
+    FORMATS[axis] = ("percent of an axis ending at %d" % top, lambda a, top=top: f"{100 * a / top:.2f}")
 
 # Marker on a page -> how it is written, and from which measurements.
 MARKERS = {
-    "one-mem-4k-mmsg": ("mmsg4k", "nats-mem-4k-felix"),
-    "one-mem-256-mmsg": ("mmsg", "one-mem-256"),
-    "one-mem-256-gbs": ("gbs", "one-mem-256"),
-    "one-mem-256-old-gbs": ("gbs", "one-mem-256-old"),
-    "one-mem-256-b1-kmsg": ("kmsg256", "one-mem-256-b1"),
-    "one-batching-x": ("times", "one-mem-256", "one-mem-256-b1"),
     "one-dur-4k-gbs": ("gbs2", "one-dur-4k"),
     "one-fio-mbs": ("mbs", "one-fio"),
+    "one-fio-at": ("x5000", "one-fio"),
     "one-disk-pct": ("pct", "one-dur-4k", "one-fio"),
-    "one-disk-bar": ("meter", "one-dur-4k", "one-fio"),
-    "three-dur-4k-gbs": ("gbs2", "three-dur-4k"),
-    "three-fio-gbs": ("gbs2", "three-fio"),
-    "three-disk-pct": ("pct", "three-dur-4k", "three-fio"),
-    "three-dur-256-mmsg": ("mmsg", "three-dur-256"),
-    "three-dur-256-gbs": ("gbs2", "three-dur-256"),
-    "three-mem-4k-gbs": ("gbs", "three-mem-4k"),
-    "three-mem-256-mmsg": ("mmsg", "three-mem-256"),
-    "three-mem-256-gbs": ("gbs", "three-mem-256"),
-    "three-lat-p50": ("ms", "three-lat-p50"),
-    "three-lat-p99": ("ms", "three-lat-p99"),
+    "one-mem-256-b1-kmsg": ("kmsg256", "one-mem-256-b1"),
     "nats-mem-4k-felix-gbs": ("gbs", "nats-mem-4k-felix"),
-    "big-dur-4k-gbs": ("gbs2", "big-dur-4k"),
-    "big-dur-4k-mbs": ("mbs", "big-dur-4k"),
-    "big-fio-mbs": ("mbs", "big-fio"),
-    "big-fio-gbs": ("gbs2", "big-fio"),
-    "big-disk-pct": ("pct", "big-dur-4k", "big-fio"),
-    "big-disk-bar": ("meter", "big-dur-4k", "big-fio"),
-    "big-dur-256-mmsg": ("mmsg", "big-dur-256"),
-    "big-dur-256-gbs": ("gbs2", "big-dur-256"),
     "big-net-in-pct": ("whole", "big-net-in"),
     "big-net-out-pct": ("whole", "big-net-out"),
     "big-net-listed-gbs": ("listed", "big-net-listed"),
     "big-cpu-pct": ("whole", "big-cpu"),
+    "three-lat-p50": ("ms", "three-lat-p50"),
+    "three-lat-p99": ("ms", "three-lat-p99"),
+    "three-mem-4k-gbs": ("gbs", "three-mem-4k"),
+    "three-mem-4k-at": ("x6000", "three-mem-4k"),
+    "three-mem-256-mmsg": ("mmsg", "three-mem-256"),
+    "three-mem-256-gbs": ("gbs", "three-mem-256"),
+    "three-mem-256-at": ("x2560", "three-mem-256"),
+    "g-paced-times": ("floor", "g-paced-old", "g-paced-new"),
+    "g-tput-ahead": ("ahead", "g-tput-new", "g-tput-old"),
+    "lat-one50-at": ("x1400", "g-one50-new"),
+    "lat-one99-at": ("x1400", "g-one99-new"),
+    "lat-rf3-50-at": ("x1400", "g-p50-new"),
+    "lat-rf3-99-at": ("x1400", "g-p99-new"),
+    "lat-zone50-at": ("x1400", "three-lat-p50"),
+    "lat-zone99-at": ("x1400", "three-lat-p99"),
     # The home page leads with the best result of each kind.
     "home-mem-gbs": ("gbs", "three-mem-4k"),
     "home-dur-gbs": ("gbs2", "big-dur-4k"),
     "home-rf3-mmsg": ("mmsg", "big-dur-256"),
     "home-disk-gbs": ("gbs2", "big-fio"),
 }
+# The clusters: the opening graph, its figures and the cluster bars.
+for run in ("three", "big"):
+    MARKERS[run + "-dur-4k-gbs"] = ("gbs2", run + "-dur-4k")
+    MARKERS[run + "-dur-4k-kmsg"] = ("kmsg4k", run + "-dur-4k")
+    MARKERS[run + "-dur-4k-at"] = ("x6000", run + "-dur-4k")
+    MARKERS[run + "-mean-at"] = ("x3200", run + "-dur-4k")
+    MARKERS[run + "-fio-gbs"] = ("gbs2", run + "-fio")
+    MARKERS[run + "-limit-at"] = ("x3200", run + "-fio")
+    MARKERS[run + "-disk-pct"] = ("pct", run + "-dur-4k", run + "-fio")
+    MARKERS[run + "-low-gbs"] = ("gbs2", run + "-low")
+    for t in TRIALS:
+        MARKERS["%s-%s-gbs" % (run, t)] = ("gbs2", "%s-dur-4k#%s" % (run, t))
+    MARKERS[run + "-dur-256-mmsg"] = ("mmsg", run + "-dur-256")
+    MARKERS[run + "-dur-256-gbs"] = ("gbs2", run + "-dur-256")
+    MARKERS[run + "-dur-256-at"] = ("x2560", run + "-dur-256")
+# One broker, 0.8.0 beside 0.6.2.
 for shape in ("one-mem-4k", "one-mem-256", "one-mem-256-b1", "one-dur-256"):
     old = shape + "-old"
-    MARKERS[shape + "-mbs"] = ("mbs", shape)
-    MARKERS[old + "-mbs"] = ("mbs", old)
-    MARKERS[shape + "-bar"] = ("bar", shape, old)
-    MARKERS[old + "-bar"] = ("bar", old, shape)
+    axis = "x200" if shape.endswith("-b1") else "x5000"
+    for name in (shape, old):
+        MARKERS[name + "-mbs"] = ("mbs", name)
+        MARKERS[name + "-at"] = (axis, name)
     MARKERS[shape + "-change"] = ("change", shape, old)
 # 0.6.2's durable 4 KiB runs are too far apart to average, so both are shown.
-runs = ("one-dur-4k", "one-dur-4k-old#t1", "one-dur-4k-old#t2")
-MARKERS["one-dur-4k-mbs"] = ("mbs", runs[0])
-MARKERS["one-dur-4k-bar"] = ("bar", *runs)
-for i, t in ((1, "t1"), (2, "t2")):
-    old = "one-dur-4k-old-%s" % t
-    MARKERS[old + "-mbs"] = ("mbs", runs[i])
-    MARKERS[old + "-bar"] = ("bar", runs[i], *(r for r in runs if r != runs[i]))
+for name, source in (("one-dur-4k", "one-dur-4k"), ("one-dur-4k-old-t1", "one-dur-4k-old#t1"),
+                     ("one-dur-4k-old-t2", "one-dur-4k-old#t2")):
+    MARKERS[name + "-mbs"] = ("mbs", source)
+    MARKERS[name + "-at"] = ("x5000", source)
+MARKERS["one-dur-4k-old-t2-ahead"] = ("ahead", "one-dur-4k-old#t2", "one-dur-4k")
+for t in TRIALS:
     MARKERS["one-dur-256-%s-mbs" % t] = ("mbs", "one-dur-256#" + t)
     MARKERS["nats-dur-256-nats-%s-mbs" % t] = ("mbs", "nats-dur-256-nats#" + t)
-MARKERS["one-dur-4k-old-t2-ahead"] = ("ahead", runs[2], runs[0])
 for who in ("felix", "nats"):
     MARKERS["nats-mem-256-%s-cpu" % who] = ("whole", "nats-mem-256-%s-cpu" % who)
 for pair in ("nats-dur-4k", "nats-dur-256", "nats-mem-4k", "nats-mem-256"):
-    felix, nats = pair + "-felix", pair + "-nats"
-    MARKERS[felix + "-mbs"] = ("mbs", felix)
-    MARKERS[nats + "-mbs"] = ("mbs", nats)
-    MARKERS[felix + "-bar"] = ("bar", felix, nats)
-    MARKERS[nats + "-bar"] = ("bar", nats, felix)
-    MARKERS[pair + "-x"] = ("times", felix, nats)
+    for name in (pair + "-felix", pair + "-nats"):
+        MARKERS[name + "-mbs"] = ("mbs", name)
+        MARKERS[name + "-at"] = ("x5000", name)
+    MARKERS[pair + "-x"] = ("times", pair + "-felix", pair + "-nats")
+# The opening graph's lines, one path per cluster and trial.
+PATHS = {}
 for run in ("three", "big"):
-    MARKERS[run + "-hero-bar"] = ("hero", run + "-dur-4k")
-    MARKERS[run + "-limit-bar"] = ("hero", run + "-fio")
-    MARKERS[run + "-dur-4k-kmsg"] = ("kmsg4k", run + "-dur-4k")
-for key, (_, metric, _, _) in GATE.items():
+    PATHS[run + "-area"] = ("area", run + "-trace#t1")
+    for t in TRIALS:
+        PATHS["%s-line-%s" % (run, t)] = ("line", "%s-trace#%s" % (run, t))
+TRACE_SECONDS = 90
+for key, (cell_id, metric, _, _) in GATE.items():
     how = "gk" if metric == "msg_s" else "gms" if key == "g-paced" else "gms2"
     MARKERS[key + "-old"] = (how, key + "-old")
     MARKERS[key + "-new"] = (how, key + "-new")
+    if cell_id.startswith("rf1-"):
+        continue
     MARKERS[key + "-change"] = ("change", key + "-new", key + "-old")
     for end in ("lo", "hi"):
         MARKERS["%s-%s" % (key, end)] = ("change", "%s-%s" % (key, end), key + "-old")
-    places = ["old", "new", "lo", "hi"] + ["%s-r%d" % (s, r) for s in ("old", "new") for r in range(1, GATE_ROUNDS + 1)]
+    places = ["old", "new"] + ["%s-r%d" % (s, r) for s in ("old", "new") for r in range(1, GATE_ROUNDS + 1)]
     for place in places:
         MARKERS["%s-%s-at" % (key, place)] = ("at", "%s-%s" % (key, place), key + "-top")
     MARKERS[key + "-link-from"] = ("at", key + "-from", key + "-top")
@@ -228,9 +241,14 @@ BUILD = "build-080"  # the commit, from build_sha of every v080 cell
 
 SPAN = re.compile(r'<span (?:class="todo" )?data-n="([^"]+)">([^<]*)</span>')
 BAR = re.compile(r'(data-bar="([^"]+)" style="--v:)([^;"]+)')
+PATH = re.compile(r'(data-path="([^"]+)" d=")([^"]*)')
 
 
 def where(source):
+    if "-trace" in source:
+        return "%s: `publish_bytes` in the 4 KiB trials' broker series" % source.split("-")[0]
+    if source.endswith("-low"):
+        return "%s: lowest second of those traces after the first two" % source.split("-")[0]
     if source.startswith("g-"):
         cell_id, metric, _, _ = GATE[source[:source.index("-", 2)]]
         return "gate: `%s` %s, 0.7.3 and 0.8.0" % (cell_id, metric)
@@ -248,6 +266,8 @@ def where(source):
 def table():
     lines = ["| Marker | Session and cell, measure | Written as |", "|---|---|---|",
              "| `%s` | every session: every `v080` cell, `build_sha` | commit |" % BUILD]
+    for name, (kind, source) in PATHS.items():
+        lines.append("| `%s` | %s | SVG %s |" % (name, where(source), kind))
     for name, (how, *sources) in MARKERS.items():
         lines.append("| `%s` | %s | %s |" % (name, "; ".join(where(s) for s in sources), FORMATS[how][0]))
     return "\n".join(lines)
@@ -286,6 +306,58 @@ def read_limits(root, problems):
         else:
             seen.append((max(net_in), max(net_out), max(cpu), over[0]))
     return dict(zip(LIMITS, map(max, zip(*seen)))) if len(seen) == len(TRIALS) else {}
+
+
+def path_d(kind, rates):
+    """An SVG path over the opening graph: 10 units a second, 100 a GB/s."""
+    points = " ".join("%s%d,%.1f" % ("L" if i else "M", i * 10, 320 - r / 10) for i, r in enumerate(rates))
+    return points + (" L%d,320 L0,320 Z" % ((len(rates) - 1) * 10) if kind == "area" else "")
+
+
+def trace(folder):
+    """Message data the three leaders accepted in each second of a trial, MB/s,
+    from their publish_bytes counters. Rates between samples are interpolated."""
+    start = int(re.search(r"^start_at=(\d+)", (folder / "meta.env").read_text(), re.M)[1])
+    total, found = [0.0] * (TRACE_SECONDS + 10), 0
+    for path in folder.glob("*broker-*.series.tsv"):
+        rows = [line.split("\t") for line in path.read_text().splitlines() if not line.startswith("#")]
+        column = rows[0].index("publish_bytes")
+        times = [float(r[0]) for r in rows[1:]]
+        counts = [float(r[column]) for r in rows[1:]]
+
+        def at(when):
+            i = min(max(bisect.bisect_right(times, when), 1), len(times) - 1)
+            share = (when - times[i - 1]) / (times[i] - times[i - 1])
+            return counts[i - 1] + (counts[i] - counts[i - 1]) * share
+
+        for second in range(len(total)):
+            total[second] += (at(start + second + 1) - at(start + second)) / 1e6
+        found += 1
+    if found != 3:
+        raise ValueError("%d of 3 brokers have a series" % found)
+    acked = sum(json.loads(line[line.index("{"):])["acked_records"] * json.loads(line[line.index("{"):])["payload_bytes"]
+                for p in folder.glob("*.run.txt") for line in p.read_text(errors="replace").splitlines()
+                if '"acked_throughput_msg_s"' in line) / 1e6
+    # The counters and the load generators must be counting the same bytes.
+    if abs(sum(total) - acked) > 0.005 * acked:
+        raise ValueError("brokers counted %.0f MB published and the generators %.0f MB acked" % (sum(total), acked))
+    return total[:TRACE_SECONDS]
+
+
+def read_traces(roots, values, problems):
+    for run in roots:
+        low = []
+        for t in TRIALS:
+            cid = "%s-%s" % (SOURCES[run + "-dur-4k"]["cell"], t)
+            try:
+                rates = trace(roots[run] / "cells" / cid)
+            except (OSError, ValueError) as e:
+                problems.append("%s: %s" % (cid, e))
+                continue
+            values["%s-trace#%s" % (run, t)] = rates
+            low.append(min(rates[2:]))
+        if len(low) == len(TRIALS):
+            values[run + "-low"] = min(low)
 
 
 def read_gate(root, problems):
@@ -395,10 +467,18 @@ def read_values(roots, gate):
     for build in builds:
         if not gate_head.startswith(build):
             problems.append("the gate ran %s, not the page's build %s" % (gate_head[:12], build))
-    for run in ("three", "big"):
-        for name in (run + "-dur-4k", run + "-fio"):
-            if values.get(name, 0) > HERO_SCALE_MB_S:
-                problems.append("%s is off the hero chart's scale" % name)
+    read_traces({run: roots[run] for run in BROKERS}, values, problems)
+    for name, (how, *sources) in MARKERS.items():
+        if how in AXES and values.get(sources[0], 0) > AXES[how]:
+            problems.append("%s: %s is off its graph's axis" % (name, sources[0]))
+    for name, (_, source) in PATHS.items():
+        if max(values.get(source, [0])) > AXES["x3200"]:
+            problems.append("%s is off the opening graph's axis" % name)
+    # The one-broker heading counts two shapes faster than 0.6.2 and two slower.
+    for shape, faster in (("mem-4k", True), ("mem-256-b1", True), ("mem-256", False), ("dur-256", False)):
+        new, old = values.get("one-" + shape), values.get("one-%s-old" % shape)
+        if new and old and (new > old) != faster:
+            problems.append("one-%s is not %s than 0.6.2, as the heading says" % (shape, "faster" if faster else "slower"))
     if len(builds) != 1:
         problems.append("the v080 cells ran more than one build: %s" % ", ".join(sorted(builds)))
     for note in notes:
@@ -413,8 +493,8 @@ def main():
     pages = {path: path.read_text(encoding="utf-8") for path in PAGES}
     on_pages = set()
     for page in pages.values():
-        on_pages |= {m[0] for m in SPAN.findall(page)} | {m[1] for m in BAR.findall(page)}
-    known = set(MARKERS) | {BUILD}
+        on_pages |= {m[0] for m in SPAN.findall(page)} | {m[1] for m in BAR.findall(page) + PATH.findall(page)}
+    known = set(MARKERS) | set(PATHS) | {BUILD}
     if on_pages != known:
         sys.exit("only on the pages: %s; only in this script: %s" % (sorted(on_pages - known), sorted(known - on_pages)))
     if args == ["--table"]:
@@ -432,6 +512,7 @@ def main():
     for path, page in pages.items():
         out = SPAN.sub(lambda m: '<span data-n="%s">%s</span>' % (m[1], figures[m[1]]), page)
         out = BAR.sub(lambda m: m[1] + figures[m[2]], out)
+        out = PATH.sub(lambda m: m[1] + path_d(PATHS[m[2]][0], values[PATHS[m[2]][1]]), out)
         if TODO in out:
             sys.exit("%s is left outside a marker in %s" % (TODO, path.name))
         filled[path] = out
