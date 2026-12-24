@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Felix performance: measured throughput and latency</title>
-<meta name="description" content="Felix 0.8.0 beside 0.6.2 and NATS JetStream on the same VMs: acked and fsynced throughput on one broker, and three fsynced copies on three brokers.">
+<meta name="description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every record on three brokers.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#dde1e0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#050a12" media="(prefers-color-scheme: dark)">
@@ -16,7 +16,7 @@
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Felix">
 <meta property="og:title" content="Felix performance: measured throughput and latency">
-<meta property="og:description" content="Felix 0.8.0 beside 0.6.2 and NATS JetStream on the same VMs: acked and fsynced throughput on one broker, and three fsynced copies on three brokers.">
+<meta property="og:description" content="Felix 0.8.0 on one broker beside 0.6.2 and NATS JetStream on the same VMs, and three fsynced copies of every record on three brokers.">
 <meta property="og:url" content="https://getfelix.dev/performance.html">
 <meta property="og:image" content="https://getfelix.dev/assets/img/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -97,7 +97,7 @@
         <div class="section-head">
           <span class="eyebrow"><picture><source srcset="/assets/img/felix-mark-96.webp" type="image/webp"><img src="/assets/img/felix-mark-96.png" alt="" width="22" height="22"></picture>Performance</span>
           <h1 id="perf-page-title">Throughput and latency</h1>
-          <p>One Felix 0.8.0 broker accepts <span class="todo" data-n="one-mem-4k-gbs">TODO-08</span> GB/s with every message acknowledged and writes <span class="todo" data-n="one-dur-4k-gbs">TODO-08</span> GB/s fsynced to disk. Three 4-core brokers keep three fsynced copies of every durable record at <span class="todo" data-n="three-dur-4k-mbs">TODO-08</span> MB/s. Felix 0.6.2 and NATS JetStream ran on the same VMs for comparison. The latency of a single broker was last measured on 0.6.0 and is marked that way.</p>
+          <p>One Felix 0.8.0 broker on an 8-vCPU VM accepts <span data-n="one-mem-4k-gbs">4.9</span> GB/s with every message acknowledged and writes <span data-n="one-dur-4k-gbs">1.35</span> GB/s fsynced to a disk that <code>fio</code> measures at <span data-n="one-fio-gbs">1.48</span> GB/s. Three 4-vCPU brokers keep three fsynced copies of every durable record at <span data-n="three-dur-4k-gbs">0.73</span> GB/s. Felix 0.6.2 and NATS JetStream were measured on one broker only, on the same VMs. The latency of a single broker was last measured on 0.6.0 and is marked that way.</p>
         </div>
         <nav class="page-toc" aria-label="On this page">
         <a href="#performance"><span class="n" aria-hidden="true">1</span>Measured on one broker</a>
@@ -124,41 +124,41 @@
 
       <div class="perf-stats">
         <a class="stat reveal" href="#one-broker-versions">
-          <p class="stat-value"><span class="todo" data-n="one-mem-4k-gbs">TODO-08</span><span class="unit">GB/s</span></p>
+          <p class="stat-value"><span data-n="one-mem-4k-gbs">4.9</span><span class="unit">GB/s</span></p>
           <h3>Acked, in memory</h3>
-          <p class="stat-note">4 KiB messages in batches of 64. The broker acknowledged every publish: <span class="todo" data-n="one-mem-4k-mmsg">TODO-08</span> million messages a second.</p>
+          <p class="stat-note">4 KiB messages in batches of 64. The broker acknowledged every publish: <span data-n="one-mem-4k-mmsg">1.2</span> million messages a second. The same shape, run again beside NATS, gave <span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s.</p>
           <span class="stat-src">Beside 0.6.2</span>
         </a>
         <a class="stat reveal" style="--d:.06s" href="#one-broker-versions">
-          <p class="stat-value"><span class="todo" data-n="one-dur-4k-gbs">TODO-08</span><span class="unit">GB/s</span></p>
+          <p class="stat-value"><span data-n="one-dur-4k-gbs">1.35</span><span class="unit">GB/s</span></p>
           <dl class="stat-vs">
-            <div><dt>Felix, fsynced</dt><dd><span class="todo" data-n="one-dur-4k-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
-            <div><dt>Raw disk, <code>fio</code></dt><dd><span class="todo" data-n="one-fio-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
+            <div><dt>Felix, fsynced</dt><dd><span data-n="one-dur-4k-mbs">1,351</span><span class="unit">MB/s</span></dd></div>
+            <div><dt>Raw disk, <code>fio</code></dt><dd><span data-n="one-fio-mbs">1,484</span><span class="unit">MB/s</span></dd></div>
           </dl>
           <div class="stat-meter" aria-hidden="true">
-            <span class="stat-meter-track"><i data-bar="one-disk-bar" style="--v:TODO-08;--max:100"></i></span>
+            <span class="stat-meter-track"><i data-bar="one-disk-bar" style="--v:91.0;--max:100"></i></span>
           </div>
-          <p class="stat-sub"><span class="todo" data-n="one-disk-pct">TODO-08</span>% of the disk's rate with an fsync per write</p>
+          <p class="stat-sub"><span data-n="one-disk-pct">91</span>% of the disk's best rate</p>
           <h3>Durable, fsync before every ack</h3>
-          <p class="stat-note">4 KiB messages in batches of 64, each batch fsynced to NVMe before its ack. <code>fio</code> writes the same 256 KiB at a time and syncs after each write.</p>
+          <p class="stat-note">4 KiB messages in batches of 64, each batch fsynced to NVMe before its ack. <code>fio</code> writes 256 KiB blocks and syncs after each, from 1, 4 and 8 jobs; the disk figure is the fastest of the three.</p>
           <span class="stat-src">Beside 0.6.2</span>
         </a>
         <a class="stat reveal" style="--d:.12s" href="#one-broker-versions">
-          <p class="stat-value"><span class="todo" data-n="one-mem-256-mmsg">TODO-08</span><span class="unit">M messages/s</span></p>
+          <p class="stat-value"><span data-n="one-mem-256-mmsg">7.2</span><span class="unit">M messages/s</span></p>
           <h3>Small messages, acked</h3>
-          <p class="stat-note">256 B messages in batches of 64, in memory, every batch acknowledged: <span class="todo" data-n="one-mem-256-gbs">TODO-08</span> GB/s of payload.</p>
+          <p class="stat-note">256 B messages in batches of 64, in memory, every batch acknowledged: <span data-n="one-mem-256-gbs">1.8</span> GB/s of payload. 0.6.2 was faster here, at <span data-n="one-mem-256-old-gbs">2.2</span> GB/s.</p>
           <span class="stat-src">Beside 0.6.2</span>
         </a>
         <a class="stat reveal" style="--d:.06s" href="#one-broker-versions">
-          <p class="stat-value"><span class="todo" data-n="one-mem-256-b1-kmsg">TODO-08</span><span class="unit">K messages/s</span></p>
+          <p class="stat-value"><span data-n="one-mem-256-b1-kmsg">609</span><span class="unit">K messages/s</span></p>
           <h3>One message per request</h3>
-          <p class="stat-note">256 B messages sent without batching, in memory, each one acknowledged. In batches of 64 the broker takes <span class="todo" data-n="one-batching-x">TODO-08</span> times as many.</p>
+          <p class="stat-note">256 B messages sent without batching, in memory, each one acknowledged. In batches of 64 the broker takes <span data-n="one-batching-x">11.8</span> times as many.</p>
           <span class="stat-src">Beside 0.6.2</span>
         </a>
         <a class="stat reveal" style="--d:.12s" href="#against-nats">
-          <p class="stat-value"><span class="todo" data-n="nats-dur-4k-x">TODO-08</span><span class="unit">× JetStream</span></p>
+          <p class="stat-value"><span data-n="nats-dur-4k-x">3.1</span><span class="unit">× JetStream</span></p>
           <h3>Durable batches, against NATS</h3>
-          <p class="stat-note">Felix's rate divided by NATS JetStream's on the same VMs, 4 KiB messages in batches of 64, both fsyncing before the ack. NATS's benchmark tool keeps one batch in flight per publisher and Felix's keeps 64. For 256 B messages it is <span class="todo" data-n="nats-dur-256-x">TODO-08</span>×.</p>
+          <p class="stat-note">Felix's rate divided by NATS JetStream's on the same VMs, 4 KiB messages in batches of 64, both fsyncing before the ack. NATS's benchmark tool keeps one batch in flight per publisher and Felix's keeps 64. For 256 B messages it is <span data-n="nats-dur-256-x">16.1</span>×.</p>
           <span class="stat-src">Against NATS JetStream</span>
         </a>
       </div>
@@ -166,45 +166,53 @@
       <figure class="perf-chart reveal" id="one-broker-versions" style="--d:.1s">
         <figcaption>
           <h3>0.8.0 beside 0.6.2, one broker</h3>
-          <p>Acked payload, 64 requests in flight per publisher. The percentage is the change from 0.6.2 to 0.8.0. Each pair of bars is scaled to the larger of the two, so compare bars within a pair only.</p>
+          <p>Acked payload, 64 requests in flight per publisher. The percentage is the change from 0.6.2 to 0.8.0. The bars in each group are scaled to the largest of the group, so compare bars within a group only.</p>
         </figcaption>
         <div class="lat-group">
-          <span class="lat-mode">In memory, 4 KiB, batches of 64 <span class="cmp-note"><span class="todo" data-n="one-mem-4k-change">TODO-08</span></span></span>
-          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-mem-4k-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-4k-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-mem-4k-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-4k-old-mbs">TODO-08</span> MB/s</span></div>
+          <span class="lat-mode">In memory, 4 KiB, batches of 64 <span class="cmp-note"><span data-n="one-mem-4k-change">+9%</span></span></span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-mem-4k-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="one-mem-4k-mbs">4,871</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-mem-4k-old-bar" style="--v:92.0"></i></span><span class="lat-val"><span data-n="one-mem-4k-old-mbs">4,481</span> MB/s</span></div>
         </div>
         <div class="lat-group">
-          <span class="lat-mode">In memory, 256 B, batches of 64 <span class="cmp-note"><span class="todo" data-n="one-mem-256-change">TODO-08</span></span></span>
-          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-mem-256-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-256-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-mem-256-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-256-old-mbs">TODO-08</span> MB/s</span></div>
+          <span class="lat-mode">In memory, 256 B, batches of 64 <span class="cmp-note"><span data-n="one-mem-256-change">−17%</span></span></span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-mem-256-bar" style="--v:83.3"></i></span><span class="lat-val"><span data-n="one-mem-256-mbs">1,833</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-mem-256-old-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="one-mem-256-old-mbs">2,201</span> MB/s</span></div>
         </div>
         <div class="lat-group">
-          <span class="lat-mode">In memory, 256 B, one per request <span class="cmp-note"><span class="todo" data-n="one-mem-256-b1-change">TODO-08</span></span></span>
-          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-mem-256-b1-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-256-b1-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-mem-256-b1-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-mem-256-b1-old-mbs">TODO-08</span> MB/s</span></div>
+          <span class="lat-mode">In memory, 256 B, one per request <span class="cmp-note"><span data-n="one-mem-256-b1-change">+60%</span></span></span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-mem-256-b1-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="one-mem-256-b1-mbs">156</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-mem-256-b1-old-bar" style="--v:62.7"></i></span><span class="lat-val"><span data-n="one-mem-256-b1-old-mbs">98</span> MB/s</span></div>
         </div>
         <div class="lat-group">
-          <span class="lat-mode">Durable, 4 KiB, batches of 64 <span class="cmp-note"><span class="todo" data-n="one-dur-4k-change">TODO-08</span></span></span>
-          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-dur-4k-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-dur-4k-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-dur-4k-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-dur-4k-old-mbs">TODO-08</span> MB/s</span></div>
+          <span class="lat-mode">Durable, 4 KiB, batches of 64</span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-dur-4k-bar" style="--v:94.8"></i></span><span class="lat-val"><span data-n="one-dur-4k-mbs">1,351</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2 run 1</span><span class="cmp-track old"><i data-bar="one-dur-4k-old-t1-bar" style="--v:75.2"></i></span><span class="lat-val"><span data-n="one-dur-4k-old-t1-mbs">1,071</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2 run 2</span><span class="cmp-track old"><i data-bar="one-dur-4k-old-t2-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="one-dur-4k-old-t2-mbs">1,424</span> MB/s</span></div>
         </div>
         <div class="lat-group">
-          <span class="lat-mode">Durable, 256 B, batches of 64 <span class="cmp-note"><span class="todo" data-n="one-dur-256-change">TODO-08</span></span></span>
-          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-dur-256-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-dur-256-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-dur-256-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="one-dur-256-old-mbs">TODO-08</span> MB/s</span></div>
+          <span class="lat-mode">Durable, 256 B, batches of 64 <span class="cmp-note"><span data-n="one-dur-256-change">−6%</span></span></span>
+          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="one-dur-256-bar" style="--v:94.1"></i></span><span class="lat-val"><span data-n="one-dur-256-mbs">603</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="one-dur-256-old-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="one-dur-256-old-mbs">640</span> MB/s</span></div>
         </div>
+        <ul class="perf-cond">
+          <li>0.8.0 is slower in memory at 256 B in batches: <span data-n="one-mem-256-mbs">1,833</span> against <span data-n="one-mem-256-old-mbs">2,201</span> MB/s.</li>
+          <li>Durable 4 KiB has no percentage. The two 0.6.2 runs were <span data-n="one-dur-4k-old-t1-mbs">1,071</span> and <span data-n="one-dur-4k-old-t2-mbs">1,424</span> MB/s, because the first spent part of the run at a fraction of full speed. These runs do not show that 0.8.0 is faster at durable writes.</li>
+          <li>The two durable 256 B runs of 0.8.0 were <span data-n="one-dur-256-t1-mbs">565</span> and <span data-n="one-dur-256-t2-mbs">640</span> MB/s; the slower one had dips. The bar and the percentage use their mean.</li>
+          <li>The durable figures are written to a disk that <code>fio</code> measures at <span data-n="one-fio-mbs">1,484</span> MB/s.</li>
+        </ul>
         <p class="perf-foot">Each version was driven by its own release's load generator in the client mode that generator uses by default, because neither release's client can talk to the other's broker. The 0.6.2 generator gives each of the 64 publishers its own pooled client. The 0.8.0 generator runs the cluster client, one per generator. The change between versions therefore includes the change of client.</p>
       </figure>
 
       <figure class="perf-chart reveal" id="conditions" style="--d:.1s">
         <figcaption>
           <h3>Conditions</h3>
-          <p>These hold for every rate in the comparisons of 0.8.0 with 0.6.2, on one broker and on three.</p>
+          <p>These hold for the rates on one broker and on three. 0.6.2 ran on one broker only.</p>
         </figcaption>
         <ul class="perf-cond">
-          <li>The 0.8.0 broker and load generator were built from commit <code><span class="todo" data-n="build-080">TODO-08</span></code>, and the 0.6.2 ones from the <code>v0.6.2</code> tag. The two versions alternated on the same VMs: 0.6.2, 0.8.0, 0.8.0, 0.6.2.</li>
+          <li>The 0.8.0 broker and load generator were built from commit <code><span data-n="build-080">f2802bdd1892</span></code>, and the 0.6.2 ones from the <code>v0.6.2</code> tag. On one broker the two versions alternated on the same VMs: 0.6.2, 0.8.0, 0.8.0, 0.6.2.</li>
           <li>64 publishers on 4 generators kept 64 requests in flight each for 90 seconds, with keys spread over every shard: 48 shards on one broker, 12 on three.</li>
-          <li>A rate is the payload the brokers accepted in the median second of a trial, leaving out its start and end.</li>
+          <li>A Felix rate counts message data only: the messages per second the load generators had acknowledged over the whole run, times the message size, summed over the four generators.</li>
+          <li>A NATS rate is the message data its streams stored in the median second of a run, leaving out its start and end.</li>
           <li>Three broker settings differ from the defaults, the same in both versions: in-memory publishes are also acked only after the write, a publish waits for room in a full queue instead of being dropped, and storage uses io_uring.</li>
         </ul>
         <p class="perf-foot">The <a href="https://github.com/GetFelix/felix/blob/main/scripts/perf/cloud/README.md">benchmark harness</a> has the VM sizes, every setting and the commands to repeat the run.</p>
@@ -227,28 +235,29 @@
           <p>Mean of two trials each. The multiple is Felix's rate divided by NATS's, so a value under 1 means NATS was faster. Each pair of bars is scaled to the larger of the two.</p>
         </figcaption>
         <div class="lat-group">
-          <span class="lat-mode">Durable, 4 KiB <span class="cmp-note"><span class="todo" data-n="nats-dur-4k-x">TODO-08</span>×</span></span>
-          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-dur-4k-felix-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-dur-4k-felix-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-dur-4k-nats-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-dur-4k-nats-mbs">TODO-08</span> MB/s</span></div>
+          <span class="lat-mode">Durable, 4 KiB <span class="cmp-note"><span data-n="nats-dur-4k-x">3.1</span>×</span></span>
+          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-dur-4k-felix-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="nats-dur-4k-felix-mbs">1,346</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-dur-4k-nats-bar" style="--v:32.2"></i></span><span class="lat-val"><span data-n="nats-dur-4k-nats-mbs">433</span> MB/s</span></div>
         </div>
         <div class="lat-group">
-          <span class="lat-mode">Durable, 256 B <span class="cmp-note"><span class="todo" data-n="nats-dur-256-x">TODO-08</span>×</span></span>
-          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-dur-256-felix-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-dur-256-felix-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-dur-256-nats-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-dur-256-nats-mbs">TODO-08</span> MB/s</span></div>
+          <span class="lat-mode">Durable, 256 B <span class="cmp-note"><span data-n="nats-dur-256-x">16.1</span>×</span></span>
+          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-dur-256-felix-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="nats-dur-256-felix-mbs">647</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-dur-256-nats-bar" style="--v:6.2"></i></span><span class="lat-val"><span data-n="nats-dur-256-nats-mbs">40</span> MB/s</span></div>
         </div>
         <div class="lat-group">
-          <span class="lat-mode">In memory, 4 KiB <span class="cmp-note"><span class="todo" data-n="nats-mem-4k-x">TODO-08</span>×</span></span>
-          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-mem-4k-felix-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-mem-4k-felix-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-mem-4k-nats-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-mem-4k-nats-mbs">TODO-08</span> MB/s</span></div>
+          <span class="lat-mode">In memory, 4 KiB <span class="cmp-note"><span data-n="nats-mem-4k-x">4.0</span>×</span></span>
+          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-mem-4k-felix-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="nats-mem-4k-felix-mbs">4,835</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-mem-4k-nats-bar" style="--v:24.7"></i></span><span class="lat-val"><span data-n="nats-mem-4k-nats-mbs">1,195</span> MB/s</span></div>
         </div>
         <div class="lat-group">
-          <span class="lat-mode">In memory, 256 B <span class="cmp-note"><span class="todo" data-n="nats-mem-256-x">TODO-08</span>×</span></span>
-          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-mem-256-felix-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-mem-256-felix-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-mem-256-nats-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="nats-mem-256-nats-mbs">TODO-08</span> MB/s</span></div>
+          <span class="lat-mode">In memory, 256 B <span class="cmp-note"><span data-n="nats-mem-256-x">12.9</span>×</span></span>
+          <div class="lat-row"><span class="lat-label">Felix 0.8.0</span><span class="cmp-track"><i data-bar="nats-mem-256-felix-bar" style="--v:100.0"></i></span><span class="lat-val"><span data-n="nats-mem-256-felix-mbs">1,890</span> MB/s</span></div>
+          <div class="lat-row"><span class="lat-label">NATS</span><span class="cmp-track old"><i data-bar="nats-mem-256-nats-bar" style="--v:7.8"></i></span><span class="lat-val"><span data-n="nats-mem-256-nats-mbs">147</span> MB/s</span></div>
         </div>
         <ul class="perf-cond">
+          <li>The two NATS runs for durable 256 B were <span data-n="nats-dur-256-nats-t1-mbs">42</span> and <span data-n="nats-dur-256-nats-t2-mbs">38</span> MB/s; the figures use their mean.</li>
           <li>Durable: both fsync before the ack (<code>sync_interval: always</code> on NATS). <code>nats bench</code> keeps one atomic batch in flight per publisher, while Felix keeps 64 and shares an fsync among the writes that are waiting. Part of the ratio is that difference in the benchmark tools.</li>
-          <li>In memory: neither touches the disk, and both keep only the newest 1,024 records of a shard or stream. NATS had 16 batches in flight per publisher and Felix 64. The NATS rate is what its streams stored; the Felix rate is what the broker accepted.</li>
+          <li>In memory: neither touches the disk, and both keep only the newest 1,024 records of a shard or stream. NATS had 16 batches in flight per publisher and Felix 64. The NATS rate is what its streams stored; the Felix rate is what its publishers had acknowledged.</li>
         </ul>
         <p class="perf-foot">Other pairs were measured only on Felix 0.6.0. Core NATS was 1.34 to 1.39 times faster than Felix at fire-and-forget, where it discards messages nobody is subscribed to. Felix was 1.8 to 3.3 times faster for durable messages sent one per request and 1.2 times for the same in memory. With periodic fsync, every 250 ms on Felix and every 2 minutes on NATS, Felix was 1.25 times faster at 4 KiB and 9.5 times at 256 B. The <a href="https://docs.getfelix.dev/features/v060-performance/#how-each-comparison-is-matched-and-where-it-still-differs">0.6.0 write-up</a> says how each pair was matched.</p>
       </figure>
@@ -266,70 +275,33 @@
       </div>
 
       <div class="perf-stats">
-        <a class="stat reveal" href="#cluster-versions">
-          <p class="stat-value"><span class="todo" data-n="three-dur-4k-mbs">TODO-08</span><span class="unit">MB/s</span></p>
+        <div class="stat reveal">
+          <p class="stat-value"><span data-n="three-dur-4k-gbs">0.73</span><span class="unit">GB/s</span></p>
           <dl class="stat-vs">
-            <div><dt>Each broker appends</dt><dd><span class="todo" data-n="three-append-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
-            <div><dt>Its raw disk, <code>fio</code></dt><dd><span class="todo" data-n="three-fio-mbs">TODO-08</span><span class="unit">MB/s</span></dd></div>
+            <div><dt>Felix, fsynced</dt><dd><span data-n="three-dur-4k-mbs">729</span><span class="unit">MB/s</span></dd></div>
+            <div><dt>One broker's disk, <code>fio</code></dt><dd><span data-n="three-fio-mbs">740</span><span class="unit">MB/s</span></dd></div>
           </dl>
           <div class="stat-meter" aria-hidden="true">
-            <span class="stat-meter-track"><i data-bar="three-disk-bar" style="--v:TODO-08;--max:100"></i></span>
+            <span class="stat-meter-track"><i data-bar="three-disk-bar" style="--v:98.5;--max:100"></i></span>
           </div>
-          <p class="stat-sub"><span class="todo" data-n="three-disk-pct">TODO-08</span>% of each broker's disk</p>
+          <p class="stat-sub"><span data-n="three-disk-pct">98</span>% of one disk's best rate</p>
           <h3>Durable, three fsynced copies</h3>
-          <p class="stat-note">4 KiB messages in batches of 64. Every broker stores every record, so each disk writes the whole stream. The disk figures are means over the three brokers.</p>
-          <span class="stat-src">Beside 0.6.2</span>
-        </a>
-        <a class="stat reveal" style="--d:.06s" href="#cluster-versions">
-          <p class="stat-value"><span class="todo" data-n="three-dur-256-mmsg">TODO-08</span><span class="unit">M messages/s</span></p>
+          <p class="stat-note">4 KiB messages in batches of 64. Every broker writes a full copy of everything, so the cluster cannot take more than one broker's disk can write.</p>
+        </div>
+        <div class="stat reveal" style="--d:.06s">
+          <p class="stat-value"><span data-n="three-dur-256-mmsg">2.6</span><span class="unit">M messages/s</span></p>
           <h3>Small durable messages</h3>
-          <p class="stat-note">256 B messages in batches of 64, three fsynced copies of each: <span class="todo" data-n="three-dur-256-mbs">TODO-08</span> MB/s of payload.</p>
-          <span class="stat-src">Beside 0.6.2</span>
-        </a>
-        <a class="stat reveal" style="--d:.12s" href="#cluster-latency">
+          <p class="stat-note">256 B messages in batches of 64, three fsynced copies of each: <span data-n="three-dur-256-gbs">0.68</span> GB/s of payload, on disks that <code>fio</code> measures at <span data-n="three-fio-gbs">0.74</span> GB/s each.</p>
+        </div>
+        <div class="stat reveal" style="--d:.12s">
           <dl class="stat-pcts two" aria-label="Ack latency in milliseconds">
-            <div><dt>p50</dt><dd><span class="todo" data-n="three-lat-p50">TODO-08</span><span class="unit">ms</span></dd></div>
-            <div><dt>p99</dt><dd><span class="todo" data-n="three-lat-p99">TODO-08</span><span class="unit">ms</span></dd></div>
+            <div><dt>p50</dt><dd><span data-n="three-lat-p50">1.03</span><span class="unit">ms</span></dd></div>
+            <div><dt>p99</dt><dd><span data-n="three-lat-p99">1.15</span><span class="unit">ms</span></dd></div>
           </dl>
           <h3>One replicated publish, acknowledged</h3>
-          <p class="stat-note">A 256 B durable publish with one in flight, acked once two brokers in different zones have fsynced it.</p>
-          <span class="stat-src">Beside 0.6.2</span>
-        </a>
+          <p class="stat-note">A 256 B durable publish with one in flight, sent to a shard whose leader is in the load generator's zone, and acked once two brokers in different zones have fsynced it.</p>
+        </div>
       </div>
-
-      <figure class="perf-chart reveal" id="cluster-versions" style="--d:.1s">
-        <figcaption>
-          <h3>0.8.0 beside 0.6.2, three fsynced copies</h3>
-          <p>Acked payload, batches of 64. The 0.6.2 client uses only one of each broker's two listeners, and the 0.8.0 client uses both. The 0.6.2 bars show what that release's client gets, which may be less than its brokers could take. Each pair of bars is scaled to the larger of the two.</p>
-        </figcaption>
-        <div class="lat-group">
-          <span class="lat-mode">Durable, 4 KiB</span>
-          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="three-dur-4k-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-dur-4k-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="three-dur-4k-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-dur-4k-old-mbs">TODO-08</span> MB/s</span></div>
-        </div>
-        <div class="lat-group">
-          <span class="lat-mode">Durable, 256 B</span>
-          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="three-dur-256-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-dur-256-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="three-dur-256-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-dur-256-old-mbs">TODO-08</span> MB/s</span></div>
-        </div>
-        <p class="perf-foot">Each version was driven by its own release's load generator, both with the cluster client, one per generator, which sends each publish to its shard's leader. The ack also differs slightly. Both versions wait for two fsynced copies out of three. In 0.6.2 one of the two is always the leader's, and in 0.8.0 any two count. The other <a href="#conditions">conditions</a> are the same as on one broker.</p>
-      </figure>
-
-      <figure class="perf-chart reveal" id="cluster-latency" style="--d:.1s">
-        <figcaption>
-          <h3>Ack latency, three fsynced copies</h3>
-          <p>256 B messages, one publisher with one publish in flight, sent to a shard whose leader is in the load generator's zone. With one publish in flight, the listener difference above does not limit either version.</p>
-        </figcaption>
-        <div class="table-scroll">
-          <table class="perf-table">
-            <thead><tr><th scope="col">Version</th><th scope="col">Ack p50</th><th scope="col">Ack p99</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">0.8.0</th><td><span class="todo" data-n="three-lat-p50">TODO-08</span> ms</td><td><span class="todo" data-n="three-lat-p99">TODO-08</span> ms</td></tr>
-              <tr><th scope="row">0.6.2</th><td><span class="todo" data-n="three-lat-old-p50">TODO-08</span> ms</td><td><span class="todo" data-n="three-lat-old-p99">TODO-08</span> ms</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </figure>
     </div>
   </section>
 
@@ -343,37 +315,17 @@
       </div>
 
       <div class="perf-stats pair">
-        <a class="stat reveal" href="#cluster-memory-versions">
-          <p class="stat-value"><span class="todo" data-n="three-mem-4k-gbs">TODO-08</span><span class="unit">GB/s</span></p>
+        <div class="stat reveal">
+          <p class="stat-value"><span data-n="three-mem-4k-gbs">5.2</span><span class="unit">GB/s</span></p>
           <h3>4 KiB messages, one copy</h3>
-          <p class="stat-note">Batches of 64, every batch acknowledged, summed over the three brokers.</p>
-          <span class="stat-src">Beside 0.6.2</span>
-        </a>
-        <a class="stat reveal" style="--d:.06s" href="#cluster-memory-versions">
-          <p class="stat-value"><span class="todo" data-n="three-mem-256-mmsg">TODO-08</span><span class="unit">M messages/s</span></p>
+          <p class="stat-note">In memory, in batches of 64, every batch acknowledged, summed over the three brokers.</p>
+        </div>
+        <div class="stat reveal" style="--d:.06s">
+          <p class="stat-value"><span data-n="three-mem-256-mmsg">8.5</span><span class="unit">M messages/s</span></p>
           <h3>256 B messages, one copy</h3>
-          <p class="stat-note">Batches of 64, every batch acknowledged: <span class="todo" data-n="three-mem-256-gbs">TODO-08</span> GB/s of payload.</p>
-          <span class="stat-src">Beside 0.6.2</span>
-        </a>
+          <p class="stat-note">In memory, in batches of 64, every batch acknowledged: <span data-n="three-mem-256-gbs">2.2</span> GB/s of payload.</p>
+        </div>
       </div>
-
-      <figure class="perf-chart reveal" id="cluster-memory-versions" style="--d:.1s">
-        <figcaption>
-          <h3>0.8.0 beside 0.6.2, one copy in memory</h3>
-          <p>Acked payload, batches of 64. As above, the 0.6.2 client uses only one of each broker's two listeners, so its bars show what that client gets, which may be less than its brokers could take. Each pair of bars is scaled to the larger of the two.</p>
-        </figcaption>
-        <div class="lat-group">
-          <span class="lat-mode">In memory, 4 KiB</span>
-          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="three-mem-4k-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-mem-4k-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="three-mem-4k-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-mem-4k-old-mbs">TODO-08</span> MB/s</span></div>
-        </div>
-        <div class="lat-group">
-          <span class="lat-mode">In memory, 256 B</span>
-          <div class="lat-row"><span class="lat-label">0.8.0</span><span class="cmp-track"><i data-bar="three-mem-256-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-mem-256-mbs">TODO-08</span> MB/s</span></div>
-          <div class="lat-row"><span class="lat-label">0.6.2</span><span class="cmp-track old"><i data-bar="three-mem-256-old-bar" style="--v:TODO-08"></i></span><span class="lat-val"><span class="todo" data-n="three-mem-256-old-mbs">TODO-08</span> MB/s</span></div>
-        </div>
-        <p class="perf-foot">Each version was driven by its own release's load generator with the cluster client, one per generator.</p>
-      </figure>
     </div>
   </section>
 

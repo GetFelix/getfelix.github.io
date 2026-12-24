@@ -950,23 +950,6 @@ html:not(.js) .site-header .wrap {
   font-size: 12px;
   color: var(--faint);
 }
-/* 312 of a 500 µs scale, like the latency chart on performance.html. */
-.tz-bar {
-  display: block;
-  height: 6px;
-  margin-top: 8px;
-  border-radius: 99px;
-  background: var(--bg-sunken);
-  overflow: hidden;
-}
-.tz-bar i {
-  display: block;
-  height: 100%;
-  width: 62%;
-  border-radius: inherit;
-  background: var(--accent);
-}
-
 /* Page intro and next steps, on every page but the home page. */
 .page-intro {
   overflow: hidden;

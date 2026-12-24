@@ -1,8 +1,8 @@
-"""Fill in the measured figures of static/performance.html.
+"""Fill in the measured figures of static/performance.html and static/index.html.
 
 Every figure from the 0.8.0 measurement run is a span with a data-n id, and
-every bar an element with a data-bar id. Until it is filled it reads TODO-08.
-MARKERS below says which cell and column of the run each one comes from.
+every bar an element with a data-bar id. MARKERS below says which cell of the
+run each one comes from.
 
     fill_performance.py --table                     the mapping, as Markdown
     fill_performance.py <one-broker> <three-brokers>          write the figures
@@ -11,23 +11,30 @@ MARKERS below says which cell and column of the run each one comes from.
 The two arguments are the results directories of the benchmark harness
 (scripts/perf/cloud in GetFelix/felix), <session>-final-results and
 <session>-rf3-results. Run summarize.py on each first: it writes the cells.csv
-read here. A figure is the mean of trials t1 and t2, and nothing is written
-unless both trials of every cell are valid.
+read here.
+
+A Felix rate counts message data only: acked messages a second, summed over the
+load generators' result lines, times the message size. The harness's MB/s
+columns for Felix include headers. A figure is the mean of trials t1 and t2
+unless its id names one, and nothing is written unless both trials are valid.
 """
 
 import csv
+import json
 import re
 import sys
 from pathlib import Path
 
-PAGE = Path(__file__).resolve().parents[2] / "static" / "performance.html"
+STATIC = Path(__file__).resolve().parents[2] / "static"
+PAGES = (STATIC / "performance.html", STATIC / "index.html")
 TODO = "TODO-08"
 BASELINE_BUILD = "cf8c400e34c4"  # v0.6.2
 TRIALS = ("t1", "t2")
+GENERATORS = 4
 
-# Payload the brokers took in, once however many copies are kept.
-ACCEPTED = "ss_publish_mb_s"
-# Records stored times the payload: how NATS and Felix logs are compared.
+# Message data acked, MB/s, from the load generators' result lines.
+ACKED = "acked"
+# NATS: records its streams stored a second, times the message size.
 STORED = "ss_payload_mb_s"
 
 
@@ -36,99 +43,113 @@ def cell(run, name, column, client):
 
 
 # The measured rates and latencies: cell name without its -t1 or -t2.
-SOURCES = {
-    "one-mem-4k": cell("one", "v080-m-mem-p4096-b64-ack-spread", ACCEPTED, "cluster"),
-    "one-mem-4k-old": cell("one", "v062-m-mem-p4096-b64-ack-spread", ACCEPTED, "plain"),
-    "one-mem-256": cell("one", "v080-m-mem-p256-b64-ack-spread", ACCEPTED, "cluster"),
-    "one-mem-256-old": cell("one", "v062-m-mem-p256-b64-ack-spread", ACCEPTED, "plain"),
-    "one-mem-256-b1": cell("one", "v080-m-mem-p256-b1-ack-spread", ACCEPTED, "cluster"),
-    "one-mem-256-b1-old": cell("one", "v062-m-mem-p256-b1-ack-spread", ACCEPTED, "plain"),
-    "one-dur-4k": cell("one", "v080-m-dur-p4096-b64-ack-spread", ACCEPTED, "cluster"),
-    "one-dur-4k-old": cell("one", "v062-m-dur-p4096-b64-ack-spread", ACCEPTED, "plain"),
-    "one-dur-256": cell("one", "v080-m-dur-p256-b64-ack-spread", ACCEPTED, "cluster"),
-    "one-dur-256-old": cell("one", "v062-m-dur-p256-b64-ack-spread", ACCEPTED, "plain"),
-    "nats-dur-4k-felix": cell("one", "ab-felix-v080-dur-a64-p4096-k48", STORED, "cluster"),
-    "nats-dur-4k-nats": cell("one", "ab-nats-dur-a64-p4096-s48", STORED, None),
-    "nats-dur-256-felix": cell("one", "ab-felix-v080-dur-a64-p256-k48", STORED, "cluster"),
-    "nats-dur-256-nats": cell("one", "ab-nats-dur-a64-p256-s48", STORED, None),
-    # An in-memory Felix stream has no log, so its rate is what was accepted.
-    "nats-mem-4k-felix": cell("one", "ab-felix-v080-inmem-b64-p4096-k48", ACCEPTED, "cluster"),
-    "nats-mem-4k-nats": cell("one", "ab-nats-inmem-b64-p4096-s48", STORED, None),
-    "nats-mem-256-felix": cell("one", "ab-felix-v080-inmem-b64-p256-k48", ACCEPTED, "cluster"),
-    "nats-mem-256-nats": cell("one", "ab-nats-inmem-b64-p256-s48", STORED, None),
-    "three-dur-4k": cell("three", "v080-rf3-q-dur-p4096-b64-ack", ACCEPTED, "cluster"),
-    "three-dur-4k-old": cell("three", "v062-rf3-q-dur-p4096-b64-ack", ACCEPTED, "cluster"),
-    "three-append": cell("three", "v080-rf3-q-dur-p4096-b64-ack", "ss_append_mb_s", "cluster"),
-    "three-dur-256": cell("three", "v080-rf3-q-dur-p256-b64-ack", ACCEPTED, "cluster"),
-    "three-dur-256-old": cell("three", "v062-rf3-q-dur-p256-b64-ack", ACCEPTED, "cluster"),
-    "three-mem-4k": cell("three", "v080-rf3-q-mem-p4096-b64-ack", ACCEPTED, "cluster"),
-    "three-mem-4k-old": cell("three", "v062-rf3-q-mem-p4096-b64-ack", ACCEPTED, "cluster"),
-    "three-mem-256": cell("three", "v080-rf3-q-mem-p256-b64-ack", ACCEPTED, "cluster"),
-    "three-mem-256-old": cell("three", "v062-rf3-q-mem-p256-b64-ack", ACCEPTED, "cluster"),
-    "three-lat-p50": cell("three", "v080-rf3-lat-dur-p256", "lat_p50_us", None),
-    "three-lat-p99": cell("three", "v080-rf3-lat-dur-p256", "lat_p99_us", None),
-    "three-lat-old-p50": cell("three", "v062-rf3-lat-dur-p256", "lat_p50_us", None),
-    "three-lat-old-p99": cell("three", "v062-rf3-lat-dur-p256", "lat_p99_us", None),
-}
-# fio's 256 KiB writes with an fdatasync after each: the mean over the brokers.
-FIO_FILES = "system/felixperf-broker-*.fio.txt"
-FIO_KEY = "fio.seq256k-j1.mb_s"
-FIO = {"one-fio": ("one", 1), "three-fio": ("three", 3)}
+SOURCES = {}
+for shape, name in (
+    ("mem-4k", "mem-p4096-b64"),
+    ("mem-256", "mem-p256-b64"),
+    ("mem-256-b1", "mem-p256-b1"),
+    ("dur-4k", "dur-p4096-b64"),
+    ("dur-256", "dur-p256-b64"),
+):
+    SOURCES["one-" + shape] = cell("one", "v080-m-%s-ack-spread" % name, ACKED, "cluster")
+    SOURCES["one-%s-old" % shape] = cell("one", "v062-m-%s-ack-spread" % name, ACKED, "plain")
+for pair, felix, nats in (
+    ("dur-4k", "dur-a64-p4096", "dur-a64-p4096"),
+    ("dur-256", "dur-a64-p256", "dur-a64-p256"),
+    ("mem-4k", "inmem-b64-p4096", "inmem-b64-p4096"),
+    ("mem-256", "inmem-b64-p256", "inmem-b64-p256"),
+):
+    SOURCES["nats-%s-felix" % pair] = cell("one", "ab-felix-v080-%s-k48" % felix, ACKED, "cluster")
+    SOURCES["nats-%s-nats" % pair] = cell("one", "ab-nats-%s-s48" % nats, STORED, None)
+for shape, name in (
+    ("dur-4k", "dur-p4096"),
+    ("dur-256", "dur-p256"),
+    ("mem-4k", "mem-p4096"),
+    ("mem-256", "mem-p256"),
+):
+    SOURCES["three-" + shape] = cell("three", "v080-rf3-q-%s-b64-ack" % name, ACKED, "cluster")
+SOURCES["three-lat-p50"] = cell("three", "v080-rf3-lat-dur-p256", "lat_p50_us", None)
+SOURCES["three-lat-p99"] = cell("three", "v080-rf3-lat-dur-p256", "lat_p99_us", None)
 
+# fio's 256 KiB writes with an fdatasync after each. The disk's limit is the
+# best of 1, 4 and 8 jobs; the figure is the mean over the brokers.
+FIO_FILES = "system/felixperf-broker-*.fio.txt"
+FIO_KEY = r"fio\.seq256k-j[148]\.mb_s"
+FIO = {"one-fio": ("one", 1), "three-fio": ("three", 3)}
 
 
 def signed(pct):
     return "0%" if round(pct) == 0 else f"{pct:+.0f}%".replace("-", "\u2212")
 
 
-# How a value is written. The first argument is always a SOURCES or FIO id.
+# How a value is written. The arguments are SOURCES or FIO ids, with "#t1" or
+# "#t2" for a single trial.
 FORMATS = {
     "mbs": ("MB/s", lambda a: f"{a:,.0f}"),
     "gbs": ("MB/s / 1000", lambda a: f"{a / 1000:.1f}"),
-    "mmsg256": ("MB/s / 256 B, millions a second", lambda a: f"{a / 256:.2f}"),
-    "mmsg4k": ("MB/s / 4096 B, millions a second", lambda a: f"{a / 4096:.2f}"),
+    "gbs2": ("MB/s / 1000", lambda a: f"{a / 1000:.2f}"),
+    "mmsg": ("MB/s / 256 B, millions a second", lambda a: f"{a / 256:.1f}"),
+    "mmsg4k": ("MB/s / 4096 B, millions a second", lambda a: f"{a / 4096:.1f}"),
     "kmsg256": ("MB/s / 256 B, thousands a second", lambda a: f"{a / 256 * 1000:,.0f}"),
-    "third": ("cluster total / 3 brokers", lambda a: f"{a / 3:,.0f}"),
     "ms": ("us / 1000", lambda a: f"{a / 1000:.2f}"),
-    "times": ("first / second", lambda a, b: f"{a / b:.1f}" if a / b >= 10 else f"{a / b:.2f}"),
+    "times": ("first / second", lambda a, b: f"{a / b:.1f}"),
     "change": ("first against second", lambda a, b: signed(100 * (a / b - 1))),
     "pct": ("first / second, percent", lambda a, b: f"{100 * a / b:.0f}"),
-    "pct3": ("first / 3 brokers / second, percent", lambda a, b: f"{100 * a / 3 / b:.0f}"),
-    "bar": ("percent of the larger of the two", lambda a, b: f"{100 * a / max(a, b):.1f}"),
+    "bar": ("percent of the largest of them", lambda a, *rest: f"{100 * a / max(a, *rest):.1f}"),
     "meter": ("first / second, percent, 100 at most", lambda a, b: f"{min(100, 100 * a / b):.1f}"),
-    "meter3": ("first / 3 brokers / second, percent, 100 at most", lambda a, b: f"{min(100, 100 * a / 3 / b):.1f}"),
 }
 
-# Marker on the page -> how it is written, and from which measurements.
+# Marker on a page -> how it is written, and from which measurements.
 MARKERS = {
     "one-mem-4k-gbs": ("gbs", "one-mem-4k"),
     "one-mem-4k-mmsg": ("mmsg4k", "one-mem-4k"),
-    "one-mem-256-mmsg": ("mmsg256", "one-mem-256"),
+    "one-mem-256-mmsg": ("mmsg", "one-mem-256"),
     "one-mem-256-gbs": ("gbs", "one-mem-256"),
+    "one-mem-256-old-gbs": ("gbs", "one-mem-256-old"),
     "one-mem-256-b1-kmsg": ("kmsg256", "one-mem-256-b1"),
     "one-batching-x": ("times", "one-mem-256", "one-mem-256-b1"),
-    "one-dur-4k-gbs": ("gbs", "one-dur-4k"),
+    "one-dur-4k-gbs": ("gbs2", "one-dur-4k"),
     "one-fio-mbs": ("mbs", "one-fio"),
+    "one-fio-gbs": ("gbs2", "one-fio"),
     "one-disk-pct": ("pct", "one-dur-4k", "one-fio"),
     "one-disk-bar": ("meter", "one-dur-4k", "one-fio"),
-    "three-append-mbs": ("third", "three-append"),
+    "three-dur-4k-gbs": ("gbs2", "three-dur-4k"),
+    "three-dur-4k-mbs": ("mbs", "three-dur-4k"),
     "three-fio-mbs": ("mbs", "three-fio"),
-    "three-disk-pct": ("pct3", "three-append", "three-fio"),
-    "three-disk-bar": ("meter3", "three-append", "three-fio"),
-    "three-dur-256-mmsg": ("mmsg256", "three-dur-256"),
+    "three-fio-gbs": ("gbs2", "three-fio"),
+    "three-disk-pct": ("pct", "three-dur-4k", "three-fio"),
+    "three-disk-bar": ("meter", "three-dur-4k", "three-fio"),
+    "three-dur-256-mmsg": ("mmsg", "three-dur-256"),
+    "three-dur-256-gbs": ("gbs2", "three-dur-256"),
     "three-mem-4k-gbs": ("gbs", "three-mem-4k"),
-    "three-mem-256-mmsg": ("mmsg256", "three-mem-256"),
+    "three-mem-256-mmsg": ("mmsg", "three-mem-256"),
     "three-mem-256-gbs": ("gbs", "three-mem-256"),
+    "three-lat-p50": ("ms", "three-lat-p50"),
+    "three-lat-p99": ("ms", "three-lat-p99"),
+    "nats-mem-4k-felix-gbs": ("gbs", "nats-mem-4k-felix"),
+    # The home page. The in-memory figure is the run the Felix film quotes.
+    "home-mem-gbs": ("gbs", "nats-mem-4k-felix"),
+    "home-dur-gbs": ("gbs2", "one-dur-4k"),
+    "home-rf3-mmsg": ("mmsg", "three-dur-256"),
+    "home-disk-gbs": ("gbs2", "one-fio"),
 }
-for shape in ("one-mem-4k", "one-mem-256", "one-mem-256-b1", "one-dur-4k", "one-dur-256",
-              "three-dur-4k", "three-dur-256", "three-mem-4k", "three-mem-256"):
+for shape in ("one-mem-4k", "one-mem-256", "one-mem-256-b1", "one-dur-256"):
     old = shape + "-old"
     MARKERS[shape + "-mbs"] = ("mbs", shape)
     MARKERS[old + "-mbs"] = ("mbs", old)
     MARKERS[shape + "-bar"] = ("bar", shape, old)
     MARKERS[old + "-bar"] = ("bar", old, shape)
-    if shape.startswith("one-"):  # on three brokers the clients differ too much for a ratio
-        MARKERS[shape + "-change"] = ("change", shape, old)
+    MARKERS[shape + "-change"] = ("change", shape, old)
+# 0.6.2's durable 4 KiB runs are too far apart to average, so both are shown.
+runs = ("one-dur-4k", "one-dur-4k-old#t1", "one-dur-4k-old#t2")
+MARKERS["one-dur-4k-mbs"] = ("mbs", runs[0])
+MARKERS["one-dur-4k-bar"] = ("bar", *runs)
+for i, t in ((1, "t1"), (2, "t2")):
+    old = "one-dur-4k-old-%s" % t
+    MARKERS[old + "-mbs"] = ("mbs", runs[i])
+    MARKERS[old + "-bar"] = ("bar", runs[i], *(r for r in runs if r != runs[i]))
+    MARKERS["one-dur-256-%s-mbs" % t] = ("mbs", "one-dur-256#" + t)
+    MARKERS["nats-dur-256-nats-%s-mbs" % t] = ("mbs", "nats-dur-256-nats#" + t)
 for pair in ("nats-dur-4k", "nats-dur-256", "nats-mem-4k", "nats-mem-256"):
     felix, nats = pair + "-felix", pair + "-nats"
     MARKERS[felix + "-mbs"] = ("mbs", felix)
@@ -136,8 +157,6 @@ for pair in ("nats-dur-4k", "nats-dur-256", "nats-mem-4k", "nats-mem-256"):
     MARKERS[felix + "-bar"] = ("bar", felix, nats)
     MARKERS[nats + "-bar"] = ("bar", nats, felix)
     MARKERS[pair + "-x"] = ("times", felix, nats)
-for lat in ("three-lat-p50", "three-lat-p99", "three-lat-old-p50", "three-lat-old-p99"):
-    MARKERS[lat] = ("ms", lat)
 BUILD = "build-080"  # the commit, from build_sha of every v080 cell
 
 SPAN = re.compile(r'<span (?:class="todo" )?data-n="([^"]+)">([^<]*)</span>')
@@ -145,18 +164,34 @@ BAR = re.compile(r'(data-bar="([^"]+)" style="--v:)([^;"]+)')
 
 
 def where(source):
+    source, _, trial = source.partition("#")
+    trials = " " + trial if trial else ""
     if source in FIO:
-        return "%s: `%s` `%s`" % (FIO[source][0], FIO_FILES, FIO_KEY)
+        return "%s: `%s`, best of j1, j4, j8" % (FIO[source][0], FIO_FILES)
     s = SOURCES[source]
-    return "%s: `%s` `%s`" % (s["run"], s["cell"], s["column"])
+    what = "acked msg/s x message size" if s["column"] == ACKED else "`%s`" % s["column"]
+    return "%s: `%s`%s, %s" % (s["run"], s["cell"], trials, what)
 
 
 def table():
-    lines = ["| Marker | Session and cell (trials t1, t2), column | Written as |", "|---|---|---|",
+    lines = ["| Marker | Session and cell, measure | Written as |", "|---|---|---|",
              "| `%s` | one and three: every `v080` cell, `build_sha` | commit |" % BUILD]
     for name, (how, *sources) in MARKERS.items():
         lines.append("| `%s` | %s | %s |" % (name, "; ".join(where(s) for s in sources), FORMATS[how][0]))
     return "\n".join(lines)
+
+
+def acked_mb_s(folder):
+    """Message data acked a second over a cell's generators, in MB/s."""
+    found = []
+    for path in sorted(folder.glob("*.run.txt")):
+        for line in path.read_text(errors="replace").splitlines():
+            if '"acked_throughput_msg_s"' in line:
+                result = json.loads(line[line.index("{"):])
+                found.append(result["acked_throughput_msg_s"] * result["payload_bytes"] / 1e6)
+    if len(found) != GENERATORS:
+        raise ValueError("%d of %d generators have a result" % (len(found), GENERATORS))
+    return sum(found)
 
 
 def read_values(roots):
@@ -178,17 +213,19 @@ def read_values(roots):
                 problems.append("%s: %s" % (cid, "not in cells.csv" if r is None else r["invalid"] or "did not finish"))
                 continue
             try:
-                trials.append(float(r[s["column"]]))
-            except ValueError:
-                problems.append("%s: no %s" % (cid, s["column"]))
+                if s["column"] == ACKED:
+                    trials.append(acked_mb_s(roots[s["run"]] / "cells" / cid))
+                else:
+                    trials.append(float(r[s["column"]]))
+                values["%s#%s" % (name, t)] = trials[-1]
+            except ValueError as e:
+                problems.append("%s: %s" % (cid, e))
             if s["client"] and r["client_mode"] != s["client"]:
                 problems.append("%s: ran the %s client, and the page says %s" % (cid, r["client_mode"] or "unknown", s["client"]))
             if "v062" in cid and r["build_sha"] != BASELINE_BUILD:
                 problems.append("%s: build %s is not v0.6.2 (%s)" % (cid, r["build_sha"], BASELINE_BUILD))
             if "v080" in cid:
                 builds.add(r["build_sha"])
-            if s["column"] == STORED and r["append_counter"]:
-                notes.append("%s: this build counts no appends, so its rate is what was accepted; say so beside the pair" % cid)
             if r["paused_s"] not in ("", "-", "0"):
                 notes.append("%s: paused for %s s mid-run; read summary.md before publishing it" % (cid, r["paused_s"]))
         if len(trials) == len(TRIALS):
@@ -199,9 +236,11 @@ def read_values(roots):
     for name, (run, brokers) in FIO.items():
         found = []
         for path in sorted(roots[run].glob(FIO_FILES)):
-            found += [float(v) for v in re.findall(r"^%s=([0-9.]+)" % re.escape(FIO_KEY), path.read_text(), re.M)][-1:]
+            rates = re.findall(r"^%s=([0-9.]+)" % FIO_KEY, path.read_text(), re.M)
+            if len(rates) == 3:
+                found.append(max(map(float, rates)))
         if len(found) != brokers:
-            problems.append("%s: %d of %d brokers have %s" % (roots[run], len(found), brokers, FIO_KEY))
+            problems.append("%s: %d of %d brokers have all three fio rates" % (roots[run], len(found), brokers))
         else:
             values[name] = sum(found) / len(found)
     if len(builds) != 1:
@@ -215,11 +254,13 @@ def read_values(roots):
 
 def main():
     args = sys.argv[1:]
-    page = PAGE.read_text(encoding="utf-8")
-    on_page = {m[0] for m in SPAN.findall(page)} | {m[1] for m in BAR.findall(page)}
+    pages = {path: path.read_text(encoding="utf-8") for path in PAGES}
+    on_pages = set()
+    for page in pages.values():
+        on_pages |= {m[0] for m in SPAN.findall(page)} | {m[1] for m in BAR.findall(page)}
     known = set(MARKERS) | {BUILD}
-    if on_page != known:
-        sys.exit("only on the page: %s; only in this script: %s" % (sorted(on_page - known), sorted(known - on_page)))
+    if on_pages != known:
+        sys.exit("only on the pages: %s; only in this script: %s" % (sorted(on_pages - known), sorted(known - on_pages)))
     if args == ["--table"]:
         print(table())
         return
@@ -231,17 +272,22 @@ def main():
     figures = {BUILD: build}
     for name, (how, *sources) in MARKERS.items():
         figures[name] = FORMATS[how][1](*(values[s] for s in sources))
-    out = SPAN.sub(lambda m: '<span data-n="%s">%s</span>' % (m[1], figures[m[1]]), page)
-    out = BAR.sub(lambda m: m[1] + figures[m[2]], out)
-    if TODO in out:
-        sys.exit("%s is left outside a marker" % TODO)
+    filled = {}
+    for path, page in pages.items():
+        out = SPAN.sub(lambda m: '<span data-n="%s">%s</span>' % (m[1], figures[m[1]]), page)
+        out = BAR.sub(lambda m: m[1] + figures[m[2]], out)
+        if TODO in out:
+            sys.exit("%s is left outside a marker in %s" % (TODO, path.name))
+        filled[path] = out
     if check:
-        if out != page:
-            sys.exit("the page does not match the results")
+        differ = [path.name for path in PAGES if filled[path] != pages[path]]
+        if differ:
+            sys.exit("%s does not match the results" % " and ".join(differ))
         print("every figure matches the results")
         return
-    PAGE.write_text(out, encoding="utf-8")
-    print("%d figures written to %s" % (len(figures), PAGE))
+    for path, out in filled.items():
+        path.write_text(out, encoding="utf-8")
+    print("%d figures written" % len(figures))
 
 
 if __name__ == "__main__":
