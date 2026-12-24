@@ -1,7 +1,7 @@
 name: Pages
 
 # Builds the site with Zola. Pull requests build it and check the links in the
-# result; main and manual runs also deploy it. The Pages source in the repo
+# result; runs on main also deploy it. The Pages source in the repo
 # settings must be "GitHub Actions" for the deploy to take effect.
 
 on:
@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: pages-${{ github.ref == 'refs/heads/main' && 'deploy' || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   ZOLA_VERSION: "0.23.6"
@@ -24,6 +24,9 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - uses: actions/checkout@v4
 
@@ -42,6 +45,17 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
+
+      # A manual run's checks do not count for a pull request, but a status
+      # does. The release-versions PR gets its `build` this way.
+      - name: Report the result on the commit
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            -f state=success -f context=build \
+            -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
