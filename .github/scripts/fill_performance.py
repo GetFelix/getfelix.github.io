@@ -107,6 +107,7 @@ GATE = {
     "g-p99": ("rf3-1k-b1", "p99_us", 1600, False),
     "g-one50": ("rf1-1k-b1", "p50_us", 1600, True),
     "g-one99": ("rf1-1k-b1", "p99_us", 1600, False),
+    "g-onet": ("rf1-1k", "msg_s", 500000, False),
 }
 GATE_ROUNDS = 6
 
@@ -130,17 +131,19 @@ FORMATS = {
     "whole": ("percent", lambda a: f"{a:.0f}"),
     "listed": ("MB/s / 1000", lambda a: f"{a / 1000:.2f}"),
     "pct": ("first / second, percent", lambda a, b: f"{100 * a / b:.0f}"),
+    "kmsg256": ("MB/s / 256 B, thousands a second", lambda a: f"{a / 256 * 1000:,.0f}"),
     "kmsg4k": ("MB/s / 4096 B, thousands a second", lambda a: f"{a / 4096 * 1000:,.0f}"),
     "gms": ("us / 1000", lambda a: f"{a / 1000:.1f}"),
     "gms2": ("us / 1000", lambda a: f"{a / 1000:.2f}"),
     "gk": ("msg/s / 1000", lambda a: f"{a / 1000:.0f}k"),
     "at": ("percent of the axis", lambda a, top: f"{100 * a / top:.2f}"),
     "behind": ("how far the first is behind the second, percent", lambda a, b: f"{100 * (1 - a / b):.0f}"),
+    "plain": ("as published", lambda a: f"{a:.2f}"),
     "floor": ("first / second, rounded down", lambda a, b: f"{int(a / b)}"),
 }
 # Where a value sits on a graph's axis, as a percentage. The number is the far
 # end of the axis, in the measurement's own unit, and matches the page's ticks.
-AXES = {"x3200": 3200, "x6000": 6000, "x2560": 2560, "x5000": 5000, "x200": 200, "x1500": 1500}
+AXES = {"x3200": 3200, "x6000": 6000, "x2560": 2560, "x5000": 5000, "x200": 200, "x1500": 1500, "x500": 500}
 for axis, top in AXES.items():
     FORMATS[axis] = ("percent of an axis ending at %d" % top, lambda a, top=top: f"{100 * a / top:.2f}")
 
@@ -150,6 +153,16 @@ MARKERS = {
     "one-fio-mbs": ("mbs", "one-fio"),
     "one-fio-at": ("x5000", "one-fio"),
     "one-disk-pct": ("pct", "one-dur-4k", "one-fio"),
+    "nats-mem-4k-felix-mmsg": ("mmsg4k", "nats-mem-4k-felix"),
+    "one-dur-4k-kmsg": ("kmsg4k", "one-dur-4k"),
+    "one-mem-256-gbs": ("gbs", "one-mem-256"),
+    "one-mem-256-mmsg": ("mmsg", "one-mem-256"),
+    "one-dur-256-gbs": ("gbs2", "one-dur-256"),
+    "one-dur-256-mmsg": ("mmsg", "one-dur-256"),
+    "one-mem-256-b1-gbs": ("gbs2", "one-mem-256-b1"),
+    "one-mem-256-b1-kmsg": ("kmsg256", "one-mem-256-b1"),
+    # The same rate on the one-broker graph's 0 to 5 GB/s axis.
+    "one-mem-256-b1-wide-at": ("x5000", "one-mem-256-b1"),
     "nats-mem-4k-felix-gbs": ("gbs", "nats-mem-4k-felix"),
     "big-net-in-pct": ("whole", "big-net-in"),
     "big-net-out-pct": ("whole", "big-net-out"),
@@ -227,8 +240,9 @@ for run in ("three", "big"):
 TRACE_SECONDS = 90
 for key, (cell_id, metric, _, _) in GATE.items():
     how = "gk" if metric == "msg_s" else "gms" if key == "g-paced" else "gms2"
-    MARKERS[key + "-old"] = (how, key + "-old")
-    MARKERS[key + "-new"] = (how, key + "-new")
+    if key != "g-onet":
+        MARKERS[key + "-old"] = (how, key + "-old")
+        MARKERS[key + "-new"] = (how, key + "-new")
     if cell_id.startswith("rf1-"):
         continue
     MARKERS[key + "-change"] = ("change", key + "-new", key + "-old")
@@ -239,6 +253,26 @@ for key, (cell_id, metric, _, _) in GATE.items():
         MARKERS["%s-%s-at" % (key, place)] = ("at", "%s-%s" % (key, place), key + "-top")
     MARKERS[key + "-link-from"] = ("at", key + "-from", key + "-top")
     MARKERS[key + "-link-to"] = ("at", key + "-to", key + "-top")
+MARKERS.update({
+    "g-onet-change": ("change", "g-onet-new", "g-onet-old"),
+    "g-void": ("whole", "g-void"),
+    "g-results": ("whole", "g-results"),
+    "home-since-times": ("floor", "g-paced-old", "g-paced-new"),
+    "home-since-ahead": ("ahead", "g-tput-new", "g-tput-old"),
+})
+# Latency from one trial each, and from 0.6.0's published table.
+for key, source in (("smoke080", "smoke080"), ("fold080", "smoke080"), ("fold062", "smoke062"),
+                    ("v060-commit", "v060-commit"), ("v060-periodic", "v060-periodic"), ("v060-mem", "v060-mem")):
+    for p in ("p50", "p99"):
+        MARKERS["%s-%s" % (key, p)] = ("ms", "%s-%s" % (source, p))
+    if key == "smoke080":
+        for p in ("50", "99"):
+            MARKERS["lat-smoke%s-at" % p] = ("x1500", "smoke080-p" + p)
+    else:
+        for p in ("50", "99"):
+            MARKERS["%s-%s-at" % (key, p)] = ("x500", "%s-p%s" % (source, p))
+for name in ("v060-core-4k", "v060-core-256"):
+    MARKERS[name] = ("plain", name)
 BUILD = "build-080"  # the commit, from build_sha of every v080 cell
 
 SPAN = re.compile(r'<span (?:class="todo" )?data-n="([^"]+)">([^<]*)</span>')
@@ -247,6 +281,12 @@ PATH = re.compile(r'(data-path="([^"]+)" d=")([^"]*)')
 
 
 def where(source):
+    if source in V060:
+        return "0.6.0 write-up: `%s`" % source
+    if source.startswith("smoke"):
+        return "one: `%s`, ack latency" % SMOKE[source.split("-")[0]]
+    if source in ("g-void", "g-results"):
+        return "gate: every result in `verdict.json`"
     if "-trace" in source:
         return "%s: `publish_bytes` in the 4 KiB trials' broker series" % source.split("-")[0]
     if source.endswith("-low"):
@@ -362,6 +402,31 @@ def read_traces(roots, values, problems):
             values[run + "-low"] = min(low)
 
 
+# Figures from earlier runs that the page quotes and no results directory here
+# holds: GetFelix/felix, docs-site/src/content/docs/features/v060-performance.md,
+# "Unloaded latency" (ack p50 and p99, us) and the fire-and-forget rows of the
+# NATS table (core NATS over Felix).
+V060 = {
+    "v060-commit-p50": 312, "v060-commit-p99": 393,
+    "v060-periodic-p50": 180, "v060-periodic-p99": 220,
+    "v060-mem-p50": 163, "v060-mem-p99": 202,
+    "v060-core-4k": 1.34, "v060-core-256": 1.39,
+}
+# One publish in flight on one broker: a single trial of each version.
+SMOKE = {"smoke080": "v080-smoke-lat-dur-p256", "smoke062": "v062-smoke-lat-dur-p256"}
+
+
+def read_smoke(root, values, problems):
+    for key, cid in SMOKE.items():
+        found = [json.loads(line[line.index("{"):])["ack_latency_us"]
+                 for path in (root / "cells" / cid).glob("*.run.txt")
+                 for line in path.read_text(errors="replace").splitlines() if '"ack_latency_us"' in line]
+        if len(found) != 1:
+            problems.append("%s: %d latency results, not 1" % (cid, len(found)))
+            continue
+        values[key + "-p50"], values[key + "-p99"] = found[0]["p50"], found[0]["p99"]
+
+
 def read_gate(root, problems):
     """Medians, interval and rounds of each cell the 0.7.3 comparison shows."""
     values = {}
@@ -371,6 +436,13 @@ def read_gate(root, problems):
     head = re.search(r"^head ([0-9a-f]+)$", env, re.M)
     verdicts = {(v["cell"], v["metric"]): v for v in json.loads((root / "verdict.json").read_text())["verdicts"]}
     rows = [json.loads(line) for line in (root / "results.jsonl").read_text().splitlines()]
+    # The page says 0.8.0 was nowhere slower among the results that count.
+    counted = [v for v in verdicts.values() if v["status"] == "pass" and not v.get("informational")]
+    values["g-results"], values["g-void"] = len(verdicts), len(verdicts) - len(counted)
+    for v in counted:
+        worse = v["head"] / v["baseline"]
+        if (worse < 0.999) if v["metric"] == "msg_s" else (worse > 1.001):
+            problems.append("gate: %s %s is worse than 0.7.3" % (v["cell"], v["metric"]))
     for key, (cell_id, metric, top, inverted) in GATE.items():
         v = verdicts.get((cell_id, metric))
         if not v or v["status"] != "pass" or v.get("informational") or v["rounds"] != GATE_ROUNDS:
@@ -420,6 +492,8 @@ def read_values(roots, gate):
     for run in BROKERS:
         check_brokers(run, roots[run], problems)
     values.update(read_limits(roots["big"], problems))
+    values.update(V060)
+    read_smoke(roots["one"], values, problems)
     gate_values, gate_head = read_gate(gate, problems)
     values.update(gate_values)
     for name, s in SOURCES.items():

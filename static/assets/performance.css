@@ -239,13 +239,15 @@
   opacity: 0;
   transition: opacity 0.15s;
 }
+/* Both notes hang from the row of figures, so neither can leave the screen. */
+.tr-stats {
+  position: relative;
+}
+.tr-stats .tr-stat {
+  position: static;
+}
 .tr-stat .tip {
   width: 320px;
-  max-width: 80vw;
-}
-.tr-stat.big .tip {
-  left: auto;
-  right: 0;
 }
 :is(.tr-stat, .db-row, .hb, .lr):is(:hover, :focus) .tip {
   visibility: visible;
@@ -508,7 +510,7 @@
   transform-origin: left;
   transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s;
 }
-.js .hbs:not(.in) .hb-fill {
+.js .hbs:not(.in, .open) .hb-fill {
   transform: scaleX(0);
 }
 .hb.old .hb-fill {
@@ -639,6 +641,34 @@
 
 .pf-more {
   margin-top: 28px;
+}
+/* The single broker's graph is one column, with room for two figures a row. */
+.hbs.one {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 0;
+}
+.hbs.one .hb,
+.hbs.one .hb-axis {
+  grid-template-columns: minmax(0, 1fr) 116px;
+}
+.hb-val small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.pf.compared.section {
+  padding-block: 0 8px;
+}
+.pf-say {
+  margin: 18px 0 24px;
+  max-width: 72ch;
+  color: var(--muted);
+}
+.db-single {
+  margin-top: 20px;
+  font-size: 16px;
+  font-weight: 600;
 }
 .pf-more summary {
   cursor: pointer;
