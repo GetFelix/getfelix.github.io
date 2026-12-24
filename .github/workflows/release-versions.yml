@@ -60,7 +60,7 @@ jobs:
           fi
           # GitHub holds pull_request runs for approval on a PR opened with the
           # workflow token. Runs dispatched on the branch start at once, and
-          # their checks count for the same commit.
+          # each reports its check as a status on the commit.
           gh workflow run pages.yml --ref "$branch"
           gh workflow run check-versions.yml --ref "$branch"
           if gh pr merge "$branch" --auto --squash --delete-branch; then
