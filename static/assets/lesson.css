@@ -1,0 +1,207 @@
+/* A lesson video: a slim card, and the player it opens over the page. See lesson.js. */
+.lesson {
+  display: grid;
+  grid-template-columns: 208px 1fr;
+  align-items: center;
+  max-width: 640px;
+  margin: 32px auto 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.lesson:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: var(--shadow-lg);
+  text-decoration: none;
+}
+.lesson:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 4px;
+  border-radius: var(--radius);
+}
+/* The still is dark in every theme, so what sits on it does not follow the theme. */
+.lesson-still {
+  position: relative;
+  align-self: stretch;
+  min-height: 117px;
+  background: #07141a;
+}
+.lesson-still img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lesson-still svg {
+  position: absolute;
+  inset: 0;
+  width: 46px;
+  height: 46px;
+  margin: auto;
+  padding: 14px;
+  border-radius: 50%;
+  background: hsl(192, 85%, 55%);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  color: #02161c;
+  transition: transform 0.2s ease;
+}
+.lesson:hover .lesson-still svg {
+  transform: scale(1.08);
+}
+.lesson-text {
+  padding: 16px 22px;
+}
+.lesson-text strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.lesson-text span {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.lesson-text small {
+  color: var(--faint);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.section-head .lesson-more {
+  font-size: 16px;
+}
+
+.lesson-box {
+  /* The bar above the video, and the space around both. */
+  --bar: 56px;
+  --edge: 24px;
+  width: min(100vw - 2 * var(--edge), 1200px, (100dvh - var(--bar) - 2 * var(--edge)) * 16 / 9);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  color: #f3f7fa;
+}
+.lesson-box::backdrop {
+  background: rgba(2, 7, 13, 0.88);
+  backdrop-filter: blur(6px);
+}
+.lesson-box[open] {
+  animation: lesson-in 0.22s ease-out;
+}
+@keyframes lesson-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+html:has(.lesson-box[open]) {
+  overflow: hidden;
+}
+.lesson-bar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: var(--bar);
+}
+.lesson-bar h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lesson-steps {
+  padding: 10px 0;
+  color: hsl(192, 85%, 65%);
+  font-size: 15px;
+  white-space: nowrap;
+}
+.lesson-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.lesson-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.lesson-close svg {
+  width: 24px;
+  height: 24px;
+}
+.lesson-steps:focus-visible,
+.lesson-close:focus-visible {
+  outline: 2px solid hsl(192, 85%, 65%);
+  outline-offset: 2px;
+}
+.lesson-frame {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #000;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+}
+.lesson-frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 960px) {
+  .lesson-box {
+    --bar: 48px;
+    --edge: 8px;
+  }
+}
+@media (orientation: portrait) and (max-width: 640px) {
+  .lesson-box.has-tall {
+    width: min(100vw - 2 * var(--edge), (100dvh - var(--bar) - 2 * var(--edge)) * 9 / 16);
+  }
+  .lesson-box.has-tall .lesson-frame {
+    aspect-ratio: 9 / 16;
+  }
+}
+@media (max-width: 520px) {
+  .lesson {
+    grid-template-columns: 116px 1fr;
+  }
+  .lesson-still img {
+    object-position: 30% 50%;
+  }
+  .lesson-text {
+    padding: 14px 16px;
+  }
+  .lesson-text strong {
+    font-size: 16.5px;
+  }
+  .lesson-text span {
+    font-size: 14px;
+  }
+}
