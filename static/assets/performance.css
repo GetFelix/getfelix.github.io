@@ -270,8 +270,10 @@
   .tr-stats .tr-stat {
     flex: 1 1 100%;
   }
-  :is(.tr-stat, .db-row, .hb, .lr):is(:hover, :focus) .tip {
+  :is(.tr-stat, .db-row, .hb, .lr):is(.open, :focus-visible) .tip {
     display: block;
+    visibility: visible;
+    opacity: 1;
   }
 }
 
