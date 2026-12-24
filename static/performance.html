@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Felix performance: measured throughput and latency</title>
-<meta name="description" content="Felix 0.6.0 on one broker: 4.4 GB/s acked with nothing lost, 1.4 GB/s fsynced, and 0.31 ms for one fsynced publish.">
+<meta name="description" content="Felix 0.8.0 on three brokers, with three fsynced copies of every durable record, and what changed since 0.7: lower p99 latency at a steady 100,000 messages a second and more throughput on the same machines.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#dde1e0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#050a12" media="(prefers-color-scheme: dark)">
@@ -16,7 +16,7 @@
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Felix">
 <meta property="og:title" content="Felix performance: measured throughput and latency">
-<meta property="og:description" content="One Felix broker: 4.4 GB/s acked with nothing lost, 1.4 GB/s fsynced, and 0.31 ms for one fsynced publish.">
+<meta property="og:description" content="Felix 0.8.0 on three brokers, with three fsynced copies of every durable record, and what changed since 0.7: lower p99 latency at a steady 100,000 messages a second and more throughput on the same machines.">
 <meta property="og:url" content="https://getfelix.dev/performance.html">
 <meta property="og:image" content="https://getfelix.dev/assets/img/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -91,202 +91,298 @@
 
 <main id="main">
 
-  <section class="section page-intro" aria-labelledby="perf-page-title">
+  <section class="section page-intro hero pf" aria-labelledby="perf-page-title">
     <div class="wrap">
-      <div>
-        <div class="section-head">
-          <span class="eyebrow"><picture><source srcset="/assets/img/felix-mark-96.webp" type="image/webp"><img src="/assets/img/felix-mark-96.png" alt="" width="22" height="22"></picture>Performance</span>
-          <h1 id="perf-page-title">Throughput and latency</h1>
-          <p>One Felix broker accepts 4.4 GB/s with every message acknowledged, writes 1.4 GB/s fsynced to disk, and acknowledges a single fsynced publish in 0.31 ms, about a third of a millisecond. Three 4-core brokers keep three fsynced copies of every durable record at 656 MB/s. Every number here comes from the <a href="https://docs.getfelix.dev/features/v060-performance/">v0.6.0 performance write-up</a>, which has the exact conditions and how to reproduce them.</p>
-        </div>
-        <nav class="page-toc" aria-label="On this page">
-        <a href="#performance"><span class="n" aria-hidden="true">1</span>Measured on one broker</a>
-        <a href="#latency-regimes"><span class="n" aria-hidden="true">2</span>Idle and saturated latency</a>
-        <a href="#against-nats"><span class="n" aria-hidden="true">3</span>Against NATS JetStream</a>
-        <a href="#cluster"><span class="n" aria-hidden="true">4</span>Three brokers, three copies</a>
-        </nav>
+      <div class="section-head">
+        <span class="eyebrow"><picture><source srcset="/assets/img/felix-mark-96.webp" type="image/webp"><img src="/assets/img/felix-mark-96.png" alt="" width="22" height="22"></picture>Performance</span>
+        <h1 id="perf-page-title">Durable throughput, Felix 0.8.0</h1>
+        <p class="hx-num"><span data-n="big-dur-4k-gbs">2.10</span><span class="unit">GB/s</span></p>
+        <p class="hx-lead">4 KiB messages in three copies, fsynced on a majority before the ack. <span data-n="big-disk-pct">71</span>% of what one disk can take.</p>
       </div>
-      <figure class="intro-fig">
-        <div class="stage glow"><svg class="tz-svg" viewBox="0 0 320 184" role="img" aria-labelledby="pf-setup-t"><title id="pf-setup-t">The setup behind the single-broker numbers: four load generators in the same region drive one broker on an 8 vCPU VM with local NVMe. In durable runs the broker fsyncs before it acks.</title><text class="tz-h" x="0" y="10">same region</text><rect class="tz-fol" x="0" y="20" width="100" height="32" rx="8"/><text class="tz-ft" x="50" y="40.5" text-anchor="middle">load gen 1</text><path class="tz-wire" d="M100 36C128 36 124 102 150 102"/><rect class="tz-fol" x="0" y="62" width="100" height="32" rx="8"/><text class="tz-ft" x="50" y="82.5" text-anchor="middle">load gen 2</text><path class="tz-wire" d="M100 78C128 78 124 102 150 102"/><rect class="tz-fol" x="0" y="104" width="100" height="32" rx="8"/><text class="tz-ft" x="50" y="124.5" text-anchor="middle">load gen 3</text><path class="tz-wire" d="M100 120C128 120 124 102 150 102"/><rect class="tz-fol" x="0" y="146" width="100" height="32" rx="8"/><text class="tz-ft" x="50" y="166.5" text-anchor="middle">load gen 4</text><path class="tz-wire" d="M100 162C128 162 124 102 150 102"/><rect class="tz-lead" x="150" y="38" width="169" height="128" rx="12"/><text class="tz-lt" x="164" y="62">felix-broker</text><text class="tz-ft" x="164" y="82">8 vCPU cloud VM</text><rect class="tz-fol" x="162" y="96" width="145" height="56" rx="8"/><text class="tz-ft" x="174" y="119">local NVMe</text><text class="tz-h" x="174" y="139">fsync before ack</text></svg></div>
-      </figure>
-    </div>
-  </section>
-
-  <section class="section" id="performance" aria-labelledby="perf-title">
-    <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Single broker</span>
-        <h2 id="perf-title">Measured on one broker</h2>
-        <p>Felix 0.6.0 on one cloud VM broker (8 vCPU, local NVMe drives), driven by 4 load generators in the same region over QUIC with TLS. "Durable" means the broker fsyncs before it acks. The release build was re-measured and matched these numbers, batched throughput within about 1% and latency within about 5%, except the small fire-and-forget cell, which came out lower. Each card links to the table it comes from.</p>
-        <span class="perf-status">0.6.0 · one broker · QUIC with TLS</span>
-      </div>
-
-      <div class="perf-stats">
-        <a class="stat reveal" href="https://docs.getfelix.dev/features/v060-performance/#lossless-throughput-and-why-fire-and-forget-trailed-acked">
-          <p class="stat-value">4.4<span class="unit">GB/s</span></p>
-          <h3>Acked, nothing lost</h3>
-          <p class="stat-note">4 KiB messages in batches of 64, in memory. Every publish acknowledged and nothing shed: 1.07 million messages a second.</p>
-          <span class="stat-src">Lossless throughput</span>
-        </a>
-        <a class="stat reveal" style="--d:.06s" href="https://docs.getfelix.dev/features/v060-performance/#throughput-by-shape">
-          <p class="stat-value">1.4<span class="unit">GB/s</span></p>
-          <dl class="stat-vs">
-            <div><dt>Felix, fsynced</dt><dd>1,399<span class="unit">MB/s</span></dd></div>
-            <div><dt>Raw disk, <code>fio</code></dt><dd>1,414<span class="unit">MB/s</span></dd></div>
-          </dl>
-          <div class="stat-meter" style="--v:1399;--max:1414" role="img" aria-label="Felix 1,399 MB/s against the disk's 1,414 MB/s measured by fio">
-            <span class="stat-meter-track"><i></i></span>
+      <figure class="tr reveal" aria-labelledby="tr-cap">
+        <div class="tr-plot">
+          <div class="tr-y" aria-hidden="true"><b style="--t:0">0</b><b style="--t:1">1</b><b style="--t:2">2</b><b style="--t:3">3 GB/s</b></div>
+          <div class="tr-area-box">
+            <svg class="tr-svg" viewBox="0 0 890 320" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="tr-fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="s0"/><stop offset="1" class="s1"/></linearGradient></defs>
+              <path class="tr-area big" data-path="big-area" d="M0,128.9 L10,79.8 L20,79.7 L30,80.3 L40,81.4 L50,97.6 L60,114.3 L70,114.4 L80,113.5 L90,113.3 L100,112.8 L110,111.8 L120,112.6 L130,117.0 L140,118.1 L150,117.5 L160,115.2 L170,114.5 L180,114.5 L190,112.4 L200,110.9 L210,107.9 L220,107.9 L230,112.6 L240,116.8 L250,118.1 L260,117.0 L270,112.9 L280,113.4 L290,111.3 L300,110.8 L310,109.5 L320,114.1 L330,113.1 L340,113.2 L350,112.0 L360,111.3 L370,116.3 L380,115.1 L390,111.9 L400,113.1 L410,116.3 L420,119.3 L430,111.5 L440,112.3 L450,113.8 L460,111.6 L470,112.8 L480,113.6 L490,112.3 L500,112.5 L510,112.9 L520,113.2 L530,113.4 L540,114.2 L550,115.3 L560,115.2 L570,116.6 L580,117.5 L590,116.7 L600,110.7 L610,112.3 L620,113.8 L630,114.3 L640,112.5 L650,112.9 L660,112.1 L670,114.5 L680,114.1 L690,111.8 L700,111.2 L710,114.4 L720,113.3 L730,111.4 L740,114.7 L750,113.9 L760,114.4 L770,116.6 L780,114.5 L790,115.2 L800,115.3 L810,116.5 L820,116.5 L830,114.4 L840,115.1 L850,113.1 L860,113.8 L870,113.2 L880,114.9 L890,138.3 L890,320 L0,320 Z"/><path class="tr-line big t2" data-path="big-line-t2" d="M0,140.3 L10,75.6 L20,73.6 L30,71.7 L40,80.1 L50,102.4 L60,116.6 L70,110.7 L80,107.8 L90,112.2 L100,111.8 L110,113.0 L120,111.0 L130,111.5 L140,110.7 L150,110.0 L160,112.4 L170,107.1 L180,109.5 L190,114.8 L200,110.2 L210,108.2 L220,109.3 L230,109.4 L240,116.5 L250,110.6 L260,109.3 L270,110.9 L280,109.2 L290,108.1 L300,107.6 L310,108.8 L320,109.0 L330,107.9 L340,115.1 L350,111.0 L360,107.3 L370,104.1 L380,108.3 L390,109.6 L400,106.8 L410,109.1 L420,110.0 L430,106.3 L440,109.3 L450,108.2 L460,109.8 L470,113.4 L480,113.6 L490,112.1 L500,111.1 L510,106.9 L520,109.3 L530,108.2 L540,105.0 L550,107.1 L560,101.5 L570,106.9 L580,111.7 L590,109.1 L600,110.2 L610,107.7 L620,112.0 L630,114.1 L640,110.3 L650,112.6 L660,110.7 L670,114.6 L680,110.3 L690,114.4 L700,109.0 L710,108.8 L720,105.5 L730,112.5 L740,112.0 L750,109.8 L760,111.0 L770,113.4 L780,110.8 L790,110.6 L800,110.1 L810,109.9 L820,113.9 L830,116.3 L840,110.2 L850,105.3 L860,108.7 L870,109.8 L880,111.5 L890,137.3"/><path class="tr-line big" data-path="big-line-t1" d="M0,128.9 L10,79.8 L20,79.7 L30,80.3 L40,81.4 L50,97.6 L60,114.3 L70,114.4 L80,113.5 L90,113.3 L100,112.8 L110,111.8 L120,112.6 L130,117.0 L140,118.1 L150,117.5 L160,115.2 L170,114.5 L180,114.5 L190,112.4 L200,110.9 L210,107.9 L220,107.9 L230,112.6 L240,116.8 L250,118.1 L260,117.0 L270,112.9 L280,113.4 L290,111.3 L300,110.8 L310,109.5 L320,114.1 L330,113.1 L340,113.2 L350,112.0 L360,111.3 L370,116.3 L380,115.1 L390,111.9 L400,113.1 L410,116.3 L420,119.3 L430,111.5 L440,112.3 L450,113.8 L460,111.6 L470,112.8 L480,113.6 L490,112.3 L500,112.5 L510,112.9 L520,113.2 L530,113.4 L540,114.2 L550,115.3 L560,115.2 L570,116.6 L580,117.5 L590,116.7 L600,110.7 L610,112.3 L620,113.8 L630,114.3 L640,112.5 L650,112.9 L660,112.1 L670,114.5 L680,114.1 L690,111.8 L700,111.2 L710,114.4 L720,113.3 L730,111.4 L740,114.7 L750,113.9 L760,114.4 L770,116.6 L780,114.5 L790,115.2 L800,115.3 L810,116.5 L820,116.5 L830,114.4 L840,115.1 L850,113.1 L860,113.8 L870,113.2 L880,114.9 L890,138.3"/>
+              <path class="tr-area three" data-path="three-area" d="M0,265.6 L10,247.0 L20,247.4 L30,247.0 L40,247.0 L50,246.9 L60,246.0 L70,247.9 L80,246.6 L90,247.0 L100,246.5 L110,246.7 L120,247.6 L130,247.7 L140,245.8 L150,247.1 L160,247.2 L170,247.1 L180,247.1 L190,246.7 L200,246.1 L210,247.6 L220,247.4 L230,246.8 L240,246.7 L250,246.6 L260,247.1 L270,247.3 L280,246.7 L290,245.9 L300,247.2 L310,247.4 L320,246.9 L330,247.3 L340,247.4 L350,245.8 L360,246.7 L370,246.9 L380,247.1 L390,246.4 L400,248.0 L410,246.3 L420,247.5 L430,246.7 L440,248.1 L450,245.7 L460,248.0 L470,246.3 L480,247.5 L490,247.2 L500,246.9 L510,246.6 L520,248.3 L530,247.5 L540,246.5 L550,246.9 L560,246.3 L570,247.2 L580,247.5 L590,246.7 L600,247.2 L610,247.3 L620,246.9 L630,247.7 L640,246.7 L650,246.4 L660,247.4 L670,246.9 L680,246.4 L690,247.3 L700,246.6 L710,248.3 L720,245.8 L730,246.7 L740,246.5 L750,248.7 L760,247.1 L770,245.6 L780,247.7 L790,247.1 L800,246.5 L810,247.7 L820,247.5 L830,247.2 L840,247.0 L850,246.6 L860,247.3 L870,247.3 L880,246.4 L890,247.2 L890,320 L0,320 Z"/><path class="tr-line three t2" data-path="three-line-t2" d="M0,258.9 L10,247.6 L20,246.3 L30,247.0 L40,247.6 L50,246.7 L60,246.4 L70,247.5 L80,246.8 L90,246.9 L100,247.0 L110,247.0 L120,247.3 L130,246.8 L140,247.0 L150,246.8 L160,247.0 L170,246.5 L180,247.1 L190,246.8 L200,247.1 L210,247.1 L220,246.4 L230,246.9 L240,247.4 L250,246.1 L260,247.6 L270,247.2 L280,247.1 L290,246.5 L300,247.4 L310,247.2 L320,246.9 L330,247.5 L340,247.3 L350,245.6 L360,247.7 L370,246.6 L380,247.1 L390,247.2 L400,247.3 L410,246.5 L420,246.5 L430,247.8 L440,247.4 L450,246.2 L460,247.1 L470,246.7 L480,247.7 L490,246.6 L500,246.8 L510,247.8 L520,246.8 L530,246.1 L540,247.8 L550,246.2 L560,247.3 L570,247.8 L580,245.7 L590,247.4 L600,246.7 L610,247.5 L620,246.0 L630,247.3 L640,246.6 L650,246.9 L660,247.2 L670,246.8 L680,246.5 L690,247.4 L700,247.5 L710,246.2 L720,247.1 L730,247.1 L740,246.3 L750,247.5 L760,247.0 L770,246.3 L780,247.1 L790,247.3 L800,246.5 L810,247.0 L820,247.0 L830,247.6 L840,247.2 L850,246.5 L860,247.3 L870,247.2 L880,246.6 L890,247.1"/><path class="tr-line three" data-path="three-line-t1" d="M0,265.6 L10,247.0 L20,247.4 L30,247.0 L40,247.0 L50,246.9 L60,246.0 L70,247.9 L80,246.6 L90,247.0 L100,246.5 L110,246.7 L120,247.6 L130,247.7 L140,245.8 L150,247.1 L160,247.2 L170,247.1 L180,247.1 L190,246.7 L200,246.1 L210,247.6 L220,247.4 L230,246.8 L240,246.7 L250,246.6 L260,247.1 L270,247.3 L280,246.7 L290,245.9 L300,247.2 L310,247.4 L320,246.9 L330,247.3 L340,247.4 L350,245.8 L360,246.7 L370,246.9 L380,247.1 L390,246.4 L400,248.0 L410,246.3 L420,247.5 L430,246.7 L440,248.1 L450,245.7 L460,248.0 L470,246.3 L480,247.5 L490,247.2 L500,246.9 L510,246.6 L520,248.3 L530,247.5 L540,246.5 L550,246.9 L560,246.3 L570,247.2 L580,247.5 L590,246.7 L600,247.2 L610,247.3 L620,246.9 L630,247.7 L640,246.7 L650,246.4 L660,247.4 L670,246.9 L680,246.4 L690,247.3 L700,246.6 L710,248.3 L720,245.8 L730,246.7 L740,246.5 L750,248.7 L760,247.1 L770,245.6 L780,247.7 L790,247.1 L800,246.5 L810,247.7 L820,247.5 L830,247.2 L840,247.0 L850,246.6 L860,247.3 L870,247.3 L880,246.4 L890,247.2"/>
+            </svg>
+            <i class="tr-limit big" data-bar="big-limit-at" style="--v:92.67"><span>one disk, fio <span data-n="big-fio-gbs">2.97</span> GB/s</span></i><i class="tr-mean big" data-bar="big-mean-at" style="--v:65.50"><span><b><span data-n="big-dur-4k-gbs">2.10</span> GB/s</b> 16-vCPU</span></i>
+            <i class="tr-limit three" data-bar="three-limit-at" style="--v:23.14"><span>one disk, fio <span data-n="three-fio-gbs">0.74</span> GB/s</span></i><i class="tr-mean three" data-bar="three-mean-at" style="--v:22.79"><span><b><span data-n="three-dur-4k-gbs">0.73</span> GB/s</b> 4-vCPU</span></i>
           </div>
-          <p class="stat-sub">99% of what the disk can do with an fsync per write</p>
-          <h3>Durable, fsync before every ack</h3>
-          <p class="stat-note">Each 4 KiB batch of 64 is fsynced to NVMe before the ack. The disk itself manages 1,414 MB/s with an fsync per write (<code>fio</code>), so Felix is limited by the disk, not the broker.</p>
-          <span class="stat-src">Throughput by shape</span>
-        </a>
-        <a class="stat reveal" style="--d:.12s" href="https://docs.getfelix.dev/features/v060-performance/#unloaded-latency">
-          <dl class="stat-pcts" aria-label="Ack latency in milliseconds">
-            <div><dt>p50</dt><dd>0.31<span class="unit">ms</span></dd></div>
-            <div><dt>p99</dt><dd>0.39<span class="unit">ms</span></dd></div>
-            <div><dt>p999</dt><dd>0.44<span class="unit">ms</span></dd></div>
-          </dl>
-          <h3>One fsynced publish, acknowledged</h3>
-          <p class="stat-note">A 256 B durable publish, fsynced before the ack, with one in flight. Even the slowest in a thousand stays under half a millisecond. In memory, p50 is 0.16 ms.</p>
-          <span class="stat-src">Unloaded latency</span>
-        </a>
-        <a class="stat reveal" style="--d:.06s" href="https://docs.getfelix.dev/features/v060-performance/#throughput-by-shape">
-          <p class="stat-value">8.78<span class="unit">M messages/s</span></p>
-          <h3>Small messages, acked</h3>
-          <p class="stat-note">256 B messages in batches of 64, in memory, every batch acknowledged: 2.2 GB/s of payload. Batching lifts the small-message rate 22 times over one message per request.</p>
-          <span class="stat-src">Throughput by shape</span>
-        </a>
-        <a class="stat reveal" style="--d:.12s" href="#against-nats">
-          <p class="stat-value">1.8–3.5×<span class="unit">vs JetStream</span></p>
-          <h3>Faster on durable writes</h3>
-          <p class="stat-note">Against NATS JetStream on the same VMs, both fsyncing every write before the ack, for single messages and for 4 KiB batches. Core NATS is faster at fire-and-forget.</p>
-          <span class="stat-src">Against NATS JetStream</span>
-        </a>
-      </div>
-
-      <figure class="perf-chart reveal" style="--d:.1s">
-        <figcaption>
-          <h3>Latency, one publish in flight</h3>
-          <p>256 B messages, median of three runs. The solid bar is p50 and the tint runs to p99. Delivery is when a subscriber on the stream receives the message; a durable message is delivered only once it is durable.</p>
-        </figcaption>
-        <div class="lat-group">
-          <span class="lat-mode">In memory</span>
-          <div class="lat-row" style="--lo:163;--hi:202"><span class="lat-label">ack</span><span class="lat-track"><i></i></span><span class="lat-val">0.16 / 0.20 ms</span></div>
-          <div class="lat-row" style="--lo:155;--hi:197"><span class="lat-label">delivery</span><span class="lat-track"><i></i></span><span class="lat-val">0.16 / 0.20 ms</span></div>
+          <div class="tr-x" aria-hidden="true"><b style="--t:0">0</b><b style="--t:33.7">30</b><b style="--t:67.4">60</b><b style="--t:100">90 s</b></div>
         </div>
-        <div class="lat-group">
-          <span class="lat-mode">Durable, fsync every 250 ms (the default)</span>
-          <div class="lat-row" style="--lo:180;--hi:220"><span class="lat-label">ack</span><span class="lat-track"><i></i></span><span class="lat-val">0.18 / 0.22 ms</span></div>
-          <div class="lat-row" style="--lo:173;--hi:228"><span class="lat-label">delivery</span><span class="lat-track"><i></i></span><span class="lat-val">0.17 / 0.23 ms</span></div>
+        <div class="tr-stats">
+            <div class="tr-stat three" tabindex="0">
+              <p><b>4-vCPU brokers</b> <span data-n="three-disk-pct">98</span>% of one disk</p>
+              <div class="tip"><span data-n="three-dur-4k-kmsg">178</span>k messages a second. Trials <span data-n="three-t1-gbs">0.73</span> and <span data-n="three-t2-gbs">0.73</span> GB/s. Lowest second after the first two: <span data-n="three-low-gbs">0.71</span> GB/s. Three zones, one VM type.</div>
+            </div>
+            <div class="tr-stat big" tabindex="0">
+              <p><b>16-vCPU brokers</b> <span data-n="big-disk-pct">71</span>% of one disk</p>
+              <div class="tip"><span data-n="big-dur-4k-kmsg">512</span>k messages a second. Trials <span data-n="big-t1-gbs">2.08</span> and <span data-n="big-t2-gbs">2.11</span> GB/s. Lowest second after the first two: <span data-n="big-low-gbs">1.82</span> GB/s. One zone, three VM types.</div>
+            </div>
         </div>
-        <div class="lat-group">
-          <span class="lat-mode">Durable, fsync before every ack</span>
-          <div class="lat-row" style="--lo:312;--hi:393"><span class="lat-label">ack</span><span class="lat-track"><i></i></span><span class="lat-val">0.31 / 0.39 ms</span></div>
-          <div class="lat-row" style="--lo:313;--hi:392"><span class="lat-label">delivery</span><span class="lat-track"><i></i></span><span class="lat-val">0.31 / 0.39 ms</span></div>
-        </div>
-        <div class="lat-axis" aria-hidden="true"><span></span><span class="lat-ticks"><b style="--t:0">0</b><b style="--t:100">0.1</b><b style="--t:200">0.2</b><b style="--t:300">0.3</b><b style="--t:400">0.4</b><b style="--t:500">0.5 ms</b></span><span></span></div>
-        <p class="perf-foot">The fsync costs about 0.13 ms at 256 B. The tail stays tight: p999 is within 50% of p50 in every row. <a href="https://docs.getfelix.dev/features/v060-performance/#unloaded-latency">Unloaded latency</a> has 4 KiB too.</p>
+        <figcaption id="tr-cap">Every second of both 90 s trials, faint and solid. Each cluster is three brokers. The 16-vCPU ones are in one availability zone and of three VM types; the 4-vCPU ones are one type in three zones.</figcaption>
       </figure>
-
-      <figure class="perf-chart perf-img reveal" style="--d:.1s">
-        <figcaption>
-          <h3>Acked throughput by shape</h3>
-          <p>Batches of 64 lift 256 B messages from 102 MB/s to 2.2 GB/s in memory, and durable 4 KiB and 64 KiB batches run at the disk's fsync rate. <a href="https://docs.getfelix.dev/features/v060-performance/#throughput-by-shape">Throughput by shape</a> has every cell.</p>
-        </figcaption>
-        <img src="/assets/img/perf/throughput.svg" width="648" height="317" loading="lazy" alt="Acked payload throughput on a log scale for in-memory and durable streams: batch 1 and 64 at 256 B and 4 KiB, batch 64 at 64 KiB, with the disk's fsync rate as a dotted line. Batch 64 lifts 256 B in-memory from 102 MB/s to 2.2 GB/s and durable from 53 to 482 MB/s; durable 4 KiB and 64 KiB batches sit on the disk line at 1.4 and 1.5 GB/s.">
-      </figure>
-
+      <nav class="page-toc" aria-label="On this page">
+        <a href="#since-07"><span class="n" aria-hidden="true">1</span>Since 0.7</a>
+        <a href="#cluster"><span class="n" aria-hidden="true">2</span>Three brokers</a>
+        <a href="#latency-regimes"><span class="n" aria-hidden="true">3</span>Latency</a>
+        <a href="#performance"><span class="n" aria-hidden="true">4</span>One broker</a>
+        <a href="#against-nats"><span class="n" aria-hidden="true">5</span>Against NATS</a>
+        <a href="#conditions"><span class="n" aria-hidden="true">6</span>Conditions</a>
+      </nav>
     </div>
   </section>
 
-  <section class="section" id="latency-regimes" aria-labelledby="regimes-title">
+  <section class="section pf" id="since-07" aria-labelledby="since-title">
     <div class="wrap">
-      <div class="section-head reveal">
+      <header class="section-head reveal">
+        <span class="eyebrow">Since 0.7, same machines</span>
+        <h2 id="since-title"><span data-n="g-paced-times">5</span>&times; lower tail latency,<br><span data-n="g-tput-ahead">65</span>% more throughput</h2>
+      </header>
+      <figure class="db reveal">
+        <p class="db-key" aria-hidden="true"><span class="old">0.7.3</span><span class="new">0.8.0</span><span class="tick">each tick is one 30 s round</span></p>
+        <div class="db-row big" tabindex="0">
+          <div class="db-text">
+            <h3>p99 latency at a steady 100,000 msg/s</h3>
+            <p class="db-nums"><span class="old"><span class="visually-hidden">0.7.3: </span><span data-n="g-paced-old">11.0</span></span><span class="arrow" aria-hidden="true">&rarr;</span><span class="new"><span class="visually-hidden">0.8.0: </span><span data-n="g-paced-new">2.0</span><span class="unit">ms</span></span></p>
+            <p class="db-delta"><b><span data-n="g-paced-change">−82%</span></b> lower is better</p>
+          </div>
+          <div class="db-graph" aria-hidden="true"><div class="db-track"><s style="--t:0"></s><s style="--t:33.33"></s><s style="--t:66.67"></s><s style="--t:100"></s><div class="db-bell"><i class="db-link" data-bar="g-paced-link-to" style="--v:73.41"><i class="" data-bar="g-paced-link-from" style="--v:13.46"></i></i><i class="db-end old" data-bar="g-paced-old-at" style="--v:73.41"></i><i class="db-end new" data-bar="g-paced-new-at" style="--v:13.46"></i><i class="db-run old" data-bar="g-paced-old-r1-at" style="--v:83.86"></i><i class="db-run old" data-bar="g-paced-old-r2-at" style="--v:78.05"></i><i class="db-run old" data-bar="g-paced-old-r3-at" style="--v:72.34"></i><i class="db-run old" data-bar="g-paced-old-r4-at" style="--v:74.45"></i><i class="db-run old" data-bar="g-paced-old-r5-at" style="--v:72.37"></i><i class="db-run old" data-bar="g-paced-old-r6-at" style="--v:66.61"></i><i class="db-run new" data-bar="g-paced-new-r1-at" style="--v:15.69"></i><i class="db-run new" data-bar="g-paced-new-r2-at" style="--v:13.95"></i><i class="db-run new" data-bar="g-paced-new-r3-at" style="--v:12.20"></i><i class="db-run new" data-bar="g-paced-new-r4-at" style="--v:13.41"></i><i class="db-run new" data-bar="g-paced-new-r5-at" style="--v:13.51"></i><i class="db-run new" data-bar="g-paced-new-r6-at" style="--v:10.80"></i></div></div><div class="db-ticks"><b style="--t:0">0</b><b style="--t:33.33">5</b><b style="--t:66.67">10</b><b style="--t:100">15 ms</b></div></div>
+          <div class="tip">0.7.3 <span data-n="g-paced-old">11.0</span> ms, 0.8.0 <span data-n="g-paced-new">2.0</span> ms. Change <span data-n="g-paced-change">−82%</span>, interval <span data-n="g-paced-lo">−84%</span> to <span data-n="g-paced-hi">−81%</span>. Medians of 6 rounds. Batches of 64.</div>
+        </div>
+        <div class="db-row" tabindex="0">
+          <div class="db-text">
+            <h3>Throughput</h3>
+            <p class="db-nums"><span class="old"><span class="visually-hidden">0.7.3: </span><span data-n="g-tput-old">213k</span></span><span class="arrow" aria-hidden="true">&rarr;</span><span class="new"><span class="visually-hidden">0.8.0: </span><span data-n="g-tput-new">352k</span><span class="unit">msg/s</span></span></p>
+            <p class="db-delta"><b><span data-n="g-tput-change">+65%</span></b> higher is better</p>
+          </div>
+          <div class="db-graph" aria-hidden="true"><div class="db-track"><s style="--t:0"></s><s style="--t:25"></s><s style="--t:50"></s><s style="--t:75"></s><s style="--t:100"></s><div class="db-bell"><i class="db-link" data-bar="g-tput-link-to" style="--v:87.97"><i class="" data-bar="g-tput-link-from" style="--v:53.35"></i></i><i class="db-end old" data-bar="g-tput-old-at" style="--v:53.35"></i><i class="db-end new" data-bar="g-tput-new-at" style="--v:87.97"></i><i class="db-run old" data-bar="g-tput-old-r1-at" style="--v:49.22"></i><i class="db-run old" data-bar="g-tput-old-r2-at" style="--v:54.07"></i><i class="db-run old" data-bar="g-tput-old-r3-at" style="--v:50.79"></i><i class="db-run old" data-bar="g-tput-old-r4-at" style="--v:53.37"></i><i class="db-run old" data-bar="g-tput-old-r5-at" style="--v:53.34"></i><i class="db-run old" data-bar="g-tput-old-r6-at" style="--v:54.54"></i><i class="db-run new" data-bar="g-tput-new-r1-at" style="--v:80.47"></i><i class="db-run new" data-bar="g-tput-new-r2-at" style="--v:92.56"></i><i class="db-run new" data-bar="g-tput-new-r3-at" style="--v:86.65"></i><i class="db-run new" data-bar="g-tput-new-r4-at" style="--v:89.44"></i><i class="db-run new" data-bar="g-tput-new-r5-at" style="--v:88.48"></i><i class="db-run new" data-bar="g-tput-new-r6-at" style="--v:87.46"></i></div></div><div class="db-ticks"><b style="--t:0">0</b><b style="--t:25">100k</b><b style="--t:50">200k</b><b style="--t:75">300k</b><b style="--t:100">400k</b></div></div>
+          <div class="tip">0.7.3 <span data-n="g-tput-old">213k</span> msg/s, 0.8.0 <span data-n="g-tput-new">352k</span> msg/s. Change <span data-n="g-tput-change">+65%</span>, interval <span data-n="g-tput-lo">+60%</span> to <span data-n="g-tput-hi">+71%</span>. Medians of 6 rounds. Batches of 64.</div>
+        </div>
+        <div class="db-row" tabindex="0">
+          <div class="db-text">
+            <h3>One-record publish</h3>
+            <p class="db-nums"><em>p50</em><span class="old"><span class="visually-hidden">0.7.3: </span><span data-n="g-p50-old">1.00</span></span><span class="arrow" aria-hidden="true">&rarr;</span><span class="new"><span class="visually-hidden">0.8.0: </span><span data-n="g-p50-new">0.60</span><span class="unit">ms</span></span></p>
+            <p class="db-nums"><em>p99</em><span class="old"><span class="visually-hidden">0.7.3: </span><span data-n="g-p99-old">1.41</span></span><span class="arrow" aria-hidden="true">&rarr;</span><span class="new"><span class="visually-hidden">0.8.0: </span><span data-n="g-p99-new">0.81</span><span class="unit">ms</span></span></p>
+            <p class="db-delta"><b><span data-n="g-p50-change">−40%</span></b> and <b><span data-n="g-p99-change">−42%</span></b> lower is better</p>
+          </div>
+          <div class="db-graph" aria-hidden="true"><div class="db-track two"><s style="--t:0"></s><s style="--t:25"></s><s style="--t:50"></s><s style="--t:75"></s><s style="--t:100"></s><div class="db-bell"><em>p50</em><i class="db-link" data-bar="g-p50-link-to" style="--v:62.78"><i class="" data-bar="g-p50-link-from" style="--v:37.66"></i></i><i class="db-end old" data-bar="g-p50-old-at" style="--v:62.78"></i><i class="db-end new" data-bar="g-p50-new-at" style="--v:37.66"></i><i class="db-run old" data-bar="g-p50-old-r1-at" style="--v:65.25"></i><i class="db-run old" data-bar="g-p50-old-r2-at" style="--v:63.31"></i><i class="db-run old" data-bar="g-p50-old-r3-at" style="--v:66.12"></i><i class="db-run old" data-bar="g-p50-old-r4-at" style="--v:59.75"></i><i class="db-run old" data-bar="g-p50-old-r5-at" style="--v:59.50"></i><i class="db-run old" data-bar="g-p50-old-r6-at" style="--v:62.25"></i><i class="db-run new" data-bar="g-p50-new-r1-at" style="--v:39.12"></i><i class="db-run new" data-bar="g-p50-new-r2-at" style="--v:38.12"></i><i class="db-run new" data-bar="g-p50-new-r3-at" style="--v:38.94"></i><i class="db-run new" data-bar="g-p50-new-r4-at" style="--v:36.31"></i><i class="db-run new" data-bar="g-p50-new-r5-at" style="--v:36.38"></i><i class="db-run new" data-bar="g-p50-new-r6-at" style="--v:37.19"></i></div><div class="db-bell"><em>p99</em><i class="db-link" data-bar="g-p99-link-to" style="--v:88.34"><i class="" data-bar="g-p99-link-from" style="--v:50.81"></i></i><i class="db-end old" data-bar="g-p99-old-at" style="--v:88.34"></i><i class="db-end new" data-bar="g-p99-new-at" style="--v:50.81"></i><i class="db-run old" data-bar="g-p99-old-r1-at" style="--v:94.88"></i><i class="db-run old" data-bar="g-p99-old-r2-at" style="--v:92.75"></i><i class="db-run old" data-bar="g-p99-old-r3-at" style="--v:90.88"></i><i class="db-run old" data-bar="g-p99-old-r4-at" style="--v:83.50"></i><i class="db-run old" data-bar="g-p99-old-r5-at" style="--v:84.06"></i><i class="db-run old" data-bar="g-p99-old-r6-at" style="--v:85.81"></i><i class="db-run new" data-bar="g-p99-new-r1-at" style="--v:52.81"></i><i class="db-run new" data-bar="g-p99-new-r2-at" style="--v:51.44"></i><i class="db-run new" data-bar="g-p99-new-r3-at" style="--v:53.44"></i><i class="db-run new" data-bar="g-p99-new-r4-at" style="--v:48.50"></i><i class="db-run new" data-bar="g-p99-new-r5-at" style="--v:48.88"></i><i class="db-run new" data-bar="g-p99-new-r6-at" style="--v:50.19"></i></div></div><div class="db-ticks"><b style="--t:0">0</b><b style="--t:25">0.4</b><b style="--t:50">0.8</b><b style="--t:75">1.2</b><b style="--t:100">1.6 ms</b></div></div>
+          <div class="tip">p50 <span data-n="g-p50-old">1.00</span> to <span data-n="g-p50-new">0.60</span> ms, interval <span data-n="g-p50-lo">−41%</span> to <span data-n="g-p50-hi">−39%</span>. p99 <span data-n="g-p99-old">1.41</span> to <span data-n="g-p99-new">0.81</span> ms, interval <span data-n="g-p99-lo">−45%</span> to <span data-n="g-p99-hi">−41%</span>. Medians of 6 rounds.</div>
+        </div>
+        <p class="db-single">On one broker (one copy): <span data-n="g-onet-change">+8%</span> throughput (1 KiB, batches of 64), and p99 of a one-record publish <span data-n="g-one99-old">0.59</span> &rarr; <span data-n="g-one99-new">0.49</span> ms. In every test that gave a valid result, 0.8.0 was as fast as 0.7.3 or faster.</p>
+        <figcaption>Three 16-vCPU brokers, one shard, three copies, 1 KiB records in batches of 64 (one a publish in the last row), 4 publishers with 8 publishes in flight each. Disks synced every 250 ms, not before the ack, so these are not the conditions of the GB/s above.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section pf" id="cluster" aria-labelledby="cluster-title">
+    <div class="wrap">
+      <header class="section-head reveal">
+        <span class="eyebrow">Three brokers</span>
+        <h2 id="cluster-title"><span data-n="big-dur-256-mmsg">6.9</span> million small messages a second, three copies</h2>
+        <p>256 B in batches of 64 on three 16-vCPU brokers. Every broker writes every durable record. In memory there is one copy, on the leader.</p>
+      </header>
+      <figure class="hbs reveal">
+        <div class="hb-panel">
+          <h3>256 B messages, millions a second</h3>
+          <div class="hb" tabindex="0"><span class="hb-label">4-vCPU, durable</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="three-dur-256-at" style="--v:26.40"></i></span><span class="hb-val"><span data-n="three-dur-256-mmsg">2.6</span> M</span><div class="tip"><span data-n="three-dur-256-gbs">0.68</span> GB/s of payload, three copies.</div></div>
+          <div class="hb" tabindex="0"><span class="hb-label">16-vCPU, durable</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="big-dur-256-at" style="--v:69.35"></i></span><span class="hb-val"><span data-n="big-dur-256-mmsg">6.9</span> M</span><div class="tip"><span data-n="big-dur-256-gbs">1.78</span> GB/s of payload, three copies.</div></div>
+          <div class="hb mem" tabindex="0"><span class="hb-label">4-vCPU, in memory, one copy</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="three-mem-256-at" style="--v:85.45"></i></span><span class="hb-val"><span data-n="three-mem-256-mmsg">8.5</span> M</span><div class="tip"><span data-n="three-mem-256-gbs">2.2</span> GB/s of payload.</div></div>
+          <div class="hb-axis" aria-hidden="true"><span class="hb-ticks"><b style="--t:0">0</b><b style="--t:20">2</b><b style="--t:40">4</b><b style="--t:60">6</b><b style="--t:80">8</b><b style="--t:100">10 M</b></span><span></span></div>
+        </div>
+        <div class="hb-panel">
+          <h3>4 KiB messages, GB/s</h3>
+          <div class="hb"><span class="hb-label">4-vCPU, durable</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="three-dur-4k-at" style="--v:12.15"></i></span><span class="hb-val"><span data-n="three-dur-4k-gbs">0.73</span></span></div>
+          <div class="hb"><span class="hb-label">16-vCPU, durable</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="big-dur-4k-at" style="--v:34.94"></i></span><span class="hb-val"><span data-n="big-dur-4k-gbs">2.10</span></span></div>
+          <div class="hb mem"><span class="hb-label">4-vCPU, in memory, one copy</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="three-mem-4k-at" style="--v:87.48"></i></span><span class="hb-val"><span data-n="three-mem-4k-gbs">5.2</span></span></div>
+          <div class="hb-axis" aria-hidden="true"><span class="hb-ticks"><b style="--t:0">0</b><b style="--t:33.33">2</b><b style="--t:66.67">4</b><b style="--t:100">6 GB/s</b></span><span></span></div>
+        </div>
+        <figcaption>Outlined bars are in memory: one copy, lost with its broker. The 16-vCPU cluster measured durable streams only. In the 4 KiB trials on 16 vCPUs the network was the busiest resource: two brokers received up to <span data-n="big-net-in-pct">136</span>% of the <span data-n="big-net-listed-gbs">1.56</span> GB/s Azure lists, one sent up to <span data-n="big-net-out-pct">92</span>%, CPU stayed at or under <span data-n="big-cpu-pct">59</span>% and the disks had room.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section pf" id="latency-regimes" aria-labelledby="regimes-title">
+    <div class="wrap">
+      <header class="section-head reveal">
         <span class="eyebrow">Latency</span>
-        <h2 id="regimes-title">Fast when idle, predictable when saturated</h2>
-        <p>With few publishes in flight, Felix acks in well under a millisecond. Push it to full throughput with thousands outstanding and acks wait in line for their turn: the wait is the work outstanding divided by the rate it completes, as Little's law predicts, and the measured p50s land on that prediction. Keep few requests in flight for sub-millisecond acks, or many for throughput. <a href="https://docs.getfelix.dev/features/v060-performance/#two-kinds-of-latency">Two kinds of latency</a> works through the numbers.</p>
-      </div>
-      <figure class="perf-chart perf-img reveal">
-        <figcaption>
-          <h3>Ack latency against publishes outstanding</h3>
-          <p>With one publish outstanding, latency is service time: 0.16 to 0.38 ms. Every point to the right is queueing, and sits close to the cross that Little's law predicts from throughput alone.</p>
-        </figcaption>
-        <img src="/assets/img/perf/latency-regimes.svg" width="648" height="346" loading="lazy" alt="Ack latency p50 against the number of publishes outstanding, log-log, for in-memory and durable streams at 256 B and 4 KiB. Every line rises from 0.16 to 0.38 ms with one publish outstanding to 10 to 49 ms with 4,096, and each loaded point sits close to Little's law's prediction.">
+        <h2 id="regimes-title">Publish to ack in about a millisecond or less</h2>
+        <p>p50 to p99 on one scale. Lower is better. The rows are different setups.</p>
+      </header>
+      <figure class="lrs reveal">
+        <div class="lr" tabindex="0"><span class="lr-label"><b>One 16-vCPU broker</b>32 publishes in flight, synced every 250 ms</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-one99-at" style="--v:32.40"><i class="" data-bar="lat-one50-at" style="--v:22.13"></i></i><i class="lr-p50" data-bar="lat-one50-at" style="--v:22.13"></i><i class="lr-p99" data-bar="lat-one99-at" style="--v:32.40"></i></span><span class="lr-val"><span data-n="g-one50-new">0.33</span> / <span data-n="g-one99-new">0.49</span> ms</span><div class="tip">1 KiB records, one a publish. 0.7.3 measured <span data-n="g-one50-old">0.36</span> / <span data-n="g-one99-old">0.59</span> ms.</div></div>
+        <div class="lr" tabindex="0"><span class="lr-label"><b>Three 16-vCPU brokers</b>32 publishes in flight, synced every 250 ms</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-rf3-99-at" style="--v:54.20"><i class="" data-bar="lat-rf3-50-at" style="--v:40.17"></i></i><i class="lr-p50" data-bar="lat-rf3-50-at" style="--v:40.17"></i><i class="lr-p99" data-bar="lat-rf3-99-at" style="--v:54.20"></i></span><span class="lr-val"><span data-n="g-p50-new">0.60</span> / <span data-n="g-p99-new">0.81</span> ms</span><div class="tip">1 KiB records, one a publish, three copies.</div></div>
+        <div class="lr apart" tabindex="0"><span class="lr-label"><b>Three 4-vCPU brokers in three zones</b>one publish in flight, fsynced on a majority before the ack</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-zone99-at" style="--v:76.67"><i class="" data-bar="lat-zone50-at" style="--v:68.80"></i></i><i class="lr-p50" data-bar="lat-zone50-at" style="--v:68.80"></i><i class="lr-p99" data-bar="lat-zone99-at" style="--v:76.67"></i></span><span class="lr-val"><span data-n="three-lat-p50">1.03</span> / <span data-n="three-lat-p99">1.15</span> ms</span><div class="tip">256 B, 4-vCPU brokers. The publisher is in the leader's zone and two brokers in different zones have fsynced before the ack. Not latency at full throughput.</div></div>
+        <div class="lr" tabindex="0"><span class="lr-label"><b>One 8-vCPU broker</b>one publish in flight, fsynced before the ack, one trial</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="lat-smoke99-at" style="--v:27.80"><i class="" data-bar="lat-smoke50-at" style="--v:23.07"></i></i><i class="lr-p50" data-bar="lat-smoke50-at" style="--v:23.07"></i><i class="lr-p99" data-bar="lat-smoke99-at" style="--v:27.80"></i></span><span class="lr-val"><span data-n="smoke080-p50">0.35</span> / <span data-n="smoke080-p99">0.42</span> ms</span><div class="tip">256 B records, 20,000 publishes.</div></div>
+        <div class="lr-axis" aria-hidden="true"><span></span><span class="hb-ticks"><b style="--t:0">0</b><b style="--t:33.33">0.5</b><b style="--t:66.67">1.0</b><b style="--t:100">1.5 ms</b></span><span></span></div>
+        <figcaption>The dot is p50 and the bar runs to p99. The first two rows are under load and do not sync before the ack, so do not compare them with the last two.</figcaption>
       </figure>
+      <details class="pf-more">
+        <summary>One publish in flight on one broker: 0.8.0 beside 0.6</summary>
+        <p class="pf-say">256 B, ack time, p50 and p99, on one <code>Standard_L8as_v4</code> broker. 0.8.0 and 0.6.2 were each measured once; the 0.6.0 figures are medians of three trials from a separate session in another region. The <a href="https://docs.getfelix.dev/features/v060-performance/#unloaded-latency">0.6.0 write-up</a> has more.</p>
+        <div class="lrs">
+        <div class="lr" tabindex="0"><span class="lr-label"><b>0.8.0, fsync before the ack</b>one trial</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="fold080-99-at" style="--v:83.40"><i class="" data-bar="fold080-50-at" style="--v:69.20"></i></i><i class="lr-p50" data-bar="fold080-50-at" style="--v:69.20"></i><i class="lr-p99" data-bar="fold080-99-at" style="--v:83.40"></i></span><span class="lr-val"><span data-n="fold080-p50">0.35</span> / <span data-n="fold080-p99">0.42</span> ms</span><div class="tip">One trial, 256 B.</div></div>
+        <div class="lr" tabindex="0"><span class="lr-label"><b>0.6.2, fsync before the ack</b>one trial</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="fold062-99-at" style="--v:82.60"><i class="" data-bar="fold062-50-at" style="--v:65.60"></i></i><i class="lr-p50" data-bar="fold062-50-at" style="--v:65.60"></i><i class="lr-p99" data-bar="fold062-99-at" style="--v:82.60"></i></span><span class="lr-val"><span data-n="fold062-p50">0.33</span> / <span data-n="fold062-p99">0.41</span> ms</span><div class="tip">One trial, 256 B.</div></div>
+        <div class="lr" tabindex="0"><span class="lr-label"><b>0.6.0, fsync before the ack</b>median of three trials</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="v060-commit-99-at" style="--v:78.60"><i class="" data-bar="v060-commit-50-at" style="--v:62.40"></i></i><i class="lr-p50" data-bar="v060-commit-50-at" style="--v:62.40"></i><i class="lr-p99" data-bar="v060-commit-99-at" style="--v:78.60"></i></span><span class="lr-val"><span data-n="v060-commit-p50">0.31</span> / <span data-n="v060-commit-p99">0.39</span> ms</span><div class="tip">Median of three trials, 256 B.</div></div>
+        <div class="lr" tabindex="0"><span class="lr-label"><b>0.6.0, synced every 250 ms</b>median of three trials</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="v060-periodic-99-at" style="--v:44.00"><i class="" data-bar="v060-periodic-50-at" style="--v:36.00"></i></i><i class="lr-p50" data-bar="v060-periodic-50-at" style="--v:36.00"></i><i class="lr-p99" data-bar="v060-periodic-99-at" style="--v:44.00"></i></span><span class="lr-val"><span data-n="v060-periodic-p50">0.18</span> / <span data-n="v060-periodic-p99">0.22</span> ms</span><div class="tip">Median of three trials, 256 B.</div></div>
+        <div class="lr" tabindex="0"><span class="lr-label"><b>0.6.0, in memory</b>median of three trials</span><span class="lr-track" aria-hidden="true"><i class="lr-span" data-bar="v060-mem-99-at" style="--v:40.40"><i class="" data-bar="v060-mem-50-at" style="--v:32.60"></i></i><i class="lr-p50" data-bar="v060-mem-50-at" style="--v:32.60"></i><i class="lr-p99" data-bar="v060-mem-99-at" style="--v:40.40"></i></span><span class="lr-val"><span data-n="v060-mem-p50">0.16</span> / <span data-n="v060-mem-p99">0.20</span> ms</span><div class="tip">Median of three trials, 256 B.</div></div>
+        <div class="lr-axis" aria-hidden="true"><span></span><span class="hb-ticks"><b style="--t:0">0</b><b style="--t:20">0.1</b><b style="--t:40">0.2</b><b style="--t:60">0.3</b><b style="--t:80">0.4</b><b style="--t:100">0.5 ms</b></span><span></span></div>
+        </div>
+      </details>
     </div>
   </section>
 
-  <section class="section" id="against-nats" aria-labelledby="nats-title">
+  <section class="section pf" id="performance" aria-labelledby="perf-title">
     <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Comparison</span>
-        <h2 id="nats-title">Against NATS JetStream</h2>
-        <p>NATS ran tuned, on the same VMs, with the same 64 publishers and payloads, interleaved with Felix. With both fsyncing every write before the ack, Felix is 1.8 to 3.5 times faster for single messages and for 4 KiB batches, and 14.8 times for batches of 256 B messages. With periodic fsync on both sides it is 1.25 times faster at 4 KiB and 9.5 times at 256 B, and 1.2 times in memory. Core NATS is 1.34 to 1.39 times faster at fire-and-forget, where it discards messages nobody is subscribed to.</p>
-        <p>The two systems are built differently, so no pair is an exact match. Read each ratio with <a href="https://docs.getfelix.dev/features/v060-performance/#how-each-pair-is-matched-and-where-it-still-differs">where it still differs</a>. The 14.8× durable batch pair is partly the benchmark tool: <code>nats bench</code> sends one atomic batch at a time, while Felix keeps 64 in flight. Full results are in <a href="https://docs.getfelix.dev/features/v060-performance/#felix-against-nats-jetstream">Felix against NATS JetStream</a>.</p>
-      </div>
-      <figure class="perf-chart perf-img reveal">
-        <figcaption>
-          <h3>Felix rate divided by NATS rate</h3>
-          <p>Ten pairs, payload at the server, log scale centred on 1×. Each bar names the pair's main caveat.</p>
-        </figcaption>
-        <img src="/assets/img/perf/nats.svg" width="648" height="374" loading="lazy" alt="Felix's payload rate divided by NATS JetStream's for ten pairs on a log scale centred on 1×. Felix is faster in every acked and durable pair, from 1.19× to 14.8×; core NATS is faster for fire-and-forget, by 1.34× and 1.39×. Each bar names the pair's main caveat.">
+      <header class="section-head reveal">
+        <span class="eyebrow">One broker, 8 vCPUs</span>
+        <h2 id="perf-title"><span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s in memory, <span data-n="one-dur-4k-gbs">1.35</span> GB/s to disk</h2>
+        <p>One 8-vCPU 0.8.0 broker. The disk figures are fsynced before the ack. At 4 KiB that is <span data-n="one-disk-pct">91</span>% of what the disk can take.</p>
+      </header>
+      <figure class="hbs one reveal">
+        <div class="hb"><span class="hb-label">4 KiB, in memory</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="nats-mem-4k-felix-at" style="--v:96.69"></i></span><span class="hb-val"><span data-n="nats-mem-4k-felix-gbs">4.8</span> GB/s<small><span data-n="nats-mem-4k-felix-mmsg">1.2</span>M msg/s</small></span></div>
+        <div class="hb"><span class="hb-label">4 KiB, to disk</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-4k-at" style="--v:27.02"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-4k-gbs">1.35</span> GB/s<small><span data-n="one-dur-4k-kmsg">330</span>k msg/s</small></span></div>
+        <div class="hb"><span class="hb-label">256 B, in memory</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-256-at" style="--v:36.66"></i></span><span class="hb-val"><span data-n="one-mem-256-gbs">1.8</span> GB/s<small><span data-n="one-mem-256-mmsg">7.2</span>M msg/s</small></span></div>
+        <div class="hb"><span class="hb-label">256 B, to disk</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-256-at" style="--v:12.05"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-256-gbs">0.60</span> GB/s<small><span data-n="one-dur-256-mmsg">2.4</span>M msg/s</small></span></div>
+        <div class="hb"><span class="hb-label">256 B, in memory, one message per request</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-256-b1-wide-at" style="--v:3.12"></i></span><span class="hb-val"><span data-n="one-mem-256-b1-gbs">0.16</span> GB/s<small><span data-n="one-mem-256-b1-kmsg">609</span>k msg/s</small></span></div>
+        <div class="hb-axis" aria-hidden="true"><span class="hb-ticks"><b style="--t:0">0</b><b style="--t:20">1</b><b style="--t:40">2</b><b style="--t:60">3</b><b style="--t:80">4</b><b style="--t:100">5 GB/s</b></span></div>
+        <figcaption>All on one scale. Batches of 64 except the last row. The dashed line on the two disk rows is the most the disk takes.</figcaption>
       </figure>
     </div>
   </section>
 
-  <section class="section" id="cluster" aria-labelledby="cluster-title">
+  <section class="section pf" id="against-nats" aria-labelledby="nats-title">
     <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Cluster</span>
-        <h2 id="cluster-title">Three brokers, three copies</h2>
-        <p>On a durable <code>Quorum</code> stream with a replication factor of 3, every record is written to all three brokers and each broker fsyncs its copy. The publisher gets its ack once the shard's leader and at least one follower have fsynced, so an acknowledged record is already on two disks, and the third copy follows. Each stream's shard leaders are spread evenly over the brokers, so every broker carries its share of the writes. Each card links to the table it comes from.</p>
-        <p>Felix 0.6.0 release build on three cloud VM brokers (4 vCPU, local NVMe drives each), one in each of three availability zones, driven by 4 load generators over QUIC with TLS.</p>
-        <span class="perf-status">0.6.0 · three brokers · replication factor 3</span>
-      </div>
-
-      <div class="perf-stats">
-        <a class="stat reveal" href="https://docs.getfelix.dev/features/v060-performance/#cluster-throughput">
-          <p class="stat-value">656<span class="unit">MB/s</span></p>
-          <dl class="stat-vs">
-            <div><dt>Each broker appends</dt><dd>661<span class="unit">MB/s</span></dd></div>
-            <div><dt>Its raw disk, <code>fio</code></dt><dd>731<span class="unit">MB/s</span></dd></div>
-          </dl>
-          <div class="stat-meter" style="--v:661;--max:731" role="img" aria-label="Each broker appends 661 MB/s to its log against its disk's 731 MB/s measured by fio, 90%">
-            <span class="stat-meter-track"><i></i></span>
-          </div>
-          <p class="stat-sub">90% of each broker's disk</p>
-          <h3>Durable, three fsynced copies</h3>
-          <p class="stat-note">4 KiB batches of 64. Every broker stores every record, so each disk writes the whole stream; a write is acknowledged once two of the three have fsynced it. 256 B batches of 64 run at 475 MB/s, 1.86 million messages a second.</p>
-          <span class="stat-src">Cluster throughput</span>
-        </a>
-        <a class="stat reveal" style="--d:.06s" href="https://docs.getfelix.dev/features/v060-performance/#cluster-throughput">
-          <p class="stat-value">4.6<span class="unit">GB/s</span></p>
-          <h3>In memory, across the cluster</h3>
-          <p class="stat-note">4 KiB batches of 64, acked. An in-memory stream keeps one copy of each record, on its shard's leader, and the shards are spread over the three brokers. Three 4-core brokers move more than the single 8-core broker's 4.4 GB/s.</p>
-          <span class="stat-src">Cluster throughput</span>
-        </a>
-        <a class="stat reveal" style="--d:.12s" href="https://docs.getfelix.dev/features/v060-performance/#forwarding">
-          <p class="stat-value">4.4×<span class="unit">with Client</span></p>
-          <h3>Straight to the right broker</h3>
-          <p class="stat-note"><code>Client</code> sends each publish to its shard's owner. Through any broker, two in three publishes take an extra hop: durable 256 B batches run 4.4 times slower and in-memory ones 2.4 times, and one in-memory publish in flight acks in 0.83 ms instead of 0.45 ms.</p>
-          <span class="stat-src">Forwarding</span>
-        </a>
-        <!-- TODO: RF=3 durable latency after finalizing (lease-free run) -->
-      </div>
-
-      <figure class="perf-chart perf-img reveal" style="--d:.1s">
-        <figcaption>
-          <h3>Straight to the owner against through any broker</h3>
-          <p>Payload with batches of 64, 64 in flight per publisher. A forwarded publish is decrypted and re-encrypted at every hop, and a durable one holds its shard until the quorum commits. <code>Client</code> avoids both. <a href="https://docs.getfelix.dev/features/v060-performance/#forwarding">Forwarding</a> has the numbers.</p>
-        </figcaption>
-        <img src="/assets/img/perf/rf3-forwarding.svg" width="648" height="288" loading="lazy" alt="Payload with batch 64, straight to each shard's owner against through any broker: in-memory 256 B 2.0 GB/s against 864 MB/s, in-memory 4 KiB 4.6 against 2.9 GB/s, durable 256 B 475 against 107 MB/s, durable 4 KiB 656 against 512 MB/s.">
+      <header class="section-head reveal">
+        <span class="eyebrow">Same VM, one broker each</span>
+        <h2 id="nats-title">Ahead of NATS JetStream in all four tests</h2>
+        <p>JetStream, which stores what it is sent. Core NATS does not, and in fire-and-forget it was <span data-n="v060-core-4k">1.34</span> to <span data-n="v060-core-256">1.39</span> times faster than Felix, measured on 0.6.0.</p>
+      </header>
+      <figure class="hbs multi reveal">
+        <div class="hb-panel">
+          <h3>Durable, 4 KiB <em><span data-n="nats-dur-4k-x">3.1</span>&times;</em></h3>
+          <div class="hb"><span class="hb-label">Felix</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="nats-dur-4k-felix-at" style="--v:26.93"></i></span><span class="hb-val"><span data-n="nats-dur-4k-felix-mbs">1,346</span></span></div>
+          <div class="hb old"><span class="hb-label">NATS</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="nats-dur-4k-nats-at" style="--v:8.67"></i></span><span class="hb-val"><span data-n="nats-dur-4k-nats-mbs">433</span></span></div>
+        </div>
+        <div class="hb-panel">
+          <h3>Durable, 256 B <em><span data-n="nats-dur-256-x">16.1</span>&times;</em></h3>
+          <div class="hb"><span class="hb-label">Felix</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="nats-dur-256-felix-at" style="--v:12.95"></i></span><span class="hb-val"><span data-n="nats-dur-256-felix-mbs">647</span></span></div>
+          <div class="hb old"><span class="hb-label">NATS</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="nats-dur-256-nats-at" style="--v:0.80"></i></span><span class="hb-val"><span data-n="nats-dur-256-nats-mbs">40</span></span></div>
+        </div>
+        <div class="hb-panel">
+          <h3>In memory, 4 KiB <em><span data-n="nats-mem-4k-x">4.0</span>&times;</em></h3>
+          <div class="hb"><span class="hb-label">Felix</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="nats-mem-4k-felix-at" style="--v:96.69"></i></span><span class="hb-val"><span data-n="nats-mem-4k-felix-mbs">4,835</span></span></div>
+          <div class="hb old"><span class="hb-label">NATS</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="nats-mem-4k-nats-at" style="--v:23.91"></i></span><span class="hb-val"><span data-n="nats-mem-4k-nats-mbs">1,195</span></span></div>
+        </div>
+        <div class="hb-panel">
+          <h3>In memory, 256 B <em><span data-n="nats-mem-256-x">12.9</span>&times;</em></h3>
+          <div class="hb"><span class="hb-label">Felix</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="nats-mem-256-felix-at" style="--v:37.79"></i></span><span class="hb-val"><span data-n="nats-mem-256-felix-mbs">1,890</span></span></div>
+          <div class="hb old"><span class="hb-label">NATS</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="nats-mem-256-nats-at" style="--v:2.94"></i></span><span class="hb-val"><span data-n="nats-mem-256-nats-mbs">147</span></span></div>
+        </div>
+        <figcaption>MB/s on one scale, batches of 64. Each Felix publisher had 64 batches outstanding, but a generator's 16 publishers share a client that sends at most 4 MiB of unanswered publishes, so about 1 batch per publisher was on the wire at 4 KiB and 16 at 256 B. NATS had 1 in the durable runs and 16 in memory. At durable 256 B that is 16 against 1, so part of that multiple comes from the benchmark tools.</figcaption>
       </figure>
-
     </div>
   </section>
 
+  <section class="section pf compared" id="one-broker-versions" aria-label="Compared with 0.6.2">
+    <div class="wrap">
+      <details class="pf-more">
+        <summary>Compared with 0.6.2</summary>
+        <p class="pf-say">One 8-vCPU broker, both versions on the same VMs. Small in-memory messages in batches are <span data-n="one-mem-256-behind">17</span>% slower than on 0.6.2, a <a href="https://github.com/GetFelix/felix/issues/4111">known issue</a>. 0.7.3 was not measured on that test, so we can't say when it began.</p>
+        <p class="pf-say">The two load generators did not send alike. 0.6.2's gave each publisher its own client, each with its own 4 MiB of unanswered publishes; 0.8.0's 16 publishers shared one.</p>
+      <figure class="hbs multi open">
+        <div class="hb-panel">
+          <h3>In memory, 4 KiB <em><span data-n="one-mem-4k-change">+9%</span></em></h3>
+          <div class="hb"><span class="hb-label">0.8.0</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-4k-at" style="--v:97.42"></i></span><span class="hb-val"><span data-n="one-mem-4k-mbs">4,871</span></span></div>
+          <div class="hb old"><span class="hb-label">0.6.2</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-4k-old-at" style="--v:89.63"></i></span><span class="hb-val"><span data-n="one-mem-4k-old-mbs">4,481</span></span></div>
+          <p class="hb-note">0 to 5,000 MB/s</p>
+        </div>
+        <div class="hb-panel">
+          <h3>In memory, 256 B <em class="flat"><span data-n="one-mem-256-behind">17</span>% slower</em></h3>
+          <div class="hb"><span class="hb-label">0.8.0</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-256-at" style="--v:36.66"></i></span><span class="hb-val"><span data-n="one-mem-256-mbs">1,833</span></span></div>
+          <div class="hb old"><span class="hb-label">0.6.2</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-256-old-at" style="--v:44.03"></i></span><span class="hb-val"><span data-n="one-mem-256-old-mbs">2,201</span></span></div>
+          <p class="hb-note">0 to 5,000 MB/s</p>
+        </div>
+        <div class="hb-panel">
+          <h3>Durable, 4 KiB <em class="flat">unclear</em></h3>
+          <div class="hb"><span class="hb-label">0.8.0</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-4k-at" style="--v:27.02"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-4k-mbs">1,351</span></span></div>
+          <div class="hb old"><span class="hb-label">0.6.2 run 1</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-4k-old-t1-at" style="--v:21.41"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-4k-old-t1-mbs">1,071</span></span></div>
+          <div class="hb old"><span class="hb-label">0.6.2 run 2</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-4k-old-t2-at" style="--v:28.49"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-4k-old-t2-mbs">1,424</span></span></div>
+          <p class="hb-note">0 to 5,000 MB/s, dashed line: the disk</p>
+          <p class="hb-why">Unclear: the two 0.6.2 runs are far apart, and the faster one was <span data-n="one-dur-4k-old-t2-ahead">5</span>% ahead of 0.8.0.</p>
+        </div>
+        <div class="hb-panel">
+          <h3>Durable, 256 B <em class="flat"><span data-n="one-dur-256-behind">6</span>% slower</em></h3>
+          <div class="hb"><span class="hb-label">0.8.0</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-256-at" style="--v:12.05"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-256-mbs">603</span></span></div>
+          <div class="hb old"><span class="hb-label">0.6.2</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-dur-256-old-at" style="--v:12.80"></i><s class="hb-limit" data-bar="one-fio-at" style="--v:29.68"></s></span><span class="hb-val"><span data-n="one-dur-256-old-mbs">640</span></span></div>
+          <p class="hb-note">0 to 5,000 MB/s, dashed line: the disk</p>
+          <p class="hb-why">0.8.0's two runs were <span data-n="one-dur-256-t1-mbs">565</span> and <span data-n="one-dur-256-t2-mbs">640</span> MB/s; the slower one had dips. The bar and the percentage use their mean.</p>
+        </div>
+        <div class="hb-panel">
+          <h3>In memory, 256 B, one a request <em><span data-n="one-mem-256-b1-change">+60%</span></em></h3>
+          <div class="hb"><span class="hb-label">0.8.0</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-256-b1-at" style="--v:77.93"></i></span><span class="hb-val"><span data-n="one-mem-256-b1-mbs">156</span></span></div>
+          <div class="hb old"><span class="hb-label">0.6.2</span><span class="hb-track" aria-hidden="true"><i class="hb-fill" data-bar="one-mem-256-b1-old-at" style="--v:48.85"></i></span><span class="hb-val"><span data-n="one-mem-256-b1-old-mbs">98</span></span></div>
+          <p class="hb-note">0 to 200 MB/s, its own scale</p>
+        </div>
+        <figcaption>Batches of 64 except the last. The in-memory 4 KiB pair is a separate run from the figure in the one-broker graph above. Each version used its own load generator and client, so a change includes the client's.</figcaption>
+      </figure>
+      </details>
+    </div>
+  </section>
+
+  <section class="section pf" id="conditions" aria-labelledby="cond-title">
+    <div class="wrap">
+      <header class="section-head reveal">
+        <span class="eyebrow">Reference</span>
+        <h2 id="cond-title">Conditions</h2>
+      </header>
+      <details class="pf-more">
+        <summary>Machines, settings and how each figure is counted</summary>
+        <h3>Rates on one broker and on three</h3>
+        <ul class="perf-cond">
+          <li>The 0.8.0 broker and load generator were built from commit <code><span data-n="build-080">f2802bdd1892</span></code>, and the 0.6.2 ones from the <code>v0.6.2</code> tag. On one broker the two versions alternated on the same VMs: 0.6.2, 0.8.0, 0.8.0, 0.6.2. 0.6.2 ran on one broker only. Each rate is the mean of two trials.</li>
+          <li>64 publishers on 4 generators each had 64 requests outstanding for 90 seconds, over QUIC with TLS, with keys spread over every shard: 48 shards on one broker, 12 on the 4-vCPU cluster and 24 on the 16-vCPU one.</li>
+          <li>A generator's 16 publishers share one client, which admits at most 4 MiB of unanswered publishes per broker connection, so up to 12 MiB a generator on the three 4-vCPU brokers. The 16-vCPU run allowed 16 MiB a connection, 48 MiB a generator. The rest wait in the client. On one broker that is about 1 batch per publisher on the wire at 4 KiB and 16 at 256 B.</li>
+          <li>Brokers: the single one is a Standard_L8as_v4. The 4-vCPU cluster is three Standard_L4as_v4, one in each of zones 1, 2 and 3. The 16-vCPU cluster is one each of Standard_L16as_v4, L16as_v5 and L16s_v4, all in zone 1. The load generators are Standard_D4as_v5.</li>
+          <li>A durable stream on three brokers is a <code>Quorum</code> stream with replication factor 3: the ack comes once two brokers have fsynced, and the third copy follows.</li>
+          <li>A Felix rate counts message data only: acked messages a second over the whole run, times the message size, summed over the generators.</li>
+          <li>The opening graph is the message data the three leaders accepted each second. Each broker's counter is sampled about once a second, and rates between samples are interpolated.</li>
+          <li>The disk limit is the fastest of <code>fio</code>'s 1, 4 and 8 job runs writing 256 KiB blocks with a sync after each: <span data-n="one-fio-mbs">1,484</span> MB/s on the single broker.</li>
+          <li>These settings differ from the defaults, on every broker, in 0.8.0 and in 0.6.2:
+            <ul>
+              <li>Durable streams fsync before the ack (<code>on_commit</code>). The default fsyncs every 250 ms.</li>
+              <li>In-memory publishes are acked after the write. The default acks them when they are queued.</li>
+              <li>A publish waits for room in a full queue. The default drops it.</li>
+              <li>Storage flushes through io_uring, which is off by default.</li>
+              <li>UDP send and receive buffers are 24 MiB, on brokers and load generators. The default is 8 MiB.</li>
+              <li>The MTU discovery bound is 3872 bytes, on brokers and load generators. The default on Linux is 4096.</li>
+            </ul>
+          </li>
+          <li>The harness also sets the number of QUIC listeners (4 on each 8-vCPU and 16-vCPU broker, 2 on each 4-vCPU broker) and of extra I/O threads (none). Both match the defaults on those VMs.</li>
+        </ul>
+        <h3>0.7.3 against 0.8.0, and the loaded latencies</h3>
+        <ul class="perf-cond">
+          <li>Three Standard_D16ls_v6 VMs in one region. Runs on one broker had the broker on one VM and the load generator on another. Runs on three brokers had the load generator on one of the three.</li>
+          <li>One stream with one shard, 1 KiB records, in batches of 64 or one a publish. 4 publishers kept 8 publishes in flight each. The steady test was held at 100,000 records a second.</li>
+          <li>Disks were synced every 250 ms, not before the ack, and segment preallocation was off.</li>
+          <li><span data-n="g-void">4</span> of the <span data-n="g-results">20</span> results were void, because two runs of 0.7.3 did not agree closely enough with each other, and are not used.</li>
+          <li>6 rounds of 30 s, with the versions taking turns. A change is the ratio of the two medians; its interval is from the ratios within each round.</li>
+        </ul>
+        <h3>Against NATS</h3>
+        <ul class="perf-cond">
+          <li>NATS server 2.15.0 on the same single-broker VMs with TLS, 64 publishers, the same payloads and one unreplicated copy, alternating with Felix 0.8.0 and its cluster client, one per generator. 48 streams, as many as Felix has shards.</li>
+          <li>Durable: both fsync before the ack (<code>sync_interval: always</code> on NATS). <code>nats bench</code> keeps one atomic batch in flight per publisher. NATS ran with 64 clients; we did not try other counts for atomic batches, so it may have more to give. Its two durable 256 B runs were <span data-n="nats-dur-256-nats-t1-mbs">42</span> and <span data-n="nats-dur-256-nats-t2-mbs">38</span> MB/s.</li>
+          <li>In memory: both keep only the newest 1,024 records of a shard or stream. At 256 B, NATS's broker used <span data-n="nats-mem-256-nats-cpu">41</span>% of its CPU and Felix's <span data-n="nats-mem-256-felix-cpu">94</span>%.</li>
+          <li>A NATS rate is the message data its streams stored in the median second of a run; a Felix rate is what publishers had acknowledged.</li>
+          <li>Other pairs were measured only on 0.6.0, including fire-and-forget, where core NATS was <span data-n="v060-core-4k">1.34</span> to <span data-n="v060-core-256">1.39</span> times faster than Felix. See the <a href="https://docs.getfelix.dev/features/v060-performance/#how-each-comparison-is-matched-and-where-it-still-differs">0.6.0 write-up</a>.</li>
+        </ul>
+        <p class="perf-foot">The <a href="https://github.com/GetFelix/felix/blob/main/scripts/perf/cloud/README.md">benchmark harness</a> has the VM sizes, every setting and the commands to repeat the run.</p>
+      </details>
+    </div>
+  </section>
 
   <nav class="page-next" aria-label="Next steps">
     <div class="wrap next-grid">
