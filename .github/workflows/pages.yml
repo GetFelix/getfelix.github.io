@@ -1,7 +1,7 @@
 name: Pages
 
 # Builds the site with Zola. Pull requests build it and check the links in the
-# result; main and manual runs also deploy it. The Pages source in the repo
+# result; runs on main also deploy it. The Pages source in the repo
 # settings must be "GitHub Actions" for the deploy to take effect.
 
 on:
@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: pages-${{ github.ref == 'refs/heads/main' && 'deploy' || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   ZOLA_VERSION: "0.23.6"

@@ -8,6 +8,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The release-versions workflow starts this on its own PR.
+  workflow_dispatch:
 
 permissions:
   contents: read

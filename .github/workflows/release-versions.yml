@@ -5,8 +5,9 @@ name: Release versions
 # the page; see .github/scripts/release_versions.py.
 #
 # Marker-only updates land on main without a person: the ruleset requires a PR
-# but no approval or checks, so the bot opens one and auto-merges it. Only stable
-# releases are followed; previews are never put on the page.
+# with the `build` and `check` checks but no approval, so the bot opens one,
+# starts both checks and auto-merges it. Only stable releases are followed;
+# previews are never put on the page.
 
 on:
   schedule:
@@ -57,11 +58,16 @@ jobs:
               --title "Update release versions" \
               --body "$(printf 'Opened and merged by the release-versions workflow.\n\n```\n%s\n```' "$(cat "$RUNNER_TEMP/changes.txt")")"
           fi
+          # GitHub holds pull_request runs for approval on a PR opened with the
+          # workflow token. Runs dispatched on the branch start at once, and
+          # their checks count for the same commit.
+          gh workflow run pages.yml --ref "$branch"
+          gh workflow run check-versions.yml --ref "$branch"
           if gh pr merge "$branch" --auto --squash --delete-branch; then
             echo "Merge path: auto-merge"
           else
-            # No required checks, so a direct merge lands the same commit.
-            echo "Merge path: auto-merge failed, merging directly"
+            # Auto-merge is refused once the checks have already passed.
+            echo "Merge path: auto-merge refused, merging directly"
             gh pr merge "$branch" --squash --delete-branch
           fi
 
@@ -70,12 +76,12 @@ jobs:
       - name: Deploy the merged page
         if: steps.update.outputs.changed == 'true'
         run: |
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 90); do
             [ "$(gh pr view release-versions/auto --json state --jq .state)" = MERGED ] && break
             sleep 10
           done
           if [ "$(gh pr view release-versions/auto --json state --jq .state)" != MERGED ]; then
-            echo "::error::The release-versions PR did not merge within 5 minutes, so the page was not deployed. Merge it, then run the Pages workflow."
+            echo "::error::The release-versions PR did not merge within 15 minutes, so the page was not deployed. Merge it, then run the Pages workflow."
             exit 1
           fi
           gh workflow run pages.yml --ref main
