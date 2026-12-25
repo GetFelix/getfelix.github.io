@@ -1,0 +1,37 @@
+/* Videos page. The cards and the player are in lesson.css. */
+.video-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 48px;
+  align-items: start;
+}
+.video-group + .video-group {
+  margin-top: 64px;
+  padding-top: 64px;
+  border-top: 1px solid var(--line);
+}
+.video-head h2 {
+  font-size: clamp(26px, 3vw, 32px);
+}
+.video-head p {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+.video-group .lessons {
+  max-width: none;
+  margin: 0;
+}
+@media (max-width: 900px) {
+  .video-group {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .video-group + .video-group {
+    margin-top: 48px;
+    padding-top: 48px;
+  }
+  .video-group .lessons {
+    max-width: 440px;
+  }
+}
