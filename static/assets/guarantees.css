@@ -2039,3 +2039,8 @@
     font-size: 20.5px;
   }
 }
+
+/* A video beside the promise it shows. */
+.gu-fact .lesson {
+  margin-top: 22px;
+}
